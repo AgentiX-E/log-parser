@@ -50,6 +50,36 @@ describe('enrichWildcard — key frames', () => {
     expect(enrichWildcard(['rhost=', 'rhost='])).toBe('<*>');
   });
 
+  it('keeps the literal that closes a keyed value', () => {
+    // Linux, 122 lines: `session opened for user <*> by (uid=<*>)`. The `)` is part
+    // of the token, not part of the value, and `(uid=<*>` is a template no line and
+    // no annotation contains — Drain had already widened the value, so the frame rule
+    // was the only thing that could have dropped it.
+    expect(enrichWildcard(['(uid=<NUM>)'])).toBe('(uid=<*>)');
+    expect(enrichWildcard(['(uid=<NUM>)', '(uid=<NUM>)'])).toBe('(uid=<*>)');
+    expect(enrichWildcard(['(uid=<NUM>),', '(uid=<NUM>),'])).toBe('(uid=<*>),');
+  });
+
+  it('keeps the key alone when the value has internal structure', () => {
+    // OpenSSH, 384 lines: `rhost=<IP>.dynamic-<HOSTNAME>` and `rhost=<IP>` in one
+    // cluster. The reverse proxy suffix is part of the value, so the frame is `rhost=`
+    // and the wildcard absorbs the rest — the `rhost=` family is the largest single
+    // OpenSSH loss when the key is dropped.
+    expect(enrichWildcard(['rhost=<IP>.dynamic-<HOSTNAME>', 'rhost=<IP>'])).toBe('rhost=<*>');
+  });
+
+  it('refuses when the closing literal differs between observations', () => {
+    expect(enrichWildcard(['(uid=<NUM>)', '(uid=<NUM>]'])).toBe('<*>');
+  });
+
+  it('refuses to cut an unmasked value at the key', () => {
+    // Nothing in `(uid=0)` says where the value ends, and cutting at the key would
+    // emit `(uid=<*>`, which describes no line. A value-ish tail is the only case the
+    // key may consume the whole remainder.
+    expect(enrichWildcard(['(uid=0)', '(uid=1000)'])).toBe('<*>');
+    expect(enrichWildcard(['tty=NODEVssh', 'tty=NODEVpts'])).toBe('tty=<*>');
+  });
+
   it('does not treat a colon as a key separator', () => {
     // Proxifier writes `localhost:80`; reading that as key `localhost:` turned one
     // value into a frame and cost 1.5pp FTA.

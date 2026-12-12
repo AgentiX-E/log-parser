@@ -77,16 +77,41 @@ function markerCount(parts: readonly string[]): number {
 }
 
 /**
+ * The literal that closes a keyed value, which is `''` when nothing does.
+ *
+ * @returns the suffix when the remainder is exactly `value + literal`, `''` when the
+ *   remainder carries no marker at all, and `null` when the shape is not a key over a
+ *   single value.
+ */
+function keySuffix(remainder: string, lexicon: PlaceholderLexicon): string | null {
+  const parts = segments(remainder, lexicon);
+  // A value that was never masked has no visible boundary, so its own last character
+  // could be structure. `key=0)` is `key=` + `0` + `)`, but nothing in the token says
+  // so, and cutting at the key would emit `key=<*>` — a template no line contains.
+  // Only a value-ish last character is safe to widen to the end of the token.
+  if (markerCount(parts) === 0) return /[A-Za-z0-9]$/u.test(remainder) ? '' : null;
+  // A marker that does not open the remainder means the key is not the boundary.
+  if (parts[0] !== '<*>') return null;
+  const suffix = parts.slice(1).join('');
+  // A suffix that holds another marker is the shape of the value rather than a literal
+  // after it: `rhost=<IP>.dynamic-<HOSTNAME>` is one value with internal structure, so
+  // the frame is the key alone. Keeping nothing is right there and dropping nothing is
+  // not: OpenSSH's `rhost=` family is 384 lines.
+  return /[<>]/.test(suffix) ? '' : suffix;
+}
+
+/**
  * The key frame every observation shares.
  *
- * @returns `name=<*>` when the frame is literal, identical across observations and
- *   followed by a well-formed value; `null` otherwise.
+ * @returns `name=<*>suffix` when the frame is literal, identical across observations
+ *   and followed by a well-formed value; `null` otherwise.
  */
-function keyFrame(values: readonly string[]): string | null {
+function keyFrame(values: readonly string[], lexicon: PlaceholderLexicon): string | null {
   const head = KEY_FRAME.exec(values[0]!);
   if (head === null) return null;
 
   const frame = head[1]!;
+  let suffix: string | null = null;
 
   for (const value of values) {
     const match = KEY_FRAME.exec(value);
@@ -96,9 +121,17 @@ function keyFrame(values: readonly string[]): string | null {
     // `<<NUM>…` is a value whose masking did not close on a boundary. Keeping the
     // key here would produce `msgid=<*>`, a template no oracle contains.
     if (remainder.startsWith('<') && !LEADING_PLACEHOLDER.test(remainder)) return null;
+
+    // The literal after the value belongs to the token, not to the value: `(uid=<NUM>)`
+    // is `(uid=` + value + `)`, and returning `(uid=<*>` produced a template no oracle
+    // contains and cost Linux 122 lines of PA.
+    const tail = keySuffix(remainder, lexicon);
+    if (tail === null) return null;
+    if (suffix === null) suffix = tail;
+    else if (suffix !== tail) return null;
   }
 
-  return `${frame}<*>`;
+  return `${frame}<*>${suffix ?? ''}`;
 }
 
 /**
@@ -209,7 +242,12 @@ export function enrichWildcard(
 ): string {
   const distinct = [...new Set(values)].filter((value) => value.length > 0);
   if (distinct.length === 0) return '<*>';
-  return keyFrame(distinct) ?? skeleton(distinct, lexicon) ?? punctuationFrame(distinct) ?? '<*>';
+  return (
+    keyFrame(distinct, lexicon) ??
+    skeleton(distinct, lexicon) ??
+    punctuationFrame(distinct) ??
+    '<*>'
+  );
 }
 
 /**
