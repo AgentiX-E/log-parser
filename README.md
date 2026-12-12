@@ -161,7 +161,7 @@ parser (Drain, FTA 28.2%) this is +39.3pp at zero tokens, and against the best p
 one (LogPPT, 47.8%) +19.7pp.
 
 The hybrid stage (LLM on misses, then template review) exists for the second row. It is opt-in and
-**currently behind the deterministic engine** — 61.3% FTA at 15,748 tokens/1k against 64.8% at zero —
+**currently behind the deterministic engine** — 61.3% FTA at 15,748 tokens/1k against 67.5% at zero —
 so the numbers above are the ones the package ships with. Token cost and every ablation are
 published with each run rather than asserted here.
 
