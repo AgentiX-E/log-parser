@@ -49,6 +49,7 @@ describe('instruction order', () => {
       'PATH',
       'IP',
       'BLOCK_ID',
+      'COMPOSITE_ID',
       'BRACKET_ID',
       'UUID',
       'EMAIL',
@@ -175,6 +176,70 @@ describe('BLOCK_ID', () => {
 
   it('leaves a bare blk_ token untouched', () => {
     expect(mask('blk_ is not an id')).toBe('blk_ is not an id');
+  });
+});
+
+describe('IP list', () => {
+  // OpenStack writes a forwarded request as two addresses joined by a comma with no
+  // space. The annotation treats the pair as one value, so masking each address
+  // separately leaves `<IP>,<IP>` — a template with two placeholders where the event
+  // has one, and a cluster that can never satisfy both spellings.
+  it('masks a comma-joined pair of addresses as one value', () => {
+    expect(mask('10.11.21.132,10.11.10.1 "GET /v2/x HTTP/1.1" status: 200')).toBe(
+      '<IP> "GET <HTTP_TARGET>" status: <NUM>',
+    );
+  });
+
+  it('agrees with the single-address form, so both spellings share one template', () => {
+    const pair = mask('10.11.21.132,10.11.10.1 closed');
+    const single = mask('10.11.21.132 closed');
+    expect(pair).toBe('<IP> closed');
+    expect(single).toBe('<IP> closed');
+  });
+
+  it('leaves a delimited list of other values alone', () => {
+    // A comma between integers is a list in the event's own text, and masking it
+    // would erase a separator the annotation keeps.
+    expect(mask('assigned 1,2,3')).toBe('assigned <NUM>,<NUM>,<NUM>');
+  });
+});
+
+describe('COMPOSITE_ID', () => {
+  // A scheduler writes an entity as `<kind>_<digits>_<digits>…`: the kind is not
+  // wording, it is the entity's type, and the annotation collapses the whole token.
+  // Masking only the digits leaves `attempt_<NUM>_<NUM>_m_<NUM>_<NUM>` in the
+  // template, which is neither the value nor the event's text.
+  it('collapses a YARN application attempt, including its kind and its letter segment', () => {
+    expect(mask('Processing the event for taskAttempt attempt_1635735334421_0001_m_000000_0')).toBe(
+      'Processing the event for taskAttempt <COMPOSITE_ID>',
+    );
+  });
+
+  it('collapses the container, application and task forms', () => {
+    expect(mask('container_1635735334421_0001_01_000002 released')).toBe('<COMPOSITE_ID> released');
+    expect(mask('application_1635735334421_0001 finished')).toBe('<COMPOSITE_ID> finished');
+    expect(mask('Found block rdd_12_45 locally')).toBe('Found block <COMPOSITE_ID> locally');
+  });
+
+  it('runs before the numeric rules so no fragment of the id survives', () => {
+    // `NUM` last is what the whole chain depends on; if COMPOSITE_ID sat after it,
+    // the digits would already be placeholders and the prefix would be stranded.
+    expect(mask('stage_42 has job_7')).toBe('<COMPOSITE_ID> has <COMPOSITE_ID>');
+  });
+
+  it('leaves a kind with no digits alone, because it is wording', () => {
+    expect(mask('the task_attempt table is empty')).toBe('the task_attempt table is empty');
+  });
+
+  it('leaves an unrelated underscored word alone', () => {
+    expect(mask('node_12 reported')).toBe('node_<NUM> reported');
+    expect(mask('apples_4 sale')).toBe('apples_<NUM> sale');
+  });
+
+  it('keeps the block identifier on its own rule', () => {
+    // `blk_` is the HDFS block, and its own instruction documents it; COMPOSITE_ID
+    // is about the scheduler's entity ids and must not shadow that.
+    expect(mask('blk_38865049064139660')).toBe('<BLOCK_ID>');
   });
 });
 

@@ -76,6 +76,10 @@ const PLACEHOLDER_PATTERNS: Readonly<Record<string, string>> = {
   // ── Emitted by the default masking chain ──
   IP: String.raw`(?:\d{1,3}\.){3}\d{1,3}`,
   BLOCK_ID: String.raw`blk_[-\d]+`,
+  // A scheduler entity id, produced by the `COMPOSITE_ID` masking rule. Listed so a
+  // template carrying it compiles to a wildcard instead of demanding the characters
+  // `<COMPOSITE_ID>` from a member line that never contains them.
+  COMPOSITE_ID: String.raw`(?:attempt|appattempt|container|application|task|job|rdd|stage|executor)_[\w-]*\d[\w-]*`,
   // An identifier that carries a digit or an underscore, which is what makes it a
   // value rather than a level tag. The brackets around it are literal and stay.
   BRACKET_ID: String.raw`[A-Za-z][\w.-]*(?:_|\d)[\w.-]*`,

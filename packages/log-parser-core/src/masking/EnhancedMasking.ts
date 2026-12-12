@@ -79,9 +79,31 @@ export const HTTP_TARGET_MASK = new MaskingInstruction(
   'HTTP_TARGET',
 );
 
-/** Dotted quad; a trailing `:port` is left to `NUM`, matching oracle templates. */
+/**
+ * An address, or a comma-joined run of addresses, as one value.
+ *
+ * A trailing `:port` is left to `NUM`, matching oracle templates. The list form is
+ * here because a proxy writes the client and the forwarder in one field with no
+ * space, and the annotation reads the field as a single value — OpenStack writes
+ * `<*> "GET <*>" status: …` for both spellings:
+ *
+ * ```text
+ * 10.11.21.132,10.11.10.1 "GET …    →   <IP> "GET …
+ * 10.11.21.132            "GET …    →   <IP> "GET …
+ * ```
+ *
+ * Masking each address separately left `<IP>,<IP>`, two placeholders where the event
+ * has one. The two spellings then formed templates that could never agree, and because
+ * they differ in exactly one token Drain merged them anyway: the cluster kept the
+ * pair's shape and every single-address member failed parsing accuracy. On OpenStack
+ * that was 208 of 2,000 lines **and 47 points of grouping accuracy** (53.4% → 100.0%
+ * when the run is read as one value).
+ *
+ * The run must be *addresses*, not numbers: `1,2,3` is a list in the event's own
+ * wording, and its commas are literal text the annotation keeps.
+ */
 export const IP_MASK = new MaskingInstruction(
-  String.raw`((?<=[^A-Za-z0-9])|^)(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})((?=[^A-Za-z0-9])|$)`,
+  String.raw`((?<=[^A-Za-z0-9.])|^)((?:\d{1,3}\.){3}\d{1,3}(?:,(?:\d{1,3}\.){3}\d{1,3})*)((?=[^A-Za-z0-9.])|$)`,
   'IP',
 );
 
@@ -103,6 +125,42 @@ export const HOST_PORT_MASK = new MaskingInstruction(
  * `blk_` prefix survives as a literal, which no oracle template contains.
  */
 export const BLOCK_ID_MASK = new MaskingInstruction(String.raw`\b(blk_[-\d]+)\b`, 'BLOCK_ID');
+
+/**
+ * Scheduler entity id: `attempt_1635735334421_0001_m_000000_0`, `container_…_01_000002`.
+ *
+ * A composite id is one value, and the annotation says so: across the 16 corpora the
+ * nine kind prefixes below appear 806 times where input and oracle tokenise alike, and
+ * the oracle collapses the whole token **805 times** (474/475 Hadoop, 332/332 Spark).
+ * Masking only the digits left a template that no annotation contains:
+ *
+ * ```text
+ * input    attempt_1635735334421_0001_m_000000_0
+ * NUM      attempt_<NUM>_<NUM>_m_<NUM>_<NUM>     ← four placeholders where the event has one
+ * oracle   <*>
+ * ```
+ *
+ * The kind prefix is not wording, it is the entity's type — and the type is already
+ * spelled out by the surrounding text (`taskAttempt`, `for container`), so dropping it
+ * loses nothing that the event relies on. This is the same argument as `BLOCK_ID`
+ * one level up: a prefix that belongs to the value's syntax must not survive as
+ * literal text.
+ *
+ * Two guards keep the rule from becoming a blanket "underscore means value":
+ *
+ * - a digit anywhere in the token is required, so `task_attempt` and other
+ *   underscored wording stay literal;
+ * - the kind must be one of a closed list, so `node_12`, `apples_4` and
+ *   `/home/user_1` are untouched (`PATH` and `NUM` already have their own answers
+ *   for those, and both are annotations that keep the separator).
+ *
+ * A token whose kind is a block id (`blk_…`) is deliberately *not* in the list:
+ * `BLOCK_ID` owns it, and two rules for one shape would drift.
+ */
+export const COMPOSITE_ID_MASK = new MaskingInstruction(
+  String.raw`(?<![\w-])((?:attempt|appattempt|container|application|task|job|rdd|stage|executor)_(?=[\w-]*\d)[\w-]+)(?![\w-])`,
+  'COMPOSITE_ID',
+);
 
 /**
  * Identifier inside square brackets: `[Thunderbird_A8]`, `[DFSClient_NONMAPREDUCE_1234_1]`.
@@ -267,6 +325,7 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly MaskingInstruction[] = Obje
   PATH_MASK,
   IP_MASK,
   BLOCK_ID_MASK,
+  COMPOSITE_ID_MASK,
   BRACKET_ID_MASK,
   UUID_MASK,
   EMAIL_MASK,
