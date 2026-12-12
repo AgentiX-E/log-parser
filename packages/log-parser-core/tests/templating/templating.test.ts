@@ -15,6 +15,7 @@ import {
   toAbstractTemplate,
   tokenizeTemplate,
 } from '../../src/templating/TemplateCanonicalizer.js';
+import { DEFAULT_PLACEHOLDER_LEXICON } from '../../src/templating/PlaceholderLexicon.js';
 
 describe('TemplateRegex', () => {
   it('matches a wildcard template against concrete values', () => {
@@ -59,8 +60,19 @@ describe('TemplateRegex', () => {
     }
   });
 
-  it('treats an unknown placeholder as a wildcard instead of failing to compile', () => {
+  it('reads an unknown placeholder name as literal text', () => {
+    // Guessing that `<WHATEVER>` is a variable is how `<init>` — a stack frame —
+    // becomes a wildcard and two frames become one event.
     const regex = new TemplateRegex('status=<WHATEVER> done');
+    expect(regex.matchStrict('status=200 done')).toBe(false);
+    expect(regex.matchStrict('status=<WHATEVER> done')).toBe(true);
+  });
+
+  it('treats a name registered in the lexicon as a variable', () => {
+    // The extension point for a custom masking chain: the chain declares its names,
+    // everything else stays literal.
+    const lexicon = DEFAULT_PLACEHOLDER_LEXICON.withNames(['WHATEVER']);
+    const regex = new TemplateRegex('status=<WHATEVER> done', { lexicon });
     expect(regex.matchStrict('status=200 done')).toBe(true);
   });
 
@@ -136,5 +148,17 @@ describe('TemplateCanonicalizer', () => {
   it('tokenizes on whitespace and drops empties', () => {
     expect(tokenizeTemplate('  a   b ')).toEqual(['a', 'b']);
     expect(tokenizeTemplate('')).toEqual([]);
+  });
+});
+
+describe('templateIdentity — vocabulary-aware', () => {
+  it('abstracts a caller-defined placeholder type as well as a built-in one', () => {
+    const lexicon = DEFAULT_PLACEHOLDER_LEXICON.withNames(['ORDER_ID']);
+    expect(templateIdentity('order <ORDER_ID> paid', lexicon)).toBe('order <*> paid');
+    expect(templateIdentity('from <IP> paid')).toBe('from <*> paid');
+  });
+
+  it('keeps a literal angle run in the identity', () => {
+    expect(templateIdentity('at Thread.run(<init>)')).toBe('at Thread.run(<init>)');
   });
 });

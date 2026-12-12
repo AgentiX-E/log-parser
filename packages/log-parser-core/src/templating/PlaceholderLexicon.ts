@@ -1,0 +1,215 @@
+/**
+ * The placeholder vocabulary — one definition of what a variable looks like.
+ *
+ * A template is a sequence of tokens; some are literals (`user`) and some stand
+ * for a value (`<*>`, `<NUM>`, `<IP>`). Four pieces of this codebase used to
+ * answer "is this token a placeholder?" independently, and the four answers had
+ * drifted apart:
+ *
+ * | site                        | vocabulary                      | unknown `<NAME>` |
+ * |-----------------------------|---------------------------------|------------------|
+ * | `TemplateCanonicalizer`     | any `<Name>`                    | placeholder      |
+ * | `placeholders.ts`           | any `<...>`                     | placeholder      |
+ * | `TemplateRegex`             | IP NUM HEX PATH UUID EMAIL …    | `\S+` (wildcard) |
+ * | `PostProcessor.templateToRegex` | IP NUM UUID EMAIL HOSTNAME PATH TIMESTAMP `*` | **literal text** |
+ *
+ * Each drift had a cost, and the last one was the expensive one. The masking
+ * chain emits `<BLOCK_ID>` and `<HEX>`; `PostProcessor` did not know those names,
+ * so it escaped them as literal text. `selectAdoptionTargets` then demanded that a
+ * member line contain the characters `<BLOCK_ID>`, which no line ever does:
+ *
+ * ```text
+ * template  PacketResponder <NUM> for block <BLOCK_ID> terminating     ← produced by the engine
+ * member    PacketResponder 1 for block blk_38865049064139660 …
+ * regex     ^PacketResponder \S+ for block <BLOCK_ID> terminating$     ← can never match
+ * ```
+ *
+ * Measured over the 14 Loghub-2.0 corpora that are public in the 2k slice: **208
+ * of 1,156 clusters (18.0%) produced a template that their own adoption gate
+ * refuses**, and HDFS is 16 of 16. Every one of those clusters is a cluster a
+ * model can never repair, because a review answer is discarded by the same gate.
+ * That is not a conservative default; it is a silent dead path.
+ *
+ * Two further classes came from the same root, found by the same measurement:
+ *
+ * - **inline placeholders** (`id[<HEX>]`, `node-<*>`) — 110 of the 205 failures on
+ *   a ten-corpus slice. `PostProcessor` only recognised a placeholder when it was
+ *   an entire token, so anything the masking chain wrote *inside* a token became
+ *   literal text.
+ * - **indentation and double spaces** — 18 failures: templates are whitespace
+ *   normalised, member lines are not, and a `^…$` anchored match saw the
+ *   difference. `TemplateRegex` already tolerated it; the other compiler did not.
+ *
+ * Hence this module: a vocabulary that names every placeholder the system can
+ * emit, an honest rule for tokens it cannot classify, and a single place to extend
+ * it when a caller installs a custom masking chain.
+ *
+ * The rule for unknown names is deliberately asymmetric:
+ *
+ * - **compilation treats `<name>` with an unknown name as literal text.** Guessing
+ *   that `<init>` is a variable is how a Java stack frame, an XML tag or a C++
+ *   template argument loses its identity — and `toAbstractTemplate` used to do
+ *   exactly that, rewriting `at java.lang.Thread.run(<init>)` into `…(<*>)`.
+ * - **model answers are normalised, not compiled.** A language model that invents
+ *   `<FOO>` meant a variable; `PostProcessor` rewrites an unknown upper-case name
+ *   to `<*>`, which is monotone (a wildcard covers whatever `<FOO>` covered) and is
+ *   therefore safe to install. It never guesses in the other direction.
+ */
+
+/** One placeholder name and the pattern that validates its span in a raw line. */
+export interface PlaceholderType {
+  /** Name as it appears inside the angle brackets. */
+  readonly name: string;
+  /** Regex source matched against one whitespace-free span. */
+  readonly pattern: string;
+}
+
+/**
+ * Patterns for every placeholder this project can emit.
+ *
+ * A pattern must match exactly one token — no whitespace — because a placeholder
+ * position is one Drain token. Types absent from the chain (`TIMESTAMP`, `URL`)
+ * are here because a model may answer with them and the gate must still read
+ * them as variables rather than literal text.
+ */
+const PLACEHOLDER_PATTERNS: Readonly<Record<string, string>> = {
+  // ── Emitted by the default masking chain ──
+  IP: String.raw`(?:\d{1,3}\.){3}\d{1,3}`,
+  BLOCK_ID: String.raw`blk_[-\d]+`,
+  UUID: String.raw`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32}`,
+  EMAIL: String.raw`[\w.+-]+@[\w-]+(?:\.[\w-]+)+`,
+  // `0x`-prefixed, or at least four hex digits with a letter in them. The letter
+  // requirement is what keeps a plain decimal from being read as hex — without it a
+  // seven-digit value and a nine-digit value in two lines of one event would be typed
+  // differently and split the template in two.
+  HEX: String.raw`(?:0[xX][0-9a-fA-F]+|(?=[0-9a-fA-F]*[a-fA-F])[0-9a-fA-F]{4,})`,
+  HOSTNAME: String.raw`(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,24}`,
+  PATH: String.raw`(?:/|[A-Za-z]:[\\/])[^\s<>]*`,
+  NUM: String.raw`[+-]?(?:\d+(?:[.,]\d+)*|\.\d+)`,
+  /** The generic wildcard. Every other placeholder is a refinement of this one. */
+  '*': String.raw`\S+`,
+
+  // ── Emitted only by callers or model answers ──
+  HOST_PORT: String.raw`[\w][\w.-]*\.[\w.-]+:\d+`,
+  SYSLOG_NUM: String.raw`\d+`,
+  TIMESTAMP: String.raw`\d{4}[-/]\d{2}[-/]\d{2}(?:[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)?|\d{2}:\d{2}:\d{2}(?:[.,]\d+)?`,
+  URL: String.raw`[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s<>]+`,
+};
+
+/** Every built-in placeholder type, wildcard included. */
+export const DEFAULT_PLACEHOLDER_TYPES: readonly PlaceholderType[] = Object.freeze(
+  Object.entries(PLACEHOLDER_PATTERNS).map(([name, pattern]) => ({ name, pattern })),
+);
+
+/** Fallback pattern for a name that carries no specific shape. */
+const GENERIC_PATTERN = String.raw`\S+`;
+
+/** An angle-bracketed run with no whitespace: `<*>`, `<NUM>`, `<BLOCK_ID>`. */
+const ANGLE_RUN = /<[^<>\s]+>/g;
+
+/** Upper-case identifier: the convention a model uses when it means a variable. */
+const UPPER_CASE_NAME = /^[A-Z][A-Z0-9_]*$/;
+
+/**
+ * A set of placeholder names, each with an optional validation pattern.
+ *
+ * Instances are immutable; {@link withNames} returns a new one, so a pipeline that
+ * extends the vocabulary for its own masking chain cannot change the behaviour of
+ * another pipeline in the same process.
+ */
+export class PlaceholderLexicon {
+  private readonly patterns: ReadonlyMap<string, string>;
+
+  constructor(types: Iterable<PlaceholderType> = DEFAULT_PLACEHOLDER_TYPES) {
+    const patterns = new Map<string, string>();
+    for (const type of types) patterns.set(type.name, type.pattern);
+    // The wildcard is not optional: every template may contain it, and a lexicon
+    // without it would compile `<*>` as literal text.
+    if (!patterns.has('*')) patterns.set('*', GENERIC_PATTERN);
+    this.patterns = patterns;
+  }
+
+  /** Names in this vocabulary, registration order. */
+  get names(): readonly string[] {
+    return [...this.patterns.keys()];
+  }
+
+  /** True when the name is a known placeholder type. */
+  has(name: string): boolean {
+    return this.patterns.has(name);
+  }
+
+  /**
+   * Pattern used to validate a placeholder's span in a raw line.
+   *
+   * An unknown name yields `\S+`: a caller that registers `<ORDER_ID>` without a
+   * pattern gets a wildcard, which is exactly what `<*>` would have matched.
+   */
+  patternFor(name: string): string {
+    return this.patterns.get(name) ?? GENERIC_PATTERN;
+  }
+
+  /**
+   * True when the **whole** token is a placeholder.
+   *
+   * `id[<HEX>]` is not a placeholder token even though it contains one; callers
+   * that ask this question are comparing token sequences, where only whole tokens
+   * occupy a position.
+   */
+  isPlaceholderToken(token: string): boolean {
+    if (token.length < 3 || !token.startsWith('<') || !token.endsWith('>')) return false;
+    const name = token.slice(1, -1);
+    return name === '*' || this.patterns.has(name);
+  }
+
+  /**
+   * Collapse every **known** placeholder in a template to `<*>`.
+   *
+   * Inline occurrences are collapsed too (`node-<NUM>` → `node-<*>`), because the
+   * abstract form is a scoring and identity key, not a matcher. Unknown angle
+   * runs are left exactly as written: `<init>` is a literal, and turning it into a
+   * wildcard would make two stack frames indistinguishable.
+   */
+  abstractTemplate(template: string): string {
+    return template.replace(ANGLE_RUN, (match) => {
+      const name = match.slice(1, -1);
+      return name === '*' || this.patterns.has(name) ? '<*>' : match;
+    });
+  }
+
+  /** Return a new lexicon with these types added, existing patterns kept. */
+  with(types: Iterable<PlaceholderType>): PlaceholderLexicon {
+    const merged = new Map(this.patterns);
+    for (const type of types) merged.set(type.name, type.pattern);
+    return new PlaceholderLexicon([...merged].map(([name, pattern]) => ({ name, pattern })));
+  }
+
+  /**
+   * Return a new lexicon that also accepts these names as variables.
+   *
+   * Used when a caller installs a custom masking chain: the chain is the authority
+   * on what it emits, so its `maskName`s become part of the vocabulary.
+   */
+  withNames(names: Iterable<string>): PlaceholderLexicon {
+    return this.with([...names].map((name) => ({ name, pattern: this.patternFor(name) })));
+  }
+
+  /**
+   * Normalise a model answer: unknown upper-case placeholder names become `<*>`.
+   *
+   * Only the monotone direction is taken. A model that writes `<FOO>` meant a
+   * variable, and `<*>` matches everything `<FOO>` would have matched; keeping
+   * `<FOO>` instead would make the answer fail every gate for a reason nobody can
+   * see. A literal `<ok>` is lower-case and is never touched.
+   */
+  normalizeAnswer(template: string): string {
+    return template.replace(ANGLE_RUN, (match) => {
+      const name = match.slice(1, -1);
+      if (name === '*' || this.patterns.has(name)) return match;
+      return UPPER_CASE_NAME.test(name) ? '<*>' : match;
+    });
+  }
+}
+
+/** The vocabulary used when no masking chain is configured. */
+export const DEFAULT_PLACEHOLDER_LEXICON = new PlaceholderLexicon();

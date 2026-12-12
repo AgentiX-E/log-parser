@@ -14,12 +14,39 @@
  * {@link toAbstractTemplate} first, and the product must expose both views.
  */
 
-/** Any `<...>` placeholder, including the generic `<*>`. */
-const PLACEHOLDER_PATTERN = /<([A-Za-z_*][A-Za-z0-9_*]*)>/g;
+import { DEFAULT_PLACEHOLDER_LEXICON, type PlaceholderLexicon } from './PlaceholderLexicon.js';
 
-/** True when the token is a placeholder rather than literal text. */
-export function isPlaceholder(token: string): boolean {
-  return token.length > 2 && token.startsWith('<') && token.endsWith('>');
+/** Options for {@link toAbstractTemplate}. */
+export interface AbstractTemplateOptions {
+  /**
+   * Merge runs of placeholders into one `<*>`, mirroring LogBatcher's CV rule.
+   *
+   * Off by default: the oracle format keeps position count, so collapsing is only
+   * safe for display and aggregation.
+   */
+  readonly collapseConsecutive?: boolean;
+  /**
+   * Placeholder vocabulary. Defaults to the built-in one.
+   *
+   * A caller with a custom masking chain must pass the lexicon derived from that
+   * chain, otherwise the chain's own placeholders (`<ORDER_ID>`) stay typed in a
+   * form that is supposed to be abstract.
+   */
+  readonly lexicon?: PlaceholderLexicon;
+}
+
+/**
+ * True when the token is a placeholder rather than literal text.
+ *
+ * Only known names count. `<init>`, `<ok>` and `<T>` are text: a Java stack frame,
+ * a status marker and a template argument are literals, and treating them as
+ * variables is how two distinct events become indistinguishable.
+ */
+export function isPlaceholder(
+  token: string,
+  lexicon: PlaceholderLexicon = DEFAULT_PLACEHOLDER_LEXICON,
+): boolean {
+  return lexicon.isPlaceholderToken(token);
 }
 
 /** True when the token is the generic wildcard placeholder. */
@@ -38,22 +65,16 @@ export function normalizeTemplateWhitespace(template: string): string {
 /**
  * Convert a typed template to the abstract `<*>` form used by the literature.
  *
- * @param template - Typed or already-abstract template.
- * @param options.collapseConsecutive - Merge runs of placeholders into one
- *   `<*>`, mirroring LogBatcher's CV rule. Off by default: the oracle format
- *   keeps position count, so collapsing is only safe for display/aggregation.
- *
  * @example
  * toAbstractTemplate('User <*> logged in from <IP>') // 'User <*> logged in from <*>'
+ * toAbstractTemplate('at Thread.run(<init>)')        // 'at Thread.run(<init>)'
  */
 export function toAbstractTemplate(
   template: string,
-  options: { readonly collapseConsecutive?: boolean } = {},
+  options: AbstractTemplateOptions = {},
 ): string {
-  const abstracted = normalizeTemplateWhitespace(template).replace(
-    PLACEHOLDER_PATTERN,
-    (match, name: string) => (name === '*' ? match : '<*>'),
-  );
+  const lexicon = options.lexicon ?? DEFAULT_PLACEHOLDER_LEXICON;
+  const abstracted = lexicon.abstractTemplate(normalizeTemplateWhitespace(template));
 
   if (!options.collapseConsecutive) return abstracted;
 
@@ -70,8 +91,8 @@ export function toAbstractTemplate(
  * The identity is derived from the abstract form so that refinements which only
  * change a placeholder's *type* do not fork an event type in dashboards.
  */
-export function templateIdentity(template: string): string {
-  return toAbstractTemplate(template);
+export function templateIdentity(template: string, lexicon?: PlaceholderLexicon): string {
+  return toAbstractTemplate(template, lexicon === undefined ? {} : { lexicon });
 }
 
 /** Split a template into tokens on whitespace. */

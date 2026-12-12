@@ -8,6 +8,7 @@
  * necessarily one event.
  */
 import { describe, it, expect } from 'vitest';
+import { DEFAULT_PLACEHOLDER_LEXICON } from '../../src/templating/PlaceholderLexicon.js';
 import { collidesWithEvent, selectAdoptionTargets } from '../../src/control/ClusterAdoption.js';
 
 const evidence = [
@@ -107,5 +108,58 @@ describe('collidesWithEvent', () => {
 
   it('treats an empty answer as no collision', () => {
     expect(collidesWithEvent('', tokenize, shapes, 9)).toBe(false);
+  });
+
+  describe('placeholder vocabulary', () => {
+    it('accepts a template whose placeholder is typed with a chain name', () => {
+      // `BLOCK_ID` is what the default masking chain emits, and the removed compiler
+      // did not know it: it escaped `<BLOCK_ID>` as literal text, so no HDFS cluster
+      // could ever be adopted.
+      const members = ['Received block blk_38865049064139660 of size 248 from 10.0.0.1'];
+      expect(
+        selectAdoptionTargets('Received block <BLOCK_ID> of size <NUM> from <IP>', [
+          { clusterId: 4, members },
+        ]),
+      ).toEqual([4]);
+    });
+
+    it('accepts a template whose placeholder sits inside a token', () => {
+      const members = ['IOAPIC (id[0x08] address[0xfec00000] gsi_base[0])'];
+      expect(
+        selectAdoptionTargets('IOAPIC (id[<HEX>] address[<HEX>] gsi_base[<NUM>])', [
+          { clusterId: 5, members },
+        ]),
+      ).toEqual([5]);
+    });
+
+    it('accepts an indented member', () => {
+      const members = ['    user alice logged in'];
+      expect(selectAdoptionTargets('user <*> logged in', [{ clusterId: 6, members }])).toEqual([6]);
+    });
+
+    it('does not treat a literal angle run as a wildcard', () => {
+      const members = ['at Thread.run(<init>)'];
+      expect(selectAdoptionTargets('at Thread.run(<init>)', [{ clusterId: 7, members }])).toEqual([
+        7,
+      ]);
+      expect(
+        selectAdoptionTargets('at Thread.run(<init>)', [
+          { clusterId: 7, members: ['at Thread.run(Thread.java:748)'] },
+        ]),
+      ).toEqual([]);
+    });
+
+    it('uses a supplied lexicon to recognise a caller-defined name', () => {
+      const lexicon = DEFAULT_PLACEHOLDER_LEXICON.withNames(['ORDER_ID']);
+      const members = ['order ord_00ff12ab shipped'];
+      expect(
+        selectAdoptionTargets('order <ORDER_ID> shipped', [{ clusterId: 8, members }], lexicon),
+      ).toEqual([8]);
+      // Without the lexicon the name is literal text, and the gate refuses — visible,
+      // not silent, because the caller owns the vocabulary.
+      expect(
+        selectAdoptionTargets('order <ORDER_ID> shipped', [{ clusterId: 8, members }]),
+      ).toEqual([]);
+    });
   });
 });

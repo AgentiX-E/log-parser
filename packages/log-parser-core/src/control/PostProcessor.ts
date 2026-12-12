@@ -3,6 +3,7 @@
  * Applied after LLM extraction to fix common errors.
  *
  * Rule engine inspired by LogBatcher's postprocess.py (ASE 2024):
+ *   PH — Placeholder normalisation (unknown `<FOO>` → `<*>`)
  *   DS — Duplicate Space normalization
  *   BL — Boolean replacement (true/false → <*>)
  *   US — User String replacement (null/root/admin → <*>)
@@ -17,10 +18,34 @@
  * character, so WV's `delim<*>` match consumes the variable *before* DV could see
  * it, and CV then merges the pair. Keeping an unreachable rule only hides that
  * fact behind a branch no test can honestly cover.
+ *
+ * The BL/US list is log vocabulary, not universal truth: `true`, `null` and
+ * `root` are variables in a log line and constants in a configuration dump. A
+ * caller mining something other than logs can replace the list with
+ * `variableStrings`; the default is the set every published number was measured
+ * with.
  */
+
+import {
+  DEFAULT_PLACEHOLDER_LEXICON,
+  type PlaceholderLexicon,
+} from '../templating/PlaceholderLexicon.js';
+import { TemplateRegex } from '../templating/TemplateRegex.js';
+
+/** Options for {@link PostProcessor.correct}. */
+export interface PostProcessorOptions {
+  /** Placeholder vocabulary; unknown upper-case names are normalised to `<*>`. */
+  readonly lexicon?: PlaceholderLexicon;
+  /**
+   * Words treated as variables (LogBatcher's BL/US rules). Defaults to the
+   * log-oriented set below. Pass `[]` to keep every literal as written.
+   */
+  readonly variableStrings?: readonly string[];
+}
+
 export class PostProcessor {
   /** Default tokens treated as variables (LogBatcher BL/US rules). */
-  private static readonly DEFAULT_STRINGS = new Set([
+  private static readonly DEFAULT_STRINGS: readonly string[] = [
     'null',
     'root',
     'true',
@@ -28,15 +53,22 @@ export class PostProcessor {
     'none',
     'unknown',
     'undefined',
-  ]);
+  ];
 
   static correct(
     template: string,
     originalLogs: readonly string[],
+    options: PostProcessorOptions = {},
   ): { template: string; rulesApplied: string[] } {
     let result = template;
     const rulesApplied: string[] = [];
     let prev: string;
+
+    // PH: a model that invents `<FOO>` meant a variable. Unknown upper-case names
+    // become the wildcard — monotone, so installing the answer cannot narrow it.
+    prev = result;
+    result = (options.lexicon ?? DEFAULT_PLACEHOLDER_LEXICON).normalizeAnswer(result);
+    if (result !== prev) rulesApplied.push('PH');
 
     // DS: normalize whitespace
     prev = result;
@@ -77,7 +109,10 @@ export class PostProcessor {
 
     // BL + US: replace booleans and user strings
     prev = result;
-    result = PostProcessor.applyStringReplacements(result);
+    result = PostProcessor.applyStringReplacements(
+      result,
+      options.variableStrings ?? PostProcessor.DEFAULT_STRINGS,
+    );
     if (result !== prev) rulesApplied.push('BL/US');
 
     // WV: word concatenated with variable
@@ -91,7 +126,7 @@ export class PostProcessor {
     if (result !== prev) rulesApplied.push('CV');
 
     // CS: consistency check
-    if (!PostProcessor.verifyConsistency(result, originalLogs)) {
+    if (!PostProcessor.verifyConsistency(result, originalLogs, options.lexicon)) {
       rulesApplied.push('CS-warning');
     }
 
@@ -129,9 +164,12 @@ export class PostProcessor {
   }
 
   /** BL/US: replace known variable-like strings with <*>. */
-  private static applyStringReplacements(template: string): string {
+  private static applyStringReplacements(
+    template: string,
+    variableStrings: readonly string[],
+  ): string {
     let result = template;
-    for (const str of PostProcessor.DEFAULT_STRINGS) {
+    for (const str of variableStrings) {
       const regex = new RegExp(`\\b${str}\\b`, 'gi');
       result = result.replace(regex, '<*>');
     }
@@ -198,8 +236,12 @@ export class PostProcessor {
     });
   }
 
-  static verifyConsistency(template: string, logs: readonly string[]): boolean {
-    const matches = PostProcessor.compile(template);
+  static verifyConsistency(
+    template: string,
+    logs: readonly string[],
+    lexicon?: PlaceholderLexicon,
+  ): boolean {
+    const matches = PostProcessor.compile(template, lexicon);
     return logs.every((log) => matches(log));
   }
 
@@ -210,53 +252,15 @@ export class PostProcessor {
    * adoption rule tests every member of a cluster against the same template, and
    * rebuilding the regex for each member would be the only quadratic part of an
    * otherwise linear check.
+   *
+   * Delegates to {@link TemplateRegex} — the single compiler. The compiler that
+   * used to live here was stricter on three axes at once (inline placeholders,
+   * unknown placeholder names, indentation), and every one of them made the
+   * adoption gate refuse a template the engine had produced itself.
    */
-  static compile(template: string): (log: string) => boolean {
-    const regex = PostProcessor.templateToRegex(template);
+  static compile(template: string, lexicon?: PlaceholderLexicon): (log: string) => boolean {
+    const regex = new TemplateRegex(template, lexicon === undefined ? {} : { lexicon });
     // `test` is stateless because the regex carries no `g` flag.
-    return (log: string) => regex.test(log);
-  }
-
-  private static templateToRegex(template: string): RegExp {
-    const patterns: Record<string, string> = {
-      IP: '\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}',
-      UUID: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',
-      EMAIL: '[\\w.\\-]+@[\\w.\\-]+\\.\\w+',
-      HOSTNAME: '[\\w.\\-]+\\.[a-z]{2,}',
-      PATH: '[/\\\\][\\w./\\-]*',
-      TIMESTAMP: '\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}',
-      '*': '\\S+',
-    };
-
-    const tagRegex = /<(\*|IP|NUM|UUID|EMAIL|HOSTNAME|PATH|TIMESTAMP)>/g;
-    const segments: Array<{ kind: 'static' | 'var'; text: string; type?: string }> = [];
-    let lastIdx = 0;
-    let match: RegExpExecArray | null;
-
-    while ((match = tagRegex.exec(template)) !== null) {
-      const staticText = template.slice(lastIdx, match.index);
-      const typeName = match[1]!;
-      if (staticText.length > 0) {
-        segments.push({ kind: 'static', text: staticText });
-      }
-      segments.push({ kind: 'var', text: match[0], type: typeName });
-      lastIdx = match.index + match[0].length;
-    }
-    const trailing = template.slice(lastIdx);
-    if (trailing.length > 0) {
-      segments.push({ kind: 'static', text: trailing });
-    }
-
-    let regexStr = '^';
-    for (const seg of segments) {
-      if (seg.kind === 'static') {
-        regexStr += seg.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      } else {
-        regexStr += patterns[seg.type!] ?? '\\S+';
-      }
-    }
-    regexStr += '$';
-
-    return new RegExp(regexStr);
+    return (log: string) => regex.matchStrict(log);
   }
 }

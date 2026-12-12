@@ -109,6 +109,7 @@ export { AdaptiveLearner } from './learning/AdaptiveLearner.js';
 export { PromptBuilder } from './control/PromptBuilder.js';
 export { ModelRouter } from './control/ModelRouter.js';
 export { PostProcessor } from './control/PostProcessor.js';
+export type { PostProcessorOptions } from './control/PostProcessor.js';
 export {
   TemplateReviewer,
   DEFAULT_REVIEW_CONFIG,
@@ -149,7 +150,11 @@ export type {
   TemplateRegistryOptions,
 } from './cache/TemplateRegistry.js';
 export { TemplateRegex, escapeRegExp } from './templating/TemplateRegex.js';
-export type { MatchTier, PlaceholderCategory } from './templating/TemplateRegex.js';
+export type {
+  MatchTier,
+  PlaceholderCategory,
+  TemplateRegexOptions,
+} from './templating/TemplateRegex.js';
 export {
   isPlaceholder,
   isWildcard,
@@ -158,6 +163,19 @@ export {
   toAbstractTemplate,
   tokenizeTemplate,
 } from './templating/TemplateCanonicalizer.js';
+export type { AbstractTemplateOptions } from './templating/TemplateCanonicalizer.js';
+export {
+  DEFAULT_PLACEHOLDER_LEXICON,
+  DEFAULT_PLACEHOLDER_TYPES,
+  PlaceholderLexicon,
+} from './templating/PlaceholderLexicon.js';
+export type { PlaceholderType } from './templating/PlaceholderLexicon.js';
+export {
+  countPlaceholders,
+  countPlaceholderTokens,
+  hasPlaceholder,
+  templateTokens,
+} from './templating/placeholders.js';
 
 // ── Granularity ──
 export { GranularityDistance, GranularityCalibrator } from './granularity/index.js';

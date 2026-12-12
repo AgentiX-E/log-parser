@@ -325,3 +325,74 @@ describe('PostProcessor — templates that need no correction', () => {
     expect(result.template).toContain('/');
   });
 });
+
+describe('PostProcessor — compilation must not invent or hide structure', () => {
+  it('matches a placeholder that sits inside a token', () => {
+    // The masking chain writes `id[<HEX>]`; a whole-token matcher escaped the
+    // brackets and could never match a real line.
+    const matches = PostProcessor.compile('IOAPIC (id[<HEX>] gsi_base[<NUM>])');
+    expect(matches('IOAPIC (id[0x08] gsi_base[0])')).toBe(true);
+    expect(matches('IOAPIC (id[0x09] gsi_base[3])')).toBe(true);
+    expect(matches('IOAPIC (id[0x09] gsi_base[0]) extra')).toBe(false);
+  });
+
+  it('matches a chain-specific placeholder', () => {
+    const matches = PostProcessor.compile('block <BLOCK_ID> size <NUM>');
+    expect(matches('block blk_38865049064139660 size 248')).toBe(true);
+    expect(matches('block blk_-6952295868487656571 size 12')).toBe(true);
+  });
+
+  it('tolerates indentation and repeated spaces', () => {
+    const matches = PostProcessor.compile('user <*> logged in');
+    expect(matches('   user alice logged in')).toBe(true);
+    expect(matches('user   alice   logged in ')).toBe(true);
+  });
+
+  it('requires a typed placeholder to satisfy its type', () => {
+    const matches = PostProcessor.compile('from <IP> port <NUM>');
+    expect(matches('from 10.0.0.1 port 8080')).toBe(true);
+    expect(matches('from not-an-address port 8080')).toBe(false);
+  });
+
+  it('reads an unknown angle run as literal text', () => {
+    const matches = PostProcessor.compile('frame <init> done');
+    expect(matches('frame <init> done')).toBe(true);
+    expect(matches('frame anything done')).toBe(false);
+  });
+
+  it('reports a warning when the answer does not cover its own samples', () => {
+    const result = PostProcessor.correct('disk read <*> bytes', ['disk read 4 bytes from sda']);
+    expect(result.rulesApplied).toContain('CS-warning');
+  });
+});
+
+describe('PostProcessor — vocabulary and language are configurable', () => {
+  it('normalises an invented placeholder name to the wildcard', () => {
+    const result = PostProcessor.correct('order <TICKET_KEY> shipped', ['order 42 shipped']);
+    expect(result.template).toBe('order <*> shipped');
+    expect(result.rulesApplied).toContain('PH');
+  });
+
+  it('leaves a known type untouched', () => {
+    const result = PostProcessor.correct('from <IP> done', ['from 10.0.0.1 done']);
+    expect(result.rulesApplied).not.toContain('PH');
+  });
+
+  it('keeps every literal when the variable list is empty', () => {
+    // `true` is a variable in a log line and a constant in a config dump. Mining the
+    // dump with the log list would erase the value that distinguishes two events.
+    const withDefaults = PostProcessor.correct('feature enabled = true', [
+      'feature enabled = true',
+    ]);
+    const withoutDefaults = PostProcessor.correct(
+      'feature enabled = true',
+      ['feature enabled = true'],
+      {
+        variableStrings: [],
+      },
+    );
+
+    expect(withDefaults.template).toBe('feature enabled = <*>');
+    expect(withoutDefaults.template).toBe('feature enabled = true');
+  });
+});

@@ -18,6 +18,10 @@
  * wrong merge costs nothing instead of costing accuracy.
  */
 import { PostProcessor } from './PostProcessor.js';
+import {
+  DEFAULT_PLACEHOLDER_LEXICON,
+  type PlaceholderLexicon,
+} from '../templating/PlaceholderLexicon.js';
 
 /** A cluster's observed members, used as the evidence for adoption. */
 export interface ClusterEvidence {
@@ -43,16 +47,21 @@ export interface ClusterEvidence {
  *
  * @param template - The post-processed template returned by the model.
  * @param evidence - Recorded members per cluster.
+ * @param lexicon - Placeholder vocabulary of the data plane that produced the
+ *   members. A chain that emits its own names (`<BLOCK_ID>`) must be compiled
+ *   with the matching lexicon, otherwise its placeholders read as literal text
+ *   and every answer is refused.
  * @returns Cluster ids the template may be written into, in input order.
  */
 export function selectAdoptionTargets(
   template: string,
   evidence: readonly ClusterEvidence[],
+  lexicon?: PlaceholderLexicon,
 ): number[] {
   const trimmed = template.trim();
   if (trimmed.length === 0) return [];
 
-  const matches = PostProcessor.compile(trimmed);
+  const matches = PostProcessor.compile(trimmed, lexicon);
   const targets: number[] = [];
 
   for (const cluster of evidence) {
@@ -69,9 +78,12 @@ export interface EventShape {
   readonly tokens: readonly string[];
 }
 
-/** A token that stands for a variable. */
-export function isPlaceholder(token: string): boolean {
-  return token.length > 2 && token.startsWith('<') && token.endsWith('>');
+/** A token that stands for a variable. Unknown angle runs are literal text. */
+export function isPlaceholder(
+  token: string,
+  lexicon: PlaceholderLexicon = DEFAULT_PLACEHOLDER_LEXICON,
+): boolean {
+  return lexicon.isPlaceholderToken(token);
 }
 
 /**
@@ -104,12 +116,14 @@ export function isPlaceholder(token: string): boolean {
  * @param tokenize - Data-plane tokenizer, so shapes are compared the way Drain sees them.
  * @param shapes - Templates of every other cluster, tokenized.
  * @param selfId - Cluster the answer is for; its own shape cannot collide with itself.
+ * @param lexicon - Placeholder vocabulary; a literal `<init>` is not a wildcard.
  */
 export function collidesWithEvent(
   template: string,
   tokenize: (text: string) => string[],
   shapes: readonly EventShape[],
   selfId: number,
+  lexicon: PlaceholderLexicon = DEFAULT_PLACEHOLDER_LEXICON,
 ): boolean {
   const proposed = tokenize(template);
   if (proposed.length === 0) return false;
@@ -124,7 +138,7 @@ export function collidesWithEvent(
     for (let index = 0; index < proposed.length; index++) {
       const mine = proposed[index]!;
       if (mine === shape.tokens[index]) continue;
-      if (!isPlaceholder(mine)) {
+      if (!isPlaceholder(mine, lexicon)) {
         compatible = false;
         break;
       }
