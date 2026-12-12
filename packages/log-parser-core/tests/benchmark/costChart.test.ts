@@ -153,10 +153,7 @@ describe('renderAccuracyCostChart', () => {
   });
 
   it('stacks several undisclosed points in the gutter without dropping any', () => {
-    const svg = renderAccuracyCostChart([
-      ...POINTS,
-      { ...POINTS[2], name: 'Datadog', fta: 0.4 },
-    ]);
+    const svg = renderAccuracyCostChart([...POINTS, { ...POINTS[2], name: 'Datadog', fta: 0.4 }]);
     expect(svg.match(/fill="none"/g)).toHaveLength(2);
     expect(svg).toContain('>Splunk<');
     expect(svg).toContain('>Datadog<');
