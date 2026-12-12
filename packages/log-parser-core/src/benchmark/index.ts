@@ -20,6 +20,8 @@ export {
 export type { AblationDelta, AblationOptions, AblationVariant } from './ablation.js';
 export { BenchmarkAlignmentError, runSuite } from './runSuite.js';
 export type { SuiteOptions, SuiteProgress, SuiteResult } from './runSuite.js';
+export { renderAccuracyCostChart, tokenToX } from './costChart.js';
+export type { CostChartOptions, CostPoint, ProductKind } from './costChart.js';
 export type {
   BenchmarkCorpus,
   BenchmarkSystem,

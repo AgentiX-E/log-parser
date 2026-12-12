@@ -28,12 +28,13 @@
 
 import { execSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { basename, dirname } from 'node:path';
 import {
   ablationVariantFrom,
   computeAblationDeltas,
   formatPercent,
   renderAblationMarkdown,
+  renderAccuracyCostChart,
   renderDatasetMatrixMarkdown,
   renderLeaderboardMarkdown,
   runSuite,
@@ -42,11 +43,13 @@ import {
 import type {
   AblationVariant,
   BenchmarkSystem,
+  CostPoint,
   ILLMProvider,
   SotaReference,
   SystemResult,
 } from '@agentix-e/log-parser-core';
 import { OpenAICompatibleProvider } from '@agentix-e/log-parser-llm';
+import { REFERENCE_POINTS, undisclosedFootnote } from './competitors.js';
 import { loadCorpora, selectSpecs } from './corpora.js';
 import { ABLATIONS, buildSystems } from './systems.js';
 
@@ -56,6 +59,7 @@ interface CliArgs {
   readonly systems: readonly string[];
   readonly out: string;
   readonly md: string;
+  readonly svg: string;
   readonly cacheDir: string;
   readonly refresh: boolean;
   readonly minFta: number | null;
@@ -74,12 +78,14 @@ function parseArgs(argv: readonly string[]): CliArgs {
 
   const systems = get('--systems');
   const minFta = get('--min-fta');
+  const md = get('--md') ?? 'benchmark/results/leaderboard.md';
 
   return {
     datasets: get('--datasets') ?? 'all',
     systems: systems === undefined ? DEFAULT_SYSTEMS : systems.split(',').map((id) => id.trim()),
     out: get('--out') ?? 'benchmark/results/loghub.json',
-    md: get('--md') ?? 'benchmark/results/leaderboard.md',
+    md,
+    svg: get('--svg') ?? md.replace(/\.md$/, '') + '.svg',
     cacheDir: get('--cache-dir') ?? '.cache/loghub',
     refresh: argv.includes('--refresh'),
     minFta: minFta === undefined ? null : Number(minFta),
@@ -214,6 +220,11 @@ async function main(): Promise<void> {
   const matrix = renderDatasetMatrixMarkdown(suite.results, 'fta');
   const ablation = renderAblation(suite.results);
 
+  const chart = renderAccuracyCostChart(buildCostPoints(suite.results), {
+    title: `Accuracy versus token cost — Loghub-2.0 macro (${new Date().toISOString().slice(0, 10)})`,
+    note: undisclosedFootnote(),
+  });
+
   const report = {
     provenance: {
       commit: gitSha(),
@@ -248,15 +259,22 @@ async function main(): Promise<void> {
     leaderboard,
     matrix,
     ablation,
+    '### Accuracy versus token cost',
+    '',
+    `![accuracy versus token cost](./${basename(args.svg)})`,
+    '',
   ].join('\n');
 
   await mkdir(dirname(args.md), { recursive: true });
   await writeFile(args.md, markdown, 'utf8');
 
+  await mkdir(dirname(args.svg), { recursive: true });
+  await writeFile(args.svg, `${chart}\n`, 'utf8');
+
   console.log('');
   console.log(leaderboard);
   if (ablation) console.log(ablation);
-  console.log(`wrote ${args.out} and ${args.md}`);
+  console.log(`wrote ${args.out}, ${args.md} and ${args.svg}`);
 
   if (args.minFta !== null) {
     if (best === undefined || best.macro.fta < args.minFta) {
@@ -294,6 +312,32 @@ function renderAblation(results: readonly SystemResult[]): string {
     title: 'Ablation — contribution of each hybrid mechanism',
     note: '_Verdicts: `helps` means switching the mechanism off lowered FTA; `removable` means it did not move the score._',
   });
+}
+
+/**
+ * Build the chart points from measured systems plus published references.
+ *
+ * Cost is taken from the measured ledger, never modelled: a system that spent
+ * zero tokens is plotted at the left edge because it really did, and a published
+ * system whose paper does not state tokens keeps `null` so the renderer draws it
+ * in the "not disclosed" gutter.
+ */
+function buildCostPoints(results: readonly SystemResult[]): CostPoint[] {
+  const measured: CostPoint[] = results
+    .filter((result) => result.datasets.length > 0)
+    .map((result) => ({
+      name: result.label,
+      kind: result.system === 'drain-ts-default' ? 'open-source' : 'ours',
+      url: 'https://github.com/AgentiX-E/log-parser',
+      fta: result.macro.fta,
+      tokensPerThousandLines: result.cost.tokensPerThousandLines,
+    }));
+
+  const references: CostPoint[] = REFERENCE_POINTS.filter(
+    (reference) => reference.fta !== null,
+  ).map((reference) => ({ ...reference, fta: reference.fta as number }));
+
+  return [...measured, ...references];
 }
 
 main().catch((error: unknown) => {

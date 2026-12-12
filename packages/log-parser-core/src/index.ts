@@ -209,6 +209,8 @@ export {
   sortByImpact,
   BenchmarkAlignmentError,
   runSuite,
+  renderAccuracyCostChart,
+  tokenToX,
 } from './benchmark/index.js';
 export type {
   CostBreakdown,
@@ -230,6 +232,9 @@ export type {
   RunUsage,
   SystemFamily,
   SystemResult,
+  CostChartOptions,
+  CostPoint,
+  ProductKind,
 } from './benchmark/index.js';
 
 // ── Classification ──
