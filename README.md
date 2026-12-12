@@ -48,6 +48,7 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 | [Evaluation](./docs/evaluation.md)                                         | metric definitions, corpora, ablation, cost arithmetic              |
 | [Architecture](./docs/architecture.md)                                     | how the planes fit together, invariants, extension points           |
 | [Glossary](./docs/glossary.md)                                             | the vocabulary                                                      |
+| [`examples/end-to-end.mjs`](./examples/end-to-end.mjs)                     | parse → classify → aggregate in one runnable file, asserted in CI   |
 
 ## Packages
 
@@ -129,6 +130,18 @@ await server.listen({ port: 3000 });
 
 Endpoints: `POST /api/v1/parse`, `GET /api/v1/templates`, `POST /api/v1/calibrate`, `GET /api/v1/stats`, `GET /api/v1/health`
 
+### The whole path in one file
+
+[`examples/end-to-end.mjs`](./examples/end-to-end.mjs) runs a batch through the pipeline, reads
+the templates back per line, classifies, aggregates, and asserts the invariants that tie those
+stages together — including that the aggregator counts the _parsed_ event type rather than a
+re-derived string. It runs in CI on every push, so it cannot drift from the published API.
+
+```bash
+git clone https://github.com/AgentiX-E/log-parser && cd log-parser
+pnpm install && pnpm build && pnpm example
+```
+
 ## Benchmarks
 
 All 16 LogHub-2k datasets evaluated via `benchmark/loghub-benchmark.ts` against LogPAI standard metrics.
@@ -150,9 +163,9 @@ The gains are concentrated where the defaults fail outright — HDFS 0.0% → 93
 
 ### Where the remaining gap is
 
-| Gap           |                    Size | Cause                                                                                                                                                                       |
-| ------------- | ----------------------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Grouping (GA) | 9.2pp vs LILAC (92.7%) | a prefix tree cannot merge value-diverse groups (Proxifier 3.9%); OpenStack rose to 98.3% once the events one wildcard merged were separated |
+| Gap           |                   Size | Cause                                                                                                                                                       |
+| ------------- | ---------------------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Grouping (GA) | 9.2pp vs LILAC (92.7%) | a prefix tree cannot merge value-diverse groups (Proxifier 3.9%); OpenStack rose to 98.3% once the events one wildcard merged were separated                |
 | Parsing (PA)  | 6.1pp vs LILAC (84.2%) | measured, not guessed: of 7,020 wrong lines, 2,163 differ in token _count_, 1,952 mask a literal, 1,653 keep a literal the oracle masks, 1,252 mask a value |
 
 Both figures compare against LILAC's 14-corpus macro; this table is a 16-corpus macro that also

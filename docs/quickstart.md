@@ -145,3 +145,6 @@ run unchanged in a browser, a worker, Deno or Bun.
 - [Concepts](./concepts.md) — templates, placeholders, grouping vs parsing, the three match tiers.
 - [Configuration](./configuration.md) — every knob, with its default and what it costs.
 - [Evaluation](./evaluation.md) — how the accuracy numbers are produced.
+- [`examples/end-to-end.mjs`](../examples/end-to-end.mjs) — the whole path in one runnable file:
+  parse a batch, read the templates back per line, classify, aggregate, and check the
+  invariants that tie the stages together. No provider, no network.
