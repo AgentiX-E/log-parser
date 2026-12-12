@@ -1,0 +1,220 @@
+/**
+ * Batch extraction engine.
+ *
+ * Three properties matter for cost and quality:
+ *  1. Groups are packed, so N groups do not cost N system prompts.
+ *  2. Every group still gets an answer, even when a batch call fails.
+ *  3. Self-reflection is only spent on groups whose template fails verification.
+ */
+import { describe, it, expect } from 'vitest';
+import {
+  BatchLLMParser,
+  estimateTokens,
+  packGroups,
+  type SampleGroup,
+} from '../../src/control/BatchLLMParser.js';
+import { TokenLedger } from '../../src/control/TokenLedger.js';
+import { BatchEchoProvider, FailingProvider, LongestCommonPrefixProvider } from '../support/referenceProvider.js';
+
+const GROUP_A: SampleGroup = {
+  partitionId: 0,
+  samples: ['user alice login ok', 'user bob login ok', 'user carol login ok'],
+};
+const GROUP_B: SampleGroup = {
+  partitionId: 1,
+  samples: ['disk sda1 usage 81 pct', 'disk sda2 usage 12 pct'],
+};
+const GROUP_C: SampleGroup = {
+  partitionId: 2,
+  samples: ['disk sdb1 usage 99 pct', 'disk sdb2 usage 3 pct'],
+};
+
+describe('estimateTokens', () => {
+  it('uses four characters per token', () => {
+    expect(estimateTokens('12345678')).toBe(2);
+    expect(estimateTokens('')).toBe(0);
+  });
+});
+
+describe('packGroups', () => {
+  it('packs under the group ceiling', () => {
+    const packs = packGroups([GROUP_A, GROUP_B, GROUP_C], {
+      maxGroupsPerCall: 2,
+      maxEstimatedTokensPerCall: 10_000,
+    });
+    expect(packs.map((pack) => pack.length)).toEqual([2, 1]);
+  });
+
+  it('packs under the token ceiling', () => {
+    const packs = packGroups([GROUP_A, GROUP_B], {
+      maxGroupsPerCall: 10,
+      maxEstimatedTokensPerCall: 1,
+    });
+    expect(packs.length).toBe(2);
+  });
+
+  it('never drops a group', () => {
+    const groups = [GROUP_A, GROUP_B, GROUP_C];
+    const packs = packGroups(groups, { maxGroupsPerCall: 1, maxEstimatedTokensPerCall: 1 });
+    expect(packs.flat().length).toBe(groups.length);
+  });
+
+  it('returns no packs for no groups', () => {
+    expect(packGroups([], { maxGroupsPerCall: 4, maxEstimatedTokensPerCall: 100 })).toEqual([]);
+  });
+
+  it('keeps an oversized single group in its own pack', () => {
+    const huge: SampleGroup = { partitionId: 9, samples: ['x'.repeat(100_000)] };
+    const packs = packGroups([huge, GROUP_A], {
+      maxGroupsPerCall: 4,
+      maxEstimatedTokensPerCall: 10,
+    });
+    expect(packs[0]!.map((g) => g.partitionId)).toEqual([9]);
+  });
+});
+
+describe('BatchLLMParser', () => {
+  it('uses one batch call for many groups when the provider supports it', async () => {
+    const provider = new BatchEchoProvider();
+    const ledger = new TokenLedger();
+    const parser = new BatchLLMParser(provider, ledger, { maxGroupsPerCall: 8 });
+
+    const outcomes = await parser.parseGroups([GROUP_A, GROUP_B, GROUP_C]);
+
+    expect(provider.batchSizes).toEqual([3]);
+    expect(outcomes.map((o) => o.partitionId)).toEqual([0, 1, 2]);
+    expect(outcomes.every((o) => o.batched)).toBe(true);
+    expect(ledger.totals.calls).toBe(1);
+  });
+
+  it('falls back to per-group calls when the provider cannot batch', async () => {
+    const provider = new LongestCommonPrefixProvider();
+    const ledger = new TokenLedger();
+    const parser = new BatchLLMParser(provider, ledger);
+
+    const outcomes = await parser.parseGroups([GROUP_A, GROUP_B]);
+
+    expect(provider.calls.length).toBe(2);
+    expect(outcomes.every((o) => o.batched)).toBe(false);
+    expect(ledger.totals.calls).toBe(2);
+  });
+
+  it('uses single-group calls when the pack ceiling is 1', async () => {
+    // Packing one group per call is indistinguishable from not batching, so the
+    // engine must take the plain path rather than paying batch-bookkeeping.
+    const provider = new BatchEchoProvider();
+    const ledger = new TokenLedger();
+    const parser = new BatchLLMParser(provider, ledger, { maxGroupsPerCall: 1 });
+    await parser.parseGroups([GROUP_A, GROUP_B, GROUP_C]);
+    expect(provider.batchSizes).toEqual([]);
+    expect(provider.calls.length).toBe(3);
+    expect(ledger.totals.calls).toBe(3);
+  });
+
+  it('derives the correct template for a homogeneous group', async () => {
+    const provider = new LongestCommonPrefixProvider();
+    const parser = new BatchLLMParser(provider, new TokenLedger());
+    const [outcome] = await parser.parseGroups([GROUP_A]);
+    expect(outcome!.template).toBe('user <*> login ok');
+    expect(outcome!.coverage).toBe(1);
+  });
+
+  it('returns one outcome per group in input order', async () => {
+    const provider = new LongestCommonPrefixProvider();
+    const parser = new BatchLLMParser(provider, new TokenLedger());
+    const outcomes = await parser.parseGroups([GROUP_C, GROUP_A, GROUP_B]);
+    expect(outcomes.map((o) => o.partitionId)).toEqual([2, 0, 1]);
+  });
+
+  it('returns an empty list for no groups', async () => {
+    const parser = new BatchLLMParser(new LongestCommonPrefixProvider(), new TokenLedger());
+    expect(await parser.parseGroups([])).toEqual([]);
+  });
+
+  it('contains a provider failure and retries the pack group by group', async () => {
+    const provider = new LongestCommonPrefixProvider({ failOnCall: [0] });
+    const parser = new BatchLLMParser(provider, new TokenLedger());
+
+    const outcomes = await parser.parseGroups([GROUP_A]);
+
+    expect(outcomes.length).toBe(1);
+    expect(outcomes[0]!.error).toContain('simulated failure');
+  });
+
+  it('records an error outcome when every attempt fails', async () => {
+    const provider = new FailingProvider();
+    const parser = new BatchLLMParser(provider, new TokenLedger());
+    const outcomes = await parser.parseGroups([GROUP_A, GROUP_B]);
+    expect(outcomes.every((o) => o.error === 'provider unavailable')).toBe(true);
+  });
+
+  it('attributes batch usage proportionally to group size', async () => {
+    const provider = new BatchEchoProvider();
+    const ledger = new TokenLedger();
+    const parser = new BatchLLMParser(provider, ledger);
+    const outcomes = await parser.parseGroups([GROUP_A, GROUP_B]);
+
+    const total = ledger.totals.totalTokens;
+    const attributed = outcomes.reduce((sum, o) => sum + o.promptTokens + o.completionTokens, 0);
+    expect(attributed).toBeCloseTo(total, 6);
+    // The three-line group carries more weight than the two-line group.
+    expect(outcomes[0]!.promptTokens).toBeGreaterThan(outcomes[1]!.promptTokens);
+  });
+
+  it('reflects only on groups that fail verification', async () => {
+    // Group A's unison template covers every sample, so no reflection happens.
+    const provider = new LongestCommonPrefixProvider();
+    const parser = new BatchLLMParser(provider, new TokenLedger());
+    const [outcome] = await parser.parseGroups([GROUP_A]);
+    expect(outcome!.calls).toBe(1);
+  });
+
+  it('spends reflection budget on an uncovered group and reports the cost', async () => {
+    // Sample count 3 but the third sample has an extra token: unison produces a
+    // template that cannot cover it, forcing reflection rounds.
+    const ragged: SampleGroup = {
+      partitionId: 5,
+      samples: ['node up', 'node up', 'node up extra'],
+    };
+    const provider = new LongestCommonPrefixProvider();
+    const ledger = new TokenLedger();
+    const parser = new BatchLLMParser(provider, ledger, {
+      selfReflectionIterations: 2,
+    });
+
+    const [outcome] = await parser.parseGroups([ragged]);
+    expect(outcome!.calls).toBeGreaterThan(1);
+    expect(outcome!.calls).toBeLessThanOrEqual(1 + 2);
+    expect(ledger.totals.calls).toBe(outcome!.calls);
+  });
+
+  it('can disable self-reflection for ablation', async () => {
+    const ragged: SampleGroup = { partitionId: 6, samples: ['node up', 'node up extra'] };
+    const provider = new LongestCommonPrefixProvider();
+    const parser = new BatchLLMParser(provider, new TokenLedger(), {
+      disableSelfReflection: true,
+    });
+    const [outcome] = await parser.parseGroups([ragged]);
+    expect(outcome!.calls).toBe(1);
+  });
+
+  it('never exceeds the configured reflection budget', async () => {
+    const impossible: SampleGroup = {
+      partitionId: 7,
+      samples: ['a b c', 'd e f', 'g h i'],
+    };
+    const provider = new LongestCommonPrefixProvider();
+    const ledger = new TokenLedger();
+    const parser = new BatchLLMParser(provider, ledger, { selfReflectionIterations: 3 });
+    await parser.parseGroups([impossible]);
+    expect(ledger.totals.calls).toBeLessThanOrEqual(3);
+  });
+
+  it('handles an empty group without calling the provider', async () => {
+    const provider = new LongestCommonPrefixProvider();
+    const parser = new BatchLLMParser(provider, new TokenLedger());
+    const [outcome] = await parser.parseGroups([{ partitionId: 0, samples: [] }]);
+    expect(outcome!.template).toBe('');
+    expect(outcome!.coverage).toBe(0);
+  });
+});

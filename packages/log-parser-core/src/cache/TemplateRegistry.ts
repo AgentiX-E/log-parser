@@ -144,7 +144,9 @@ export class TemplateRegistry {
       template: entry.abstractTemplate,
       tokens,
     });
-    this.regexCache.set(entry.abstractTemplate, new TemplateRegex(entry.abstractTemplate));
+    // Compile the *typed* template: the strict tier must validate placeholder
+    // types, and the abstract form has thrown them away.
+    this.regexCache.set(entry.typedTemplate, new TemplateRegex(entry.typedTemplate));
 
     return entry;
   }
@@ -176,7 +178,7 @@ export class TemplateRegistry {
     const candidates = this.candidatesFor(tokenCount, log);
 
     for (const candidate of candidates) {
-      const regex = this.regexCache.get(candidate.abstractTemplate)!;
+      const regex = this.regexCache.get(candidate.typedTemplate)!;
       const isStrict = regex.matchStrict(log);
       const isMatch = tier === 'strict' ? isStrict : regex.matchLoose(log) && !isStrict;
       if (isMatch) {
@@ -267,7 +269,7 @@ export class TemplateRegistry {
     const tokens = tokenizeTemplate(entry.abstractTemplate);
     const key = bucketKey(tokens);
     this.buckets.get(key)?.delete(entry.id);
-    this.regexCache.delete(entry.abstractTemplate);
+    this.regexCache.delete(entry.typedTemplate);
     this.retriever.removeTemplate(entry.id);
   }
 }

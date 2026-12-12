@@ -160,3 +160,48 @@ export type {
   TunerEvalStep,
   WeeklyReplayResult,
 } from './optimization/index.js';
+
+// ── Classification ──
+export {
+  SEVERITY_NUMBER,
+  SeverityClassifier,
+  BUILTIN_CATEGORY_RULES,
+  CategoryClassifier,
+} from './classification/index.js';
+export type {
+  LogSeverity,
+  SeverityOptions,
+  SeverityResult,
+  BuiltinCategory,
+  LogCategory,
+  CategoryRule,
+  CategoryClassifierOptions,
+  CategoryQueryOptions,
+  CategoryVerdict,
+} from './classification/index.js';
+
+// ── Aggregation ──
+export {
+  OVERFLOW_BUCKET_SIGNATURE,
+  TimeWindowAggregator,
+  BaselineAnomalyDetector,
+  LogAggregationEngine,
+  buildSignature,
+  deriveTemplate,
+  mergeSnapshots,
+  rollupSnapshots,
+} from './aggregation/index.js';
+export type {
+  AggregatedBucket,
+  AggregationConfig,
+  AggregationEvent,
+  AggregationInput,
+  AggregationSignal,
+  AggregationSnapshot,
+  AggregationStats,
+  AnomalyDetectorOptions,
+  AnomalyHook,
+  LineClassification,
+  LogAggregationEngineOptions,
+  LogAggregationStats,
+} from './aggregation/index.js';

@@ -14,16 +14,17 @@ export interface MissAccumulatorConfig {
  * - The batch reaches maxSize entries, OR
  * - maxWaitMs milliseconds have elapsed since the first queued event
  *
- * Thread-safe: flush operations serialize via an internal flag; concurrent
- * push/flush calls do not cause data loss or duplicate processing.
- *
- * Error handling: the onError callback receives any errors from batch
- * processing. If not set, errors are logged via console.error.
+ * `flush()` is **awaited-safe**: concurrent callers join one serialized chain,
+ * and a flush that arrives while another is running drains whatever the running
+ * flush did not consume. The previous implementation returned immediately when a
+ * flush was in progress, so `pipeline.flush()` could resolve while events were
+ * still queued — a data-loss window that this design removes.
  */
 export class MissAccumulator {
   private buffer: MissEvent[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
   private flushing = false;
+  private chain: Promise<void> = Promise.resolve();
   private readonly onError: (error: Error) => void;
 
   constructor(
@@ -42,27 +43,39 @@ export class MissAccumulator {
     this.buffer.push(event);
     if (this.buffer.length >= this.config.maxSize) {
       this.clearTimer();
-      this.flush().catch(this.onError);
+      void this.flush().catch(this.onError);
     } else if (!this.timer) {
       this.timer = setTimeout(() => {
-        this.flush().catch(this.onError);
+        void this.flush().catch(this.onError);
       }, this.config.maxWaitMs);
     }
   }
 
-  /** Force-flush the current buffer immediately. */
+  /**
+   * Force-flush the current buffer, waiting for any in-flight flush first.
+   *
+   * Resolves only when nothing is queued and no batch is being processed.
+   */
   async flush(): Promise<void> {
-    if (this.flushing || this.buffer.length === 0) return;
-    this.flushing = true;
     this.clearTimer();
-    const batch = this.buffer.splice(0);
-    try {
-      await this.onBatchReady(batch);
-    } catch (error) {
-      this.onError(error instanceof Error ? error : new Error(String(error)));
-    } finally {
-      this.flushing = false;
-    }
+    this.chain = this.chain.then(async () => {
+      // Drain whatever is buffered at the time this link runs. Loop because the
+      // batch handler may itself enqueue more misses (e.g. re-queued residuals).
+      let guard = 0;
+      while (this.buffer.length > 0 && guard < 1000) {
+        guard += 1;
+        const batch = this.buffer.splice(0);
+        this.flushing = true;
+        try {
+          await this.onBatchReady(batch);
+        } catch (error) {
+          this.onError(error instanceof Error ? error : new Error(String(error)));
+        } finally {
+          this.flushing = false;
+        }
+      }
+    });
+    await this.chain;
   }
 
   /** Number of events currently queued. */

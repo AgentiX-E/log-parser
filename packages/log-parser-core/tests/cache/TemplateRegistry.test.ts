@@ -1,0 +1,170 @@
+/**
+ * Template registry behaviour.
+ *
+ * The registry is the single authority for learned templates, so its tests cover
+ * the three tiers, the refine-or-insert decision, and the invariants that keep
+ * aggregation identities stable (one template per cluster, no stale index
+ * entries after replacement).
+ */
+import { describe, it, expect } from 'vitest';
+import { TemplateRegistry } from '../../src/cache/TemplateRegistry.js';
+
+describe('TemplateRegistry', () => {
+  it('registers a template and exposes it by cluster id', () => {
+    const registry = new TemplateRegistry();
+    const entry = registry.register({ clusterId: 1, typedTemplate: 'User <*> from <IP>' });
+
+    expect(entry.abstractTemplate).toBe('User <*> from <*>');
+    expect(entry.tokenCount).toBe(4);
+    expect(registry.size).toBe(1);
+    expect(registry.getByClusterId(1)).toBe(entry);
+  });
+
+  it('normalizes whitespace on registration', () => {
+    const registry = new TemplateRegistry();
+    const entry = registry.register({ clusterId: 1, typedTemplate: '  a   <*>   b ' });
+    expect(entry.typedTemplate).toBe('a <*> b');
+    expect(entry.abstractTemplate).toBe('a <*> b');
+  });
+
+  it('matches strictly when both structure and type hold', () => {
+    const registry = new TemplateRegistry();
+    registry.register({ clusterId: 1, typedTemplate: 'from <IP> port <NUM>' });
+
+    const match = registry.matchStrict('from 10.0.0.1 port 8080');
+    expect(match?.clusterId).toBe(1);
+    expect(match?.hits).toBe(1);
+  });
+
+  it('does not match strictly when the type is violated', () => {
+    const registry = new TemplateRegistry();
+    registry.register({ clusterId: 1, typedTemplate: 'from <IP> port <NUM>' });
+    expect(registry.matchStrict('from somewhere port abc')).toBeNull();
+  });
+
+  it('matches loosely exactly when the type is the only difference', () => {
+    const registry = new TemplateRegistry();
+    registry.register({ clusterId: 1, typedTemplate: 'from <IP> port <NUM>' });
+
+    const loose = registry.matchLoose('from somewhere port abc');
+    expect(loose?.clusterId).toBe(1);
+    // A strict match must not be reported as loose, or the loose counter lies.
+    expect(registry.matchLoose('from 10.0.0.1 port 80')).toBeNull();
+  });
+
+  it('returns null for a different token count', () => {
+    const registry = new TemplateRegistry();
+    registry.register({ clusterId: 1, typedTemplate: 'a <*> b' });
+    expect(registry.matchLoose('a b c d')).toBeNull();
+    expect(registry.matchStrict('a b')).toBeNull();
+  });
+
+  it('rejects a template whose first literal differs', () => {
+    const registry = new TemplateRegistry();
+    registry.register({ clusterId: 1, typedTemplate: 'alpha <*> omega' });
+    expect(registry.matchStrict('beta x omega')).toBeNull();
+  });
+
+  it('finds templates that start with a placeholder through the wildcard bucket', () => {
+    const registry = new TemplateRegistry();
+    registry.register({ clusterId: 7, typedTemplate: '<*> connected to <HOSTNAME>' });
+    // The template starts with a placeholder, so it lives in the `*` bucket for
+    // its token count and must still be found.
+    expect(registry.matchStrict('client connected to db.internal')?.clusterId).toBe(7);
+    // HOSTNAME requires a dot; the loose tier still finds it.
+    expect(registry.matchLoose('client connected to dbinternal')?.clusterId).toBe(7);
+  });
+
+  it('replaces the entry for an existing cluster instead of duplicating it', () => {
+    const registry = new TemplateRegistry();
+    const first = registry.register({ clusterId: 3, typedTemplate: 'old <*>' });
+    const second = registry.register({ clusterId: 3, typedTemplate: 'new <*>', id: first.id });
+
+    expect(registry.size).toBe(1);
+    expect(second.id).toBe(first.id);
+    expect(registry.getByClusterId(3)?.typedTemplate).toBe('new <*>');
+    // The stale abstract template must no longer match.
+    expect(registry.matchStrict('old value')).toBeNull();
+  });
+
+  it('reports a hit rate over lookups', () => {
+    const registry = new TemplateRegistry();
+    registry.register({ clusterId: 1, typedTemplate: 'a <*>' });
+    registry.matchStrict('a 1');
+    registry.matchStrict('b 1');
+    expect(registry.hitRate).toBeCloseTo(0.5, 6);
+  });
+
+  it('reports zero hit rate before any lookup', () => {
+    expect(new TemplateRegistry().hitRate).toBe(0);
+  });
+
+  it('lists registered templates', () => {
+    const registry = new TemplateRegistry();
+    registry.register({ clusterId: 1, typedTemplate: 'a <*>' });
+    registry.register({ clusterId: 2, typedTemplate: 'b <*>' });
+    expect(registry.templates.map((t) => t.clusterId)).toEqual([1, 2]);
+  });
+
+  it('clears everything', () => {
+    const registry = new TemplateRegistry();
+    registry.register({ clusterId: 1, typedTemplate: 'a <*>' });
+    registry.clear();
+    expect(registry.size).toBe(0);
+    expect(registry.matchStrict('a 1')).toBeNull();
+    expect(registry.hitRate).toBe(0);
+  });
+
+  describe('refine-or-insert', () => {
+    it('inserts when the registry is empty', () => {
+      const registry = new TemplateRegistry();
+      expect(registry.decide('a <*> b').action).toBe('insert');
+    });
+
+    it('inserts when the candidate is dissimilar', () => {
+      const registry = new TemplateRegistry();
+      registry.register({ clusterId: 1, typedTemplate: 'completely different text here' });
+      expect(registry.decide('another <*> string entirely').action).toBe('insert');
+    });
+
+    it('merges when only placeholder/literal positions differ', () => {
+      const registry = new TemplateRegistry({ mergeThreshold: 0.5 });
+      registry.register({ clusterId: 1, typedTemplate: 'Node <*> reported disk usage 85 pct' });
+
+      const decision = registry.decide('Node <*> reported disk usage <*> pct');
+      expect(decision.action).toBe('merge');
+      if (decision.action !== 'merge') throw new Error('unreachable');
+      expect(decision.target.clusterId).toBe(1);
+      expect(decision.merged).toBe('Node <*> reported disk usage <*> pct');
+    });
+
+    it('never merges templates of different token counts', () => {
+      const registry = new TemplateRegistry({ mergeThreshold: 0.1 });
+      registry.register({ clusterId: 1, typedTemplate: 'a b c' });
+      expect(registry.decide('a b c d').action).toBe('insert');
+    });
+
+    it('does not merge when the merge would be a no-op', () => {
+      const registry = new TemplateRegistry({ mergeThreshold: 0.9 });
+      registry.register({ clusterId: 1, typedTemplate: 'same <*> text' });
+      expect(registry.decide('same <*> text').action).toBe('insert');
+    });
+
+    it('treats equal literal overlap as fully similar', () => {
+      const registry = new TemplateRegistry({ mergeThreshold: 0.99 });
+      registry.register({ clusterId: 1, typedTemplate: 'only <*> placeholders' });
+      const decision = registry.decide('only <*> placeholders');
+      // Identical template -> merged form equals the existing one -> no-op insert.
+      expect(decision.action).toBe('insert');
+    });
+  });
+
+  it('bounds candidate lookups', () => {
+    const registry = new TemplateRegistry({ maxCandidates: 1 });
+    registry.register({ clusterId: 1, typedTemplate: 'prefix <*> one' });
+    registry.register({ clusterId: 2, typedTemplate: 'prefix <*> two' });
+    // Only the first candidate is inspected, so the second never matches.
+    expect(registry.matchStrict('prefix x two')).toBeNull();
+    expect(registry.matchStrict('prefix x one')?.clusterId).toBe(1);
+  });
+});
