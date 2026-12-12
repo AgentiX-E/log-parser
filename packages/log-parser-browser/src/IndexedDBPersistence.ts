@@ -7,14 +7,22 @@ const STORE_NAME = 'snapshots';
 /** Key used to store/retrieve the snapshot. */
 const STATE_KEY = 'drain-snapshot';
 
+/**
+ * Message for a failed request.
+ *
+ * Browsers leave `error` null for an aborted request, so the fallback is part of
+ * the contract rather than a belt-and-braces default. Kept in one place because
+ * opening and reading both need it.
+ */
+function requestErrorMessage(request: { readonly error: DOMException | null }): string {
+  return request.error?.message ?? 'unknown error';
+}
+
 /** Wraps an IDBRequest into a Promise, rejecting on error. */
 function promisifyRequest<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => {
-      const errorMsg = request.error?.message ?? 'unknown error';
-      reject(new Error(`Request failed: ${errorMsg}`));
-    };
+    request.onerror = () => reject(new Error(`Request failed: ${requestErrorMessage(request)}`));
   });
 }
 
@@ -25,6 +33,12 @@ function promisifyRequest<T>(request: IDBRequest<T>): Promise<T> {
 export class IndexedDBPersistence implements PersistenceHandler {
   #db: IDBDatabase | null = null;
   #initialized = false;
+
+  /**
+   * @param factory - IndexedDB implementation. Defaults to the global, and is
+   *   injectable so the failure paths can be exercised without a real browser.
+   */
+  constructor(private readonly factory: IDBFactory = indexedDB) {}
 
   /**
    * Returns true if the database has been successfully initialized.
@@ -48,18 +62,14 @@ export class IndexedDBPersistence implements PersistenceHandler {
 
   #openDB(): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, 1);
+      const request = this.factory.open(DB_NAME, 1);
       request.onupgradeneeded = () => {
-        const db = request.result;
-        if (!db.objectStoreNames.contains(STORE_NAME)) {
-          db.createObjectStore(STORE_NAME);
-        }
+        // The schema version is fixed at 1, so `onupgradeneeded` only fires when
+        // the database is being created and the store cannot exist yet.
+        request.result.createObjectStore(STORE_NAME);
       };
       request.onsuccess = () => resolve(request.result);
-      request.onerror = () => {
-        const errorMsg = request.error?.message ?? 'unknown error';
-        reject(new Error(`Request failed: ${errorMsg}`));
-      };
+      request.onerror = () => reject(new Error(`Request failed: ${requestErrorMessage(request)}`));
     });
   }
 

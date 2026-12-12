@@ -191,3 +191,21 @@ describe('Evaluator', () => {
     });
   });
 });
+
+describe('Evaluator — degenerate inputs', () => {
+  it('reports every unaligned row and truncates long lists', () => {
+    const evaluator = new Evaluator();
+    const parsed = Array.from({ length: 7 }, (_, i) => ({ logId: `p${i}`, template: 'a <*>' }));
+
+    expect(() => evaluator.evaluate(parsed, [])).toThrow(/p0, p1, p2, p3, p4…/);
+  });
+
+  it('scores two empty templates as identical', () => {
+    const evaluator = new Evaluator();
+    const result = evaluator.evaluate(
+      [{ logId: '1', template: '' }],
+      [{ logId: '1', template: '', eventId: 'E1' }],
+    );
+    expect(result.ned).toBe(0);
+  });
+});

@@ -97,3 +97,33 @@ describe('RagTemplateRetriever', () => {
     expect(elapsed).toBeLessThan(50);
   });
 });
+
+describe('RagTemplateRetriever — removal and degenerate similarity', () => {
+  it('reports an unknown id as not removed', () => {
+    const retriever = new RagTemplateRetriever();
+    expect(retriever.removeTemplate('missing')).toBe(false);
+  });
+
+  it('treats two placeholder-only templates as identical', () => {
+    const retriever = new RagTemplateRetriever();
+    retriever.addTemplate(createTemplate('t1', ['<*>', '<*>']));
+    retriever.addTemplate(createTemplate('t2', ['<*>']));
+
+    expect(retriever.literalJaccard(['<*>'], ['<*>'])).toBe(1);
+  });
+
+  it('returns 1 for two empty token sets', () => {
+    expect(new RagTemplateRetriever().jaccardSimilarity([], [])).toBe(1);
+  });
+});
+
+describe('RagTemplateRetriever — index hygiene', () => {
+  it('drops a token from the index when its last holder is removed', () => {
+    const retriever = new RagTemplateRetriever();
+    retriever.addTemplate(createTemplate('only', ['unique', 'token']));
+
+    expect(retriever.removeTemplate('only')).toBe(true);
+    expect(retriever.templateCount).toBe(0);
+    expect(retriever.findSimilar(['unique', 'token'])).toBeNull();
+  });
+});

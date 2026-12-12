@@ -90,7 +90,8 @@ export class SelfReflectionLoop {
       }
 
       const unmatched = this.verify(result.template, logSamples);
-      const coverage = total === 0 ? 1 : (total - unmatched.length) / total;
+      // The loop only runs when samples were supplied, so `total` is positive.
+      const coverage = (total - unmatched.length) / total;
 
       if (coverage > bestCoverage) {
         bestCoverage = coverage;

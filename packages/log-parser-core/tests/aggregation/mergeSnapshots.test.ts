@@ -140,3 +140,26 @@ describe('rollupSnapshots', () => {
     expect(rollupSnapshots(inputs).eventCount).toBe(expected);
   });
 });
+
+describe('mergeSnapshots — edge shapes', () => {
+  it('orders equal counts by signature', () => {
+    const merged = mergeSnapshots([snapshot(0, [bucket('B', 1)]), snapshot(0, [bucket('A', 1)])]);
+    expect(merged.buckets.map((item) => item.signature)).toEqual(['A', 'B']);
+  });
+
+  it('keeps the overflow count when only the right side tracks it', () => {
+    const merged = mergeSnapshots([
+      snapshot(0, [bucket('\u0000__overflow__', 1, { overflow: true })]),
+      snapshot(0, [bucket('\u0000__overflow__', 2, { overflow: true, overflowedTypes: 4 })]),
+    ]);
+    expect(merged.buckets[0]!.overflowedTypes).toBe(4);
+  });
+
+  it('merges disjoint histogram keys', () => {
+    const merged = mergeSnapshots([
+      snapshot(0, [bucket('A', 1, { severityHistogram: { error: 1 } })]),
+      snapshot(0, [bucket('A', 2, { severityHistogram: { warning: 2 } })]),
+    ]);
+    expect(merged.buckets[0]!.severityHistogram).toEqual({ error: 1, warning: 2 });
+  });
+});

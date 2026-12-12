@@ -49,3 +49,17 @@ describe('DatasetLoader', () => {
     expect(new Set(names).size).toBe(names.length);
   });
 });
+
+describe('DatasetLoader — minimal CSV rows', () => {
+  it('accepts a row without template or event id columns', () => {
+    const dataset = DatasetLoader.parseCSV('1,Connection refused', 'HDFS');
+    expect(dataset.logs).toEqual(['Connection refused']);
+    expect(dataset.groundTruth[0]).toMatchObject({ logId: '1' });
+  });
+
+  it('returns an empty dataset for empty input', () => {
+    const dataset = DatasetLoader.parseCSV('', 'HDFS');
+    expect(dataset.logs).toEqual([]);
+    expect(dataset.groundTruth).toEqual([]);
+  });
+});

@@ -82,3 +82,22 @@ describe('jaccardSimilarity', () => {
     expect(jaccardSimilarity(['a'], ['a', 'b', 'c'])).toBeCloseTo(1 / 3, 5);
   });
 });
+
+describe('Similarity — degenerate inputs', () => {
+  it('pads vectors of different lengths with zeros', () => {
+    // Zero padding does not change either norm, so a prefix is fully similar.
+    expect(cosineSimilarity([1, 0], [1])).toBe(1);
+    expect(cosineSimilarity([1], [1, 0])).toBe(1);
+    expect(cosineSimilarity([1, 0], [0, 1])).toBe(0);
+  });
+
+  it('returns zero similarity when either vector is empty', () => {
+    expect(cosineSimilarity([], [1])).toBe(0);
+    expect(cosineSimilarity([], [])).toBe(0);
+  });
+
+  it('treats two empty sets as identical and one empty set as disjoint', () => {
+    expect(jaccardSimilarity([], [])).toBe(1);
+    expect(jaccardSimilarity(['a'], [])).toBe(0);
+  });
+});

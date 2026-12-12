@@ -38,8 +38,8 @@ export class RagTemplateRetriever {
     this.templates.delete(id);
     this.templateList = this.templateList.filter((entry) => entry.id !== id);
     for (const token of template.tokens) {
-      const ids = this.tokenIndex.get(token);
-      if (!ids) continue;
+      // Registration indexed every token, so the entry is present.
+      const ids = this.tokenIndex.get(token)!;
       ids.delete(id);
       if (ids.size === 0) this.tokenIndex.delete(token);
     }
@@ -107,8 +107,9 @@ export class RagTemplateRetriever {
     for (const token of setA) {
       if (setB.has(token)) intersection++;
     }
+    // Both-empty is handled above, so the union is never zero here.
     const union = setA.size + setB.size - intersection;
-    return union === 0 ? 1 : intersection / union;
+    return intersection / union;
   }
 
   get templateCount(): number {

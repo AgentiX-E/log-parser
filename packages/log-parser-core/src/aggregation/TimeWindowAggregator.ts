@@ -235,7 +235,8 @@ export class TimeWindowAggregator {
     const ordered = [...closing].sort((a, b) => a.start - b.start);
     const snapshots = ordered.map((window) => {
       this.windows.delete(window.index);
-      if (window.end > this.closedThrough) this.closedThrough = window.end;
+      // Windows are emitted in start order, so `end` is strictly increasing.
+      this.closedThrough = window.end;
       this.windowsClosed += 1;
       return toSnapshot(window);
     });

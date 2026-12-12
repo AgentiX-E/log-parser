@@ -120,9 +120,12 @@ export class ConfigAutoTuner {
     }
 
     // Stage 2: Fine grid around best
+    // `bestConfig` always carries simTh: it is seeded from the default config,
+    // which includes it, and every candidate is a spread of that object.
+    const centre = bestConfig.simTh!;
     const fineSimTh = this.linspace(
-      Math.max(space.simThRange[0], (bestConfig.simTh ?? 0.4) - 0.15),
-      Math.min(space.simThRange[1], (bestConfig.simTh ?? 0.4) + 0.15),
+      Math.max(space.simThRange[0], centre - 0.15),
+      Math.min(space.simThRange[1], centre + 0.15),
       5,
     );
     for (const simTh of fineSimTh) {

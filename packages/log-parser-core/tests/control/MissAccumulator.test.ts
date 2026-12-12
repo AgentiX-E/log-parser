@@ -79,3 +79,28 @@ describe('MissAccumulator', () => {
     expect(handler).not.toHaveBeenCalled();
   });
 });
+
+describe('MissAccumulator — failure containment', () => {
+  it('survives a handler that throws a non-Error value', async () => {
+    const accumulator = new MissAccumulator(
+      { maxSize: 10, maxWaitMs: 1000, onError: () => undefined },
+      async () => {
+        throw 'handler exploded';
+      },
+    );
+
+    accumulator.push({ logMessage: 'a', tokens: ['a'], timestamp: 0 });
+    await expect(accumulator.flush()).resolves.toBeUndefined();
+    expect(accumulator.pending).toBe(0);
+  });
+
+  it('drains the buffer with the default error handler', async () => {
+    const accumulator = new MissAccumulator({ maxSize: 10, maxWaitMs: 1000 }, async () => {
+      throw new Error('provider down');
+    });
+
+    accumulator.push({ logMessage: 'a', tokens: ['a'], timestamp: 0 });
+    await accumulator.flush();
+    expect(accumulator.pending).toBe(0);
+  });
+});

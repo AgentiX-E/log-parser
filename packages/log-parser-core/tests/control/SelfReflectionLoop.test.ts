@@ -116,3 +116,21 @@ describe('SelfReflectionLoop', () => {
     expect(unmatched).toHaveLength(0);
   });
 });
+
+describe('SelfReflectionLoop — no samples', () => {
+  it('makes no call and reports zero coverage', async () => {
+    let calls = 0;
+    const provider: ILLMProvider = {
+      modelId: 'counter',
+      async extractTemplate(): Promise<LlmTemplateResult> {
+        calls += 1;
+        return res('should not be used');
+      },
+    };
+
+    const result = await new SelfReflectionLoop(provider).refine([]);
+
+    expect(result).toMatchObject({ template: '', iterations: 0, coverage: 0 });
+    expect(calls).toBe(0);
+  });
+});

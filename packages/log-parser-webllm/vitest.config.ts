@@ -8,10 +8,10 @@ export default defineConfig({
       // Full coverage verification runs in browser environment (Playwright E2E).
       exclude: ['src/index.ts'],
       thresholds: {
-        statements: 56,
-        branches: 50,
-        functions: 60,
-        lines: 56,
+        statements: 95,
+        branches: 95,
+        functions: 95,
+        lines: 95,
       },
     },
   },

@@ -13,8 +13,8 @@ export function cosineSimilarity(a: readonly number[], b: readonly number[]): nu
   let normB = 0;
   const len = Math.max(a.length, b.length);
   for (let i = 0; i < len; i++) {
-    const av = i < a.length ? (a[i] ?? 0) : 0;
-    const bv = i < b.length ? (b[i] ?? 0) : 0;
+    const av = i < a.length ? a[i]! : 0;
+    const bv = i < b.length ? b[i]! : 0;
     dot += av * bv;
     normA += av * av;
     normB += bv * bv;
@@ -40,6 +40,7 @@ export function jaccardSimilarity(a: readonly string[], b: readonly string[]): n
   for (const item of setA) {
     if (setB.has(item)) intersection++;
   }
+  // Both-empty is handled above, so the union is never zero here.
   const union = setA.size + setB.size - intersection;
-  return union === 0 ? 0 : intersection / union;
+  return intersection / union;
 }

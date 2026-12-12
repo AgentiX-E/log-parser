@@ -14,6 +14,7 @@ import {
   HashingEmbeddingProvider,
   LongestCommonPrefixProvider,
 } from '../support/referenceProvider.js';
+import type { LlmTemplateResult } from '../../src/llm/ILLMProvider.js';
 
 /** Long literal-only lines: no numbers to mask, so unison returns them verbatim. */
 const EVENT_A = 'alpha node beta gamma delta epsilon zeta ready';
@@ -222,5 +223,126 @@ describe('template refinement pass', () => {
     const pipeline = new LogParserPipeline();
     pipeline.parse('only one line');
     expect(pipeline.refineTemplates()).toBe(0);
+  });
+});
+
+describe('memory-only mode with an LLM', () => {
+  it('learns templates without a data plane and never aliases a cluster', async () => {
+    const pipeline = new LogParserPipeline({
+      llmProvider: new LongestCommonPrefixProvider(),
+      layers: { dataPlane: { enabled: false } },
+    });
+
+    pipeline.parseBatch([EVENT_A, EVENT_A, EVENT_A]);
+    await settle(pipeline);
+
+    expect(pipeline.registry.size).toBe(1);
+    // With no Drain clusters there is nothing to retemplate or alias: the
+    // registry entry is created directly.
+    expect(pipeline.parse(EVENT_A).source).toBe('cache-hit');
+  });
+});
+
+describe('inference mode after learning', () => {
+  it('answers from template memory', async () => {
+    const pipeline = new LogParserPipeline({ llmProvider: new LongestCommonPrefixProvider() });
+    pipeline.parse(EVENT_A);
+    await settle(pipeline);
+
+    const match = pipeline.match(EVENT_A);
+    expect(match).not.toBeNull();
+    expect(match!.source).toBe('cache-hit');
+    expect(pipeline.stats.totalProcessed).toBe(1);
+  });
+});
+
+describe('events covered while they waited', () => {
+  it('absorbs a line queued before its template was learned', async () => {
+    const provider = new LongestCommonPrefixProvider();
+    const pipeline = new LogParserPipeline({
+      llmProvider: provider,
+      layers: {
+        // High precision: every variant is a Drain miss, so each line is queued
+        // instead of being absorbed by a partially matching cluster.
+        dataPlane: { drain: { simTh: 0.95 } },
+        controlPlane: {
+          batch: { maxSize: 3 },
+          // One partition keeps the three variants together, so the learned
+          // template is the general one (`job <*> done`) rather than a literal.
+          partitioning: { method: 'single' },
+        },
+      },
+    });
+
+    pipeline.parse('job alpha done');
+    pipeline.parse('job beta done');
+    pipeline.parse('job gamma done'); // reaches maxSize and starts a batch
+    // Let the batch start before queueing the next line: the point of the test
+    // is that the line is queued while the learning call is in flight.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    pipeline.parse('job delta done');
+    await settle(pipeline);
+
+    expect(provider.calls.length).toBe(1);
+    expect(pipeline.stats.cacheHits).toBeGreaterThan(0);
+  });
+});
+
+describe('remote routing', () => {
+  it('builds a batcher for the provider the router selects', async () => {
+    const local = new LongestCommonPrefixProvider({ modelId: 'local/small' });
+    const remote = new LongestCommonPrefixProvider({ modelId: 'remote/large' });
+    const pipeline = new LogParserPipeline({
+      localLlmProvider: local,
+      remoteLlmProvider: remote,
+    });
+
+    // Long, diverse samples push complexity above the routing threshold.
+    const lines = Array.from(
+      { length: 10 },
+      (_, i) =>
+        `op${i} value${i} payload${i} distinct${i} token${i} field${i} record${i} event${i}`,
+    );
+    pipeline.parseBatch(lines);
+    await settle(pipeline);
+
+    expect(remote.calls.length).toBeGreaterThan(0);
+    expect(local.calls.length).toBe(0);
+    expect(pipeline.stats.modelStats?.has('remote/large')).toBe(true);
+  });
+});
+
+describe('empty provider output', () => {
+  it('ignores a template that post-processing reduces to nothing', async () => {
+    class BlankProvider {
+      readonly modelId = 'reference/blank';
+      async extractTemplate(): Promise<LlmTemplateResult> {
+        return { template: '   ', variables: [], confidence: 0 };
+      }
+    }
+
+    const pipeline = new LogParserPipeline({ llmProvider: new BlankProvider() });
+    pipeline.parseBatch([EVENT_A, EVENT_B]);
+    await settle(pipeline);
+
+    expect(pipeline.registry.size).toBe(0);
+  });
+});
+
+describe('partial state restore', () => {
+  it('keeps the counters a totals block omits', () => {
+    const source = new LogParserPipeline();
+    source.parseBatch([EVENT_A, EVENT_B]);
+    const state = JSON.parse(source.serializeState()) as Record<string, unknown>;
+
+    const target = new LogParserPipeline();
+    target.parse('warm up');
+    const before = target.stats.totalProcessed;
+
+    target.importState(JSON.stringify({ ...state, totals: { drainHits: 3 } }));
+
+    expect(target.stats.drainHits).toBe(3);
+    expect(target.stats.totalProcessed).toBe(before);
+    expect(target.stats.cacheHits).toBe(0);
   });
 });

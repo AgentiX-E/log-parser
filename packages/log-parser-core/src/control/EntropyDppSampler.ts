@@ -52,7 +52,8 @@ export function informationScores(logs: readonly string[]): number[] {
     if (tokens.length === 0) return 0;
     let rare = 0;
     for (const token of tokens) {
-      const df = documentFrequency.get(token) ?? 0;
+      // Every token was inserted into the map above, so the lookup always hits.
+      const df = documentFrequency.get(token)!;
       if (df <= Math.max(1, Math.floor(total * 0.15))) rare += 1;
     }
     return rare / tokens.length;
@@ -86,7 +87,7 @@ export class EntropyDppSampler {
       return logs.map((_, index) => ({
         index,
         score: 1,
-        information: info[index] ?? 0,
+        information: info[index]!,
       }));
     }
 
@@ -102,28 +103,28 @@ export class EntropyDppSampler {
       return ranked.map((entry) => ({
         index: entry.index,
         score: 1 / (1 + entry.key),
-        information: information[entry.index] ?? 0,
+        information: information[entry.index]!,
       }));
     }
 
     if (strategy === 'similar') {
-      const centroid = this.centroid(vectors ?? this.embed(logs));
-      const normalized = vectors ?? this.embed(logs);
+      const normalized = this.matrixFor(logs, vectors);
+      const centroid = this.centroid(normalized);
       const scored = normalized.map((vector, index) => ({
         index,
         score: cosineTo(centroid, vector),
-        information: information[index] ?? 0,
+        information: information[index]!,
       }));
       return scored.sort((a, b) => b.score - a.score).slice(0, k);
     }
 
-    const matrix = vectors ?? this.embed(logs);
+    const matrix = this.matrixFor(logs, vectors);
     if (strategy === 'dpp') {
       const picks = this.dpp.sample(matrix as number[][], k);
       return picks.map((index) => ({
         index,
         score: 1,
-        information: information[index] ?? 0,
+        information: information[index]!,
       }));
     }
 
@@ -148,38 +149,69 @@ export class EntropyDppSampler {
     const results: SampledIndex[] = [];
 
     for (let step = 0; step < k && remaining.size > 0; step++) {
-      let bestIndex = -1;
-      let bestScore = -Infinity;
-      let bestDiversity = 0;
+      // Seed the search with a real candidate instead of a sentinel: `remaining`
+      // is non-empty here, so there is always something to compare against and
+      // no `-1` outcome has to be handled.
+      const candidates = [...remaining];
+      let bestIndex = candidates[0]!;
+      let bestDiversity = this.marginalDiversity(bestIndex, selected, vectors, information);
 
-      for (const candidate of remaining) {
-        const prior = 1 + (information[candidate] ?? 0);
-        let diversity = prior;
-        for (const chosen of selected) {
-          const similarity = cosineTo(vectors[candidate]!, vectors[chosen]!);
-          diversity -= similarity * similarity * prior;
-        }
-        diversity = Math.max(0, diversity);
-        const score = diversity;
-
-        if (score > bestScore) {
-          bestScore = score;
+      for (const candidate of candidates.slice(1)) {
+        const diversity = this.marginalDiversity(candidate, selected, vectors, information);
+        if (diversity > bestDiversity) {
           bestIndex = candidate;
           bestDiversity = diversity;
         }
       }
 
-      if (bestIndex < 0) break;
       selected.push(bestIndex);
       remaining.delete(bestIndex);
       results.push({
         index: bestIndex,
         score: bestDiversity,
-        information: information[bestIndex] ?? 0,
+        information: information[bestIndex]!,
       });
     }
 
     return results;
+  }
+
+  /**
+   * Marginal diversity of one candidate against the current selection.
+   *
+   * `prior` is the diagonal of the DPP kernel: items that carry more information
+   * (rarer tokens) start with a larger marginal gain, and every selected item
+   * subtracts its squared similarity — the standard greedy MAP step.
+   */
+  private marginalDiversity(
+    candidate: number,
+    selected: readonly number[],
+    vectors: readonly (readonly number[])[],
+    information: readonly number[],
+  ): number {
+    const prior = 1 + information[candidate]!;
+    let diversity = prior;
+    for (const chosen of selected) {
+      const similarity = cosineTo(vectors[candidate]!, vectors[chosen]!);
+      diversity -= similarity * similarity * prior;
+    }
+    return Math.max(0, diversity);
+  }
+
+  /**
+   * Use the caller's vectors only when they describe every log.
+   *
+   * A provider that returns fewer vectors than inputs used to make `select`
+   * return nothing at all, which silently starved the batch of samples. Falling
+   * back to TF-IDF keeps the control plane working; the alternative is a wasted
+   * partition.
+   */
+  private matrixFor(
+    logs: readonly string[],
+    vectors: readonly (readonly number[])[] | undefined,
+  ): readonly (readonly number[])[] {
+    if (vectors && vectors.length === logs.length) return vectors;
+    return this.embed(logs);
   }
 
   private embed(logs: readonly string[]): number[][] {

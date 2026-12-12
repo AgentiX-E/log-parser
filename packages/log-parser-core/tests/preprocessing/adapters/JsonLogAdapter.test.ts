@@ -58,3 +58,17 @@ describe('JsonLogAdapter', () => {
     );
   });
 });
+
+describe('JsonLogAdapter — scalar metadata', () => {
+  it('stringifies numeric and boolean fields into metadata', () => {
+    const adapter = new JsonLogAdapter();
+    const metadata = adapter.extractMetadata(
+      '{"retries":3,"ok":true,"msg":"done","level":"error"}',
+    );
+    expect(metadata).toEqual({ retries: '3', ok: 'true', level: 'error' });
+  });
+
+  it('returns no metadata for a non-JSON line', () => {
+    expect(new JsonLogAdapter().extractMetadata('plain text')).toEqual({});
+  });
+});

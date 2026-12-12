@@ -114,3 +114,21 @@ describe('TfIdfVectorizer', () => {
     expect(() => vec.transform([])).toThrow(/must be fitted/);
   });
 });
+
+describe('TfIdfVectorizer — lifecycle', () => {
+  it('refuses to transform before fitting', () => {
+    const vectorizer = new TfIdfVectorizer();
+    expect(() => vectorizer.transform(['a'])).toThrow();
+  });
+
+  it('reuses cached idf values on repeated transforms', () => {
+    const vectorizer = new TfIdfVectorizer();
+    vectorizer.fitTransform([
+      ['a', 'b'],
+      ['b', 'c'],
+    ]);
+    const first = vectorizer.transform(['a', 'b']);
+    const second = vectorizer.transform(['a', 'b']);
+    expect(second).toEqual(first);
+  });
+});

@@ -197,7 +197,8 @@ export class TemplateRegistry {
    * bucket for the same token count second. Both are bounded.
    */
   private candidatesFor(tokenCount: number, log: string): RegisteredTemplate[] {
-    const firstToken = log.trim().split(/\s+/)[0] ?? '';
+    // `split` always yields at least one element, even for an empty string.
+    const firstToken = log.trim().split(/\s+/)[0]!;
     const exact = this.buckets.get(`${tokenCount}|${firstToken}`);
     const wildcard = this.buckets.get(`${tokenCount}|*`);
     const ids: string[] = [];

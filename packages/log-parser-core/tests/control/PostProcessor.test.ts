@@ -260,3 +260,17 @@ describe('PostProcessor', () => {
     expect(result).toContain('<HOSTNAME>');
   });
 });
+
+describe('PostProcessor — templates that need no correction', () => {
+  it('leaves a clean literal template untouched', () => {
+    const result = PostProcessor.correct('alpha beta gamma', ['alpha beta gamma']);
+
+    expect(result.template).toBe('alpha beta gamma');
+    expect(result.rulesApplied).toEqual([]);
+  });
+
+  it('keeps a short path-like fragment instead of masking it', () => {
+    const result = PostProcessor.correct('a / b', ['a / b']);
+    expect(result.template).toContain('/');
+  });
+});

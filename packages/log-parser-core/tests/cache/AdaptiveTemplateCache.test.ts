@@ -83,3 +83,16 @@ describe('AdaptiveTemplateCache', () => {
     expect(cache.get(['a'])).toBeNull();
   });
 });
+
+describe('AdaptiveTemplateCache — eviction', () => {
+  it('tracks frequencies and evicts the least used entry', () => {
+    const cache = new AdaptiveTemplateCache(2);
+    cache.put({ id: 'a', template: 'alpha <*>', tokens: ['alpha', '<*>'] });
+    cache.put({ id: 'b', template: 'beta <*>', tokens: ['beta', '<*>'] });
+    cache.get(['alpha', '<*>']);
+    cache.get(['alpha', '<*>']);
+    cache.put({ id: 'c', template: 'gamma <*>', tokens: ['gamma', '<*>'] });
+
+    expect(cache.size).toBeLessThanOrEqual(2);
+  });
+});

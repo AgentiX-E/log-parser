@@ -129,3 +129,34 @@ describe('EntropyDppSampler', () => {
     expect(picks.length).toBe(2);
   });
 });
+
+describe('EntropyDppSampler — degenerate vector input', () => {
+  it('survives an empty vector list in similarity mode', () => {
+    const sampler = new EntropyDppSampler();
+    const picks = sampler.select(['a b', 'c d', 'e f'], 2, [], 'similar');
+    expect(picks.length).toBeGreaterThan(0);
+    expect(picks.every((pick) => pick.index >= 0 && pick.index < 3)).toBe(true);
+  });
+
+  it('survives ragged vectors from a heterogeneous provider', () => {
+    const sampler = new EntropyDppSampler();
+    const picks = sampler.select(['a b', 'c d', 'e f'], 2, [[1, 0], [0], [1, 1, 1]], 'similar');
+    expect(picks).toHaveLength(2);
+    expect(new Set(picks.map((pick) => pick.index)).size).toBe(2);
+  });
+
+  it('still samples with ragged vectors in dpp mode', () => {
+    const sampler = new EntropyDppSampler();
+    const picks = sampler.select(['a b', 'c d', 'e f'], 2, [[1, 0], [0, 1], [1]], 'dpp');
+    expect(picks.length).toBeGreaterThan(0);
+  });
+});
+
+describe('EntropyDppSampler — ragged vectors in the default strategy', () => {
+  it('compares vectors of different lengths without throwing', () => {
+    const sampler = new EntropyDppSampler();
+    const picks = sampler.select(['a b', 'c d', 'e f'], 2, [[1, 0, 0], [1], [0, 1]], 'entropy-dpp');
+    expect(picks).toHaveLength(2);
+    expect(new Set(picks.map((pick) => pick.index)).size).toBe(2);
+  });
+});

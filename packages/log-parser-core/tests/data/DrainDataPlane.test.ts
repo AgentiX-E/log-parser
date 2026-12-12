@@ -140,3 +140,59 @@ describe('DrainDataPlane v1.1.0 features', () => {
     expect(restored.templateCount).toBe(1);
   });
 });
+
+describe('DrainDataPlane — configuration and snapshot edges', () => {
+  it('keeps addresses unmasked when masking is disabled', () => {
+    const masked = new DrainDataPlane();
+    const unmasked = new DrainDataPlane({ disableMasking: true });
+
+    masked.train('connection from 10.1.2.3 accepted');
+    unmasked.train('connection from 10.1.2.3 accepted');
+
+    expect(masked.match('connection from 10.1.2.3 accepted')?.template).toContain('<IP>');
+    expect(unmasked.match('connection from 10.1.2.3 accepted')?.template).toContain('10.1.2.3');
+  });
+
+  it('refuses to retemplate a cluster that does not exist or changes arity', () => {
+    const plane = new DrainDataPlane();
+    const result = plane.train('alpha beta gamma');
+
+    expect(plane.retemplate(9999, ['alpha', 'beta', 'gamma'])).toBe(false);
+    expect(plane.retemplate(result.templateId, ['alpha', 'beta'])).toBe(false);
+    expect(plane.retemplate(result.templateId, ['alpha', 'beta', '<*>'])).toBe(true);
+  });
+
+  it('ignores a snapshot without a clusters array', () => {
+    const plane = new DrainDataPlane();
+    plane.train('alpha beta gamma');
+
+    plane.loadSnapshot(new TextEncoder().encode('{"unexpected":true}'));
+
+    expect(plane.templateCount).toBe(1);
+  });
+
+  it('restores the highest cluster id, not the last one seen', () => {
+    const source = new DrainDataPlane();
+    // Distinct leading tokens keep these in distinct clusters.
+    for (const line of [
+      'alpha one opened',
+      'beta two opened',
+      'gamma three opened',
+      'delta four opened',
+      'epsilon five opened',
+    ]) {
+      source.train(line);
+    }
+
+    const snapshot = source.saveSnapshot();
+    const parsed = JSON.parse(new TextDecoder().decode(snapshot)) as { clusters: unknown[] };
+    parsed.clusters.reverse();
+
+    const target = new DrainDataPlane();
+    target.loadSnapshot(new TextEncoder().encode(JSON.stringify(parsed)));
+
+    // A later registration must not reuse an existing id.
+    const id = target.registerTemplate(['brand', 'new', 'shape']);
+    expect(id).toBeGreaterThanOrEqual(5);
+  });
+});

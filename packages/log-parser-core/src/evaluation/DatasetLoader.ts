@@ -52,7 +52,7 @@ export class DatasetLoader {
    */
   static parseCSV(csvContent: string, name: string): BenchmarkDataset {
     const lines = csvContent.trim().split('\n');
-    const header = lines[0] ?? '';
+    const header = lines[0]!;
     const skipHeader = header.includes('eventId') || header.includes('EventId');
     const dataLines = skipHeader ? lines.slice(1) : lines;
 
@@ -62,10 +62,12 @@ export class DatasetLoader {
     for (const line of dataLines) {
       const fields = line.split(',');
       if (fields.length < 2) continue;
-      const logId = fields[0]?.trim() ?? '';
-      const logContent = (fields.slice(1, -2).join(',').trim() || fields[1]?.trim()) ?? '';
-      const eventTemplate = fields[fields.length - 2]?.trim() ?? '';
-      const eventId = fields[fields.length - 1]?.trim() ?? '';
+      // `fields.length >= 2` guarantees index 0 and 1 exist; the trailing two
+      // columns are optional in files that only carry a message.
+      const logId = fields[0]!.trim();
+      const logContent = fields.slice(1, -2).join(',').trim() || fields[1]!.trim();
+      const eventTemplate = fields[fields.length - 2]!.trim();
+      const eventId = fields[fields.length - 1]!.trim();
 
       if (logContent) {
         logs.push(logContent);

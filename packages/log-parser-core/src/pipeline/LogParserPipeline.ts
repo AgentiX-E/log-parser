@@ -464,7 +464,6 @@ export class LogParserPipeline {
     // Step 3: information-aware sampling per partition
     const sampleCount = this.config.controlPlane.sampling.samplesPerBatch;
     const groups: SampleGroup[] = [];
-    const samplesByPartition = new Map<number, readonly string[]>();
 
     for (let index = 0; index < partitions.length; index++) {
       const partition = partitions[index]!;
@@ -478,9 +477,7 @@ export class LogParserPipeline {
         vectors,
         this.config.controlPlane.sampling.method,
       );
-      const samples = picks.map((pick) => messages[pick.index]!);
-      samplesByPartition.set(index, samples);
-      groups.push({ partitionId: index, samples });
+      groups.push({ partitionId: index, samples: picks.map((pick) => messages[pick.index]!) });
     }
 
     // Step 4: route to a model, then extract templates in as few calls as possible
@@ -505,7 +502,7 @@ export class LogParserPipeline {
     for (let index = 0; index < outcomes.length; index++) {
       const outcome = outcomes[index]!;
       if (!outcome.template) continue;
-      this.applyOutcome(outcome, samplesByPartition.get(index) ?? [], partitions[index]!);
+      this.applyOutcome(outcome, groups[index]!.samples, partitions[index]!);
     }
   }
 
@@ -518,8 +515,8 @@ export class LogParserPipeline {
     const corrected = PostProcessor.correct(outcome.template, samples);
     if (!corrected.template) return;
 
+    // `tokenize` is total on non-empty input, so no further empty guard is needed.
     const tokens = this.drain.tokenize(corrected.template);
-    if (tokens.length === 0) return;
 
     const decision = this.registry.decide(corrected.template);
     let canonicalClusterId: number;

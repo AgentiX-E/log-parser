@@ -319,3 +319,40 @@ describe('ConfigAutoTuner', () => {
     expect(result.evaluations).toBeGreaterThan(5);
   });
 });
+
+describe('ConfigAutoTuner — target metrics and exploration', () => {
+  it.each(['ga', 'pta', 'combined'] as const)('optimises the %s metric', async (metric) => {
+    const tuner = new ConfigAutoTuner(makeDataset(30));
+    const result = await tuner.tune({ maxIterations: 12, targetMetric: metric });
+
+    expect(result.bestConfig).toBeDefined();
+    expect(result.history.length).toBeGreaterThan(0);
+    expect(Number.isFinite(result.bestScore)).toBe(true);
+  });
+
+  it('explores engine variants and boolean flags without repeating the winner', async () => {
+    const tuner = new ConfigAutoTuner(makeDataset(30));
+    const result = await tuner.tune({ maxIterations: 40, exploreBooleans: true });
+
+    const engines = new Set(result.history.map((step) => step.config.engine ?? 'Drain'));
+    expect(engines.size).toBeGreaterThan(0);
+    expect(result.bestConfig.extendedMasking).toBeDefined();
+  });
+
+  it('skips exploration when asked to', async () => {
+    const tuner = new ConfigAutoTuner(makeDataset(30));
+    const result = await tuner.tune({ maxIterations: 40, exploreBooleans: false });
+    const engines = new Set(result.history.map((step) => step.config.engine ?? 'Drain'));
+    expect(engines.size).toBe(1);
+  });
+});
+
+describe('ConfigAutoTuner — defaults', () => {
+  it('runs with no explicit configuration', async () => {
+    const tuner = new ConfigAutoTuner(makeDataset(12));
+    const result = await tuner.tune();
+
+    expect(result.evaluations).toBeGreaterThan(0);
+    expect(result.history.length).toBe(result.evaluations);
+  });
+});

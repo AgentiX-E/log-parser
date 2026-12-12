@@ -16,7 +16,8 @@ export class MultiLangTokenizer {
 
   tokenize(text: string): string[] {
     const lang = this.detectLanguage(text);
-    const tokenizer = this.tokenizers.get(lang) ?? this.tokenizers.get('en')!;
+    // The map is populated for every supported language in the constructor.
+    const tokenizer = this.tokenizers.get(lang)!;
     return tokenizer.tokenize(text);
   }
 

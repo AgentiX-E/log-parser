@@ -47,7 +47,9 @@ export class ModelRouter {
     const allTokens = logSamples.flatMap((log) => log.split(/\s+/));
     const uniqueTokens = new Set(allTokens).size;
     const totalTokens = allTokens.length;
-    const tokenDiversity = totalTokens > 0 ? uniqueTokens / totalTokens : 0;
+    // `logSamples` is non-empty here, and `split` always yields at least one
+    // token, so `totalTokens` cannot be zero.
+    const tokenDiversity = uniqueTokens / totalTokens;
 
     // Weighted sum: token diversity 40%, log length 30%, batch size 30%
     const score =

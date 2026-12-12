@@ -192,3 +192,38 @@ describe('BudgetGuard', () => {
     expect(new BudgetGuard({ maxCalls: 1 }, new TokenLedger()).unlimited).toBe(false);
   });
 });
+
+describe('TokenLedger — eviction and restore', () => {
+  const PRICE = { inputPerMillion: 1, outputPerMillion: 2 };
+
+  it('falls back to the aggregate when a model has no records left', () => {
+    const ledger = new TokenLedger(1, { other: PRICE, target: PRICE });
+    ledger.record({ modelId: 'other', tier: 'batch', promptTokens: 10, completionTokens: 5 });
+    ledger.record({ modelId: 'target', tier: 'batch', promptTokens: 100, completionTokens: 50 });
+
+    // Only the newest record survives the ring buffer, but the aggregate keeps
+    // the cost estimate monotonic instead of dropping to zero.
+    expect(ledger.entries).toHaveLength(1);
+    expect(ledger.estimatedCostUsd()).toBeGreaterThan(0);
+  });
+
+  it('assumes an even split when a restored ledger has no token totals', () => {
+    const ledger = new TokenLedger(10, { target: PRICE });
+    ledger.restore({ calls: 1, byModel: { target: { calls: 1, tokens: 100 } } });
+
+    expect(ledger.totals.calls).toBe(1);
+    // 50 prompt tokens at 1/M plus 50 completion tokens at 2/M.
+    expect(ledger.estimatedCostUsd()).toBeCloseTo(0.00015, 10);
+  });
+
+  it('reports null cost when a used model has no price', () => {
+    const ledger = new TokenLedger();
+    ledger.record({
+      modelId: 'unpriced/model',
+      tier: 'batch',
+      promptTokens: 1,
+      completionTokens: 1,
+    });
+    expect(ledger.estimatedCostUsd()).toBeNull();
+  });
+});

@@ -341,7 +341,7 @@ export class SynLogTemplateRefiner {
    * stays removed for all later logs.
    */
   private verifyConstants(template: string, logs: readonly string[]): string {
-    if (logs.length === 0) return template;
+    // `refineOne` returns before calling this when the group is empty.
     let result = template;
 
     for (const log of logs) {

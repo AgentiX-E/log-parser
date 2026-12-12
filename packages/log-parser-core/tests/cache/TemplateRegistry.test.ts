@@ -168,3 +168,18 @@ describe('TemplateRegistry', () => {
     expect(registry.matchStrict('prefix x one')?.clusterId).toBe(1);
   });
 });
+
+describe('TemplateRegistry — empty and unmatched lookups', () => {
+  it('does not match an empty line', () => {
+    const registry = new TemplateRegistry();
+    registry.register({ clusterId: 1, typedTemplate: 'alpha beta gamma' });
+    expect(registry.matchStrict('')).toBeNull();
+    expect(registry.matchLoose('   ')).toBeNull();
+  });
+
+  it('inserts every template when nothing is registered', () => {
+    const registry = new TemplateRegistry();
+    expect(registry.decide('alpha beta gamma')).toEqual({ action: 'insert' });
+    expect(registry.decide('')).toEqual({ action: 'insert' });
+  });
+});

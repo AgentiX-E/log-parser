@@ -297,3 +297,23 @@ describe('usage attribution with empty samples', () => {
     ]);
   });
 });
+
+describe('per-group path', () => {
+  it('records an empty outcome when a single-group provider returns nothing', async () => {
+    class BlankProvider {
+      readonly modelId = 'reference/blank';
+      async extractTemplate(): Promise<{ template: string; variables: []; confidence: number }> {
+        return { template: '', variables: [], confidence: 0 };
+      }
+    }
+
+    const ledger = new TokenLedger(10);
+    const parser = new BatchLLMParser(new BlankProvider() as never, ledger, {
+      disableSelfReflection: true,
+    });
+    const outcomes = await parser.parseGroups([GROUP_A], { batchId: 'b', modelId: 'm' });
+
+    expect(outcomes[0]!.template).toBe('');
+    expect(ledger.totals.calls).toBe(1);
+  });
+});

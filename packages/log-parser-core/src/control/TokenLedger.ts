@@ -192,14 +192,15 @@ export class TokenLedger {
     }
     // Records may have been evicted from the ring buffer; fall back to a
     // proportional split of the exact totals so the estimate stays monotonic.
-    const totals = this.byModel.get(modelId);
-    if (!totals) return { promptTokens: 0, completionTokens: 0 };
+    // `byModel` is the loop source in every caller, so the entry exists.
+    const totals = this.byModel.get(modelId)!;
     const observed = promptTokens + completionTokens;
     if (observed === 0) {
-      const share =
-        this.prompts + this.completions === 0
-          ? 0
-          : totals.tokens / (this.prompts + this.completions);
+      const global = this.prompts + this.completions;
+      // Nothing about the mix is known when the global totals are absent (a state
+      // file written before they were tracked), so assume an even split instead
+      // of attributing every token to the cheaper or dearer side.
+      const share = global === 0 ? 0.5 : totals.tokens / global;
       return { promptTokens: totals.tokens * share, completionTokens: totals.tokens * (1 - share) };
     }
     if (observed >= totals.tokens) return { promptTokens, completionTokens };

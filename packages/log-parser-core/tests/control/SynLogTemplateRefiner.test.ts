@@ -422,3 +422,14 @@ describe('SynLogTemplateRefiner refinement', () => {
     expect(refiner.refine([])).toEqual([]);
   });
 });
+
+describe('SynLogTemplateRefiner — single-sample heuristics', () => {
+  it('masks variable-looking tokens in a one-sample group', () => {
+    const local = new SynLogTemplateRefiner();
+    const logs = Array<string>(4).fill('job xyz12345 done');
+    const [result] = local.refine([{ logs, drainTemplate: 'job pending done' }]);
+
+    expect(result!.refinedTemplate).toContain('<*>');
+    expect(result!.changed).toBe(true);
+  });
+});

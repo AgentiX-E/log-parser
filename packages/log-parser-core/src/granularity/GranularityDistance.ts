@@ -39,8 +39,8 @@ export class GranularityDistance {
     let totalPenalty = 0;
 
     for (const [a, b] of alignment) {
+      // Two identical tokens — including two placeholders — carry no penalty.
       if (a === b) continue;
-      if (a === GranularityDistance.PARAM_TOKEN && b === GranularityDistance.PARAM_TOKEN) continue;
 
       if (a === GranularityDistance.PARAM_TOKEN || b === GranularityDistance.PARAM_TOKEN) {
         totalPenalty += this.variablePenalty(config);
@@ -49,8 +49,9 @@ export class GranularityDistance {
       }
     }
 
+    // Both-empty returned above, so the alignment has at least one position.
     const maxLen = Math.max(templateA.length, templateB.length);
-    return maxLen === 0 ? 0 : totalPenalty / maxLen;
+    return totalPenalty / maxLen;
   }
 
   private variablePenalty(config: GranularityConfig): number {

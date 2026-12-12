@@ -173,3 +173,29 @@ describe('PartitioningEngine', () => {
     expect(lenient.length).toBe(1);
   });
 });
+
+describe('PartitioningEngine — small and dense inputs', () => {
+  it('returns a single partition for a single event without clustering', async () => {
+    const engine = new PartitioningEngine();
+    const partitions = await engine.partition([event('only one line here')]);
+    expect(partitions).toEqual([[event('only one line here')]]);
+  });
+
+  it('expands a real neighbourhood instead of treating every point as noise', async () => {
+    const engine = new PartitioningEngine(undefined, { epsilon: 0.5, minPoints: 3 });
+    const logs = [
+      event('user alice logged in from host a'),
+      event('user alice logged in from host a'),
+      event('user alice logged in from host a'),
+      event('user alice logged in from host a'),
+    ];
+
+    const partitions = await engine.partition(logs);
+    expect(partitions).toHaveLength(1);
+    expect(partitions[0]).toHaveLength(4);
+  });
+
+  it('returns no partitions for no events', async () => {
+    expect(await new PartitioningEngine().partition([])).toEqual([]);
+  });
+});

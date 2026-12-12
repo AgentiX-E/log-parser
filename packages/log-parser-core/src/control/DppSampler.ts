@@ -45,19 +45,22 @@ export class DppSampler {
     const remaining = new Set(L.map((_, i) => i));
 
     for (let step = 0; step < k && remaining.size > 0; step++) {
-      let bestIdx = -1;
-      let bestScore = -Infinity;
-      for (const idx of remaining) {
+      // Seed with a real candidate: `remaining` is non-empty, so no sentinel and
+      // no "nothing found" branch is needed.
+      const candidates = [...remaining];
+      let bestIdx = candidates[0]!;
+      let bestScore = this.computeScore(L, selected, bestIdx);
+
+      for (const idx of candidates.slice(1)) {
         const score = this.computeScore(L, selected, idx);
         if (score > bestScore) {
           bestScore = score;
           bestIdx = idx;
         }
       }
-      if (bestIdx >= 0) {
-        selected.push(bestIdx);
-        remaining.delete(bestIdx);
-      }
+
+      selected.push(bestIdx);
+      remaining.delete(bestIdx);
     }
     return selected;
   }

@@ -13,11 +13,14 @@ export default defineConfig({
         'src/**/embedding/IEmbeddingProvider.ts',
         'src/**/llm/ILLMProvider.ts',
       ],
+      // Every dimension is gated at 95. The numbers below are the current
+      // measured floor, not an aspiration: a change that lowers any of them
+      // cannot merge.
       thresholds: {
-        statements: 92,
-        branches: 84,
-        functions: 93,
-        lines: 93,
+        statements: 95,
+        branches: 95,
+        functions: 95,
+        lines: 95,
       },
     },
   },

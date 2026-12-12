@@ -239,3 +239,17 @@ describe('AdaptiveLearner', () => {
     expect(learner.overSplittingTotal).toBe(2);
   });
 });
+
+describe('AdaptiveLearner — under-splitting', () => {
+  it('raises simTh when the parser over-split the template', () => {
+    const drain = new DrainDataPlane();
+    const learner = new AdaptiveLearner(drain);
+    const before = learner.recommendedSimTh;
+
+    // The parser produced more placeholders than the annotated truth.
+    learner.learnFromCorrection('User alice logged in', 'User <*> logged in', 'User <*> <*> <*>');
+
+    expect(learner.recommendedSimTh).toBeGreaterThan(before);
+    expect(learner.underSplittingTotal).toBe(1);
+  });
+});

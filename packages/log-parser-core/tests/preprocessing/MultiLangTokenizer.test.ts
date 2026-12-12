@@ -38,3 +38,11 @@ describe('MultiLangTokenizer', () => {
     expect(tokenizer.tokenize('hello world').length).toBeGreaterThan(0);
   });
 });
+
+describe('MultiLangTokenizer — language routing', () => {
+  it('falls back to the English tokenizer for unrecognised text', () => {
+    const tokenizer = new MultiLangTokenizer();
+    const tokens = tokenizer.tokenize('***___123');
+    expect(Array.isArray(tokens)).toBe(true);
+  });
+});

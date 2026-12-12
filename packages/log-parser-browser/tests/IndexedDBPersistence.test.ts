@@ -200,3 +200,29 @@ describe('IndexedDBPersistence', () => {
     openSpy.mockRestore();
   });
 });
+
+describe('IndexedDBPersistence — failure paths', () => {
+  it('rejects with a readable error when the database cannot be opened', async () => {
+    // A request-shaped double at the IndexedDB boundary: the environment, not
+    // the class under test. `error` is null here because that is what browsers
+    // report for an aborted open.
+    const factory = {
+      open: () => {
+        const request = {
+          onsuccess: null,
+          onerror: null,
+          onupgradeneeded: null,
+          result: undefined,
+          error: null,
+        } as unknown as IDBOpenDBRequest;
+        queueMicrotask(() => request.onerror?.call(request, new Event('error')));
+        return request;
+      },
+    } as unknown as IDBFactory;
+
+    const persistence = new IndexedDBPersistence(factory);
+
+    await expect(persistence.init()).rejects.toThrow(/Request failed: unknown error/);
+    expect(persistence.isInitialized()).toBe(false);
+  });
+});
