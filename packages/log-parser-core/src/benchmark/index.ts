@@ -21,6 +21,22 @@ export {
 export type { AblationDelta, AblationOptions, AblationVariant } from './ablation.js';
 export { BenchmarkAlignmentError, runSuite } from './runSuite.js';
 export type { SuiteOptions, SuiteProgress, SuiteResult } from './runSuite.js';
+export {
+  DIVERGENCE_KINDS,
+  classifyDivergence,
+  diagnoseCorpus,
+  dominantKind,
+  emptyKindCounts,
+  renderDiagnosisMarkdown,
+  sumKinds,
+  tokenizeForDiff,
+} from './paDiagnosis.js';
+export type {
+  CorpusDiagnosis,
+  DiagnosisReport,
+  DivergenceKind,
+  ExplainedPair,
+} from './paDiagnosis.js';
 export { renderAccuracyCostChart, tokenToX } from './costChart.js';
 export type { CostChartOptions, CostPoint, ProductKind } from './costChart.js';
 export type {

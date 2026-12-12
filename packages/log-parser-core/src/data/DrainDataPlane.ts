@@ -32,8 +32,11 @@ export interface DrainDataPlaneConfig {
   /** Max clusters (LRU eviction). null = unlimited. Default: null. */
   readonly maxClusters?: number | null;
   /**
-   * Use extended masking instructions (PATH, HOST_PORT, BLOCK_ID, SYSLOG_NUM).
-   * Default: false. Ignored when disableMasking is true.
+   * Use the enhanced masking chain (PATH, IP, BLOCK_ID, UUID, EMAIL, HEX,
+   * HOSTNAME, NUM).
+   *
+   * Default: true (measured; see `defaultPipelineConfig`). Ignored when
+   * disableMasking is true. HOST_PORT and SYSLOG_NUM are *not* in the chain.
    */
   readonly extendedMasking?: boolean;
   /**

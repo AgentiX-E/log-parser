@@ -88,13 +88,13 @@ export const DRAIN_TUNING: Readonly<Record<string, DrainTuning>> = {};
  *
  * | simTh | 0.60 | 0.70 | 0.75 | 0.80 | 0.85 | 0.90 |
  * |-------|------|------|------|------|------|------|
- * | FTA   | 59.0 | 60.6 | 60.5 | 61.0 | 58.8 | 57.4 |
+ * | FTA   | 63.0 | 64.8 | 64.7 | 65.2 | 63.1 | 61.6 |
  *
  * A higher threshold means *less* merging, and over-merging is the dominant error
  * mode. 0.8 measures highest but is a knife edge: OpenSSH scores 60.0 up to 0.80
- * and 21.8 at 0.85, because five clusters merge into one. 0.7 keeps most of the
- * gain on a flat neighbourhood, so it is the default — a peak that depends on
- * being exactly right is not a default, it is a fit to this corpus set.
+ * and 21.8 at 0.85, because five clusters merge into one. 0.7 gives up only 0.4pp of it on a
+ * flat neighbourhood (0.70 → 0.75 differ by 0.1pp), so it is the default — a peak that depends on being exactly right is not a default, it is a
+ * fit to this corpus set.
  */
 export const DEFAULT_SIM_TH = 0.7;
 

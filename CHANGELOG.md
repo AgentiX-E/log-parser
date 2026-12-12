@@ -2,15 +2,34 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **`PATH` runs before `IP`, so a slashed address stays one token.** `PATH` is the only rule
+  that can claim a token beginning with `/`, and running `IP` first split
+  `/10.251.31.132:50010` into a dangling `/` plus `<IP>:<NUM>` — a shape no Loghub oracle
+  contains. Measured over 16 corpora: macro FTA 60.6% → **64.8%**, PA 55.2% → **60.4%**, GA
+  unchanged at 81.7%; HDFS 53.3% → **93.3%**, Zookeeper 62.7% → **82.4%**, no corpus lower.
+  The reorder also satisfies both HDFS address forms at once (`from <*>` for a bare path,
+  `src: <*>:<*>` for path plus port) because the port stays a separate token.
+- **The parsing-accuracy loss is now attributable.** `benchmark/pa-diagnosis.ts` (backed by
+  `diagnoseCorpus` in the core package) scores through `computeTemplateMetrics` and then
+  explains the wrong lines as `shape`, `over-mask`, `under-mask` or `literal`. It runs in the
+  zero-token CI stage, so the next change is chosen from the dominant cause instead of from a
+  guess: on the current baseline `over-mask` accounts for 41.6% of the 12,657 wrong lines.
+- **`masking-ablation.ts` measures order, not just presence.** The old chain is kept as a
+  variant (`order:ip-before-path`), so the value of the reorder (3.3pp in that harness) stays
+  reproducible rather than becoming folklore.
+
 ### Changed
 
 - **The default similarity threshold is the measured one (0.7, was 0.4).** Swept over 16
-  Loghub-2.0 corpora with the conformant metrics: 0.4 → 57.8, 0.5 → 57.8, 0.6 → 59.0,
-  0.7 → **60.6**, 0.8 → 61.0, 0.85 → 58.8. 0.8 measures highest and sits on a cliff
-  (OpenSSH 60.0 → 21.8 at 0.85), so the default takes the flat gain. Deterministic macro
-  becomes GA 81.7 / PA 55.2 / FTA 60.6 at zero tokens.
+  Loghub-2.0 corpora with the conformant metrics: 0.4 → 61.8, 0.5 → 61.9, 0.6 → 63.0,
+  0.7 → **64.8**, 0.75 → 64.7, 0.8 → 65.2, 0.85 → 63.1. 0.8 measures 0.4pp higher and sits on
+  a cliff (OpenSSH 60.0 → 21.8 at 0.85), so the default takes the flat gain. Numbers are the
+  post-`PATH`-order baseline: GA 81.7 / PA 60.4 / FTA 64.8 at zero tokens.
 - **`extendedMasking` is on by default.** Every published number was produced with the
-  enhanced chain while the shipped default was the basic one — worth 35.3pp of macro FTA.
+  enhanced chain while the shipped default was the basic one — worth 20.9pp of macro FTA
+  (43.9% → 64.8%) after the masking-order fix, 35.3pp before it.
   With the basic chain a template containing `host:port` split into three clusters,
   because the port was masked before the hostname rule could see the whole address.
 - **A model answer is adopted per cluster, not per partition.** A partition is a

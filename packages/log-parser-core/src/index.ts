@@ -222,6 +222,14 @@ export {
   runSuite,
   renderAccuracyCostChart,
   tokenToX,
+  DIVERGENCE_KINDS,
+  classifyDivergence,
+  diagnoseCorpus,
+  dominantKind,
+  emptyKindCounts,
+  renderDiagnosisMarkdown,
+  sumKinds,
+  tokenizeForDiff,
 } from './benchmark/index.js';
 export type {
   CostBreakdown,
@@ -246,6 +254,10 @@ export type {
   CostChartOptions,
   CostPoint,
   ProductKind,
+  CorpusDiagnosis,
+  DiagnosisReport,
+  DivergenceKind,
+  ExplainedPair,
 } from './benchmark/index.js';
 
 // ── Classification ──

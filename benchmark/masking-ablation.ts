@@ -33,15 +33,15 @@ import {
   toAbstractTemplate,
   type TemplateMetrics,
 } from '@agentix-e/log-parser-core';
+import type { MaskingInstruction } from '@agentix-e/drain-ts';
 import { loadCorpora, selectSpecs, type LoadedCorpus } from './corpora.js';
 import { drainConfigFor } from './systems.js';
 
 interface Variant {
-  /** `full`, `none`, or `-RULE`. */
+  /** `full`, `none`, `-RULE`, or `order:…`. */
   readonly id: string;
   /** Instruction list to install, `undefined` meaning "leave the default chain". */
-  readonly instructions:
-    readonly { readonly regex: string; readonly replacement: string }[] | undefined;
+  readonly instructions: readonly MaskingInstruction[] | undefined;
 }
 
 interface VariantResult {
@@ -50,9 +50,34 @@ interface VariantResult {
   readonly metrics: TemplateMetrics;
 }
 
+/**
+ * Chain *order* variants, expressed as movements of the default chain.
+ *
+ * Presence of a rule is only half the policy; order is the other half, and it is
+ * the half that is invisible in a diff. `order:ip-before-path` reproduces the
+ * policy that shipped before the fix, so the 4.2pp of macro FTA the reorder is
+ * worth stays measurable instead of becoming folklore.
+ */
+function orderVariants(chain: readonly MaskingInstruction[]): Variant[] {
+  const without = (name: string): MaskingInstruction[] =>
+    chain.filter((rule) => rule.maskName !== name);
+  const path = chain.find((rule) => rule.maskName === 'PATH');
+  if (path === undefined) return [];
+
+  const ipBeforePath = [...without('PATH')];
+  // Insert PATH *after* IP: the historical order, and the one that left a dangling
+  // `/` in every slashed address.
+  ipBeforePath.splice(
+    ipBeforePath.findIndex((rule) => rule.maskName === 'IP') + 1,
+    0,
+    path,
+  );
+  return [{ id: 'order:ip-before-path', instructions: ipBeforePath }];
+}
+
 function buildVariants(): Variant[] {
   const chain = ENHANCED_MASKING_INSTRUCTIONS;
-  const variants: Variant[] = [{ id: 'full', instructions: undefined }];
+  const variants: Variant[] = [{ id: 'full', instructions: undefined }, ...orderVariants(chain)];
   for (const rule of chain) {
     variants.push({
       id: `-${rule.maskName}`,
@@ -137,8 +162,15 @@ function renderMarkdown(results: readonly VariantResult[], datasets: readonly st
   lines.push('| Variant | ΔFTA vs full | Verdict |');
   lines.push('|---|---|---|');
   for (const entry of ranked) {
-    const verdict =
-      Math.abs(entry.mean) < 0.001 ? 'no effect' : entry.mean > 0 ? 'rule helps' : 'rule hurts';
+    const verdict = entry.variant.startsWith('order:')
+      ? entry.mean > 0
+        ? 'deferred order costs accuracy'
+        : 'deferred order helps'
+      : Math.abs(entry.mean) < 0.001
+        ? 'no effect'
+        : entry.mean > 0
+          ? 'rule helps'
+          : 'rule hurts';
     lines.push(`| ${entry.variant} | ${formatPercent(entry.mean)} | ${verdict} |`);
   }
   lines.push('');

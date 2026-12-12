@@ -109,15 +109,26 @@ jobs:
             --out benchmark/results/masking-ablation.json \
             --md benchmark/results/masking-ablation.md
 
+      # PA tells you that the template string is wrong; the taxonomy tells you
+      # which mistake. Zero tokens, same corpora, so it runs beside the score
+      # rather than in a later investigation.
+      - name: Parsing-accuracy error taxonomy
+        run: |
+          npx tsx benchmark/pa-diagnosis.ts \
+            --datasets all \
+            --top 6 \
+            --json benchmark/results/pa-diagnosis.json \
+            --md benchmark/results/pa-diagnosis.md
+
       - name: Publish job summary
         if: always()
         run: |
-          if [ -f benchmark/results/deterministic.md ]; then
-            cat benchmark/results/deterministic.md >> "$GITHUB_STEP_SUMMARY"
-          fi
-          if [ -f benchmark/results/masking-ablation.md ]; then
-            cat benchmark/results/masking-ablation.md >> "$GITHUB_STEP_SUMMARY"
-          fi
+          for report in deterministic masking-ablation pa-diagnosis; do
+            if [ -f "benchmark/results/$report.md" ]; then
+              cat "benchmark/results/$report.md" >> "$GITHUB_STEP_SUMMARY"
+              echo '' >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
 
       - uses: actions/upload-artifact@v7
         if: always()

@@ -17,11 +17,28 @@
  * This module therefore owns an explicitly ordered list, specificity first:
  *
  * ```text
- * IP → BLOCK_ID → UUID → EMAIL → PATH → HEX → HOSTNAME → NUM
+ * PATH → IP → BLOCK_ID → UUID → EMAIL → HEX → HOSTNAME → NUM
  * ```
  *
  * `NUM` is last because it is the broadest numeric rule; everything that can be
  * recognised more precisely has already been recognised by then.
+ *
+ * `PATH` comes before `IP` for the same reason, one level up: a token that begins
+ * with `/` is a filesystem path, and the path rule is the only rule that can claim
+ * the whole of it. Running `IP` first splits `/10.251.31.132:50010` into a dangling
+ * `/` plus `<IP>:<NUM>`, and no Loghub oracle contains a lone `/`:
+ *
+ * ```text
+ * src: /10.251.31.132:50010   --IP first-->   src: /<IP>:<NUM>   (oracle: src: <*>:<*>)
+ * src: /10.251.31.132:50010   --PATH first-->  src: <PATH>:<NUM> (oracle: src: <*>:<*>)
+ * from /10.251.31.132         --PATH first-->  from <PATH>       (oracle: from <*>)
+ * ```
+ *
+ * Measured over 16 corpora (macro, conformant metrics, zero tokens): FTA
+ * 60.6% → 64.8%, PA 55.2% → 60.4%, GA unchanged at 81.7%; HDFS 53.3% → 93.3% and
+ * Zookeeper 62.7% → 82.4%, with no corpus lower. The reorder is also what makes the
+ * two HDFS address forms annotate correctly at once — `from <*>` for a bare path and
+ * `src: <*>:<*>` for path plus port — because the port stays a separate token.
  *
  * `HOST_PORT` is deliberately *not* in the chain. Keeping `host:port` as one token
  * while `ip:port` becomes two (`<IP>:<NUM>`) makes the two address families
@@ -72,7 +89,14 @@ export const EMAIL_MASK = new MaskingInstruction(
   'EMAIL',
 );
 
-/** Absolute filesystem path: `/var/log/app.log`. */
+/**
+ * Absolute filesystem path: `/var/log/app.log`.
+ *
+ * Runs before every other rule (see the chain note at the top of this file): the
+ * leading `/` is the discriminator, and it is the only rule that can claim the
+ * whole token. A dotted quad behind a slash is still a path — `src: /10.0.0.1:50010`
+ * is HDFS writing an address as a path, and the oracle masks the path.
+ */
 export const PATH_MASK = new MaskingInstruction(String.raw`(?<![\w/])(?:/[\w.\-~%+]+)+/?`, 'PATH');
 
 /**
@@ -134,11 +158,11 @@ export const NUM_MASK = new MaskingInstruction(
  * without PII is the wrong trade.
  */
 export const ENHANCED_MASKING_INSTRUCTIONS: readonly MaskingInstruction[] = Object.freeze([
+  PATH_MASK,
   IP_MASK,
   BLOCK_ID_MASK,
   UUID_MASK,
   EMAIL_MASK,
-  PATH_MASK,
   HEX_MASK,
   HOSTNAME_MASK,
   NUM_MASK,

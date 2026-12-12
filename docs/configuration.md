@@ -26,7 +26,7 @@ const pipeline = new LogParserPipeline({
 | `depth`                 |       `4` | Prefix-tree depth (minimum 3).                                                   |
 | `maxChildren`           |     `100` | Fan-out per level.                                                               |
 | `maxClusters`           |    `null` | LRU ceiling on clusters; `null` = unlimited.                                     |
-| `extendedMasking`       |    `true` | Adds `BLOCK_ID`, UUID, PATH, HEX and hostnames. On by default: it is worth 35.3pp of macro FTA over 16 corpora. |
+| `extendedMasking`       |    `true` | The measured chain (see below). On by default: worth 20.9pp of macro FTA over 16 corpora against the basic chain. |
 | `disableMasking`        |   `false` | Turns all masking off. Almost always wrong: it costs parsing accuracy.           |
 | `maskingInstructions`   |         — | Your own ordered chain, applied instead of either preset. `[]` means no masking. |
 | `enableAELSimilarity`   |   `false` | Cluster merging by aggregate similarity.                                         |
@@ -38,14 +38,27 @@ const pipeline = new LogParserPipeline({
 | `clusterMergePercent`   |         — | Share of clusters the merge pass may touch.                                      |
 | `drainExtraDelimiters`  |         — | Additional delimiters, for formats with unusual punctuation.                     |
 
-> Masking is the largest deterministic lever: removing the whole chain costs 35.3pp of macro
-> FTA over 16 Loghub-2.0 corpora, and `NUM` alone is worth 27.6pp. Every rule in the chain is
-> justified by a per-rule ablation (`benchmark/masking-ablation.ts`), which is why `SYSLOG_NUM`
-> is no longer there — it only ever cost accuracy. Pass `maskingInstructions` to replace the
-> chain wholesale; `extendedMasking` and `disableMasking` are then ignored.
+> Masking is the largest deterministic lever: removing the whole chain costs 45.2pp of macro
+> FTA over 16 Loghub-2.0 corpora (64.8% → 19.6%), and the basic preset instead of the enhanced
+> one costs 20.9pp (64.8% → 43.9%). Every rule is justified by a per-rule ablation
+> (`benchmark/masking-ablation.ts`), which is why `SYSLOG_NUM` is no longer there — it only ever
+> cost accuracy. Pass `maskingInstructions` to replace the chain wholesale; `extendedMasking` and
+> `disableMasking` are then ignored.
+>
+> **Order is part of the policy.** The chain runs
+> `PATH → IP → BLOCK_ID → UUID → EMAIL → HEX → HOSTNAME → NUM`, and `PATH` must stay ahead of
+> `IP`: a token that begins with `/` is a path, and letting `IP` claim the address first leaves a
+> dangling `/` in `src: /<IP>:<NUM>`, which no oracle template contains. Moving `PATH` back after
+> `IP` costs 3.3pp of macro FTA in the ablation harness and 4.2pp in the benchmark harness
+> (60.6% → 64.8%), almost all of it on HDFS and Zookeeper.
+>
+> If a corpus parses badly, run `npx tsx benchmark/pa-diagnosis.ts --datasets <name>` before
+> changing a threshold: it attributes every parsing-accuracy loss to `shape`, `over-mask`,
+> `under-mask` or `literal`, which is the difference between fixing a mask and retuning a knob.
 
 > `simTh` is the single most consequential knob. Measured over 16 Loghub-2.0 corpora, macro
-> FTA runs 57.8% at 0.4 and 0.5, 59.0% at 0.6, **60.6% at 0.7** (the default) and 61.0% at 0.8.
+> FTA runs 61.8% at 0.4, 61.9% at 0.5, 63.0% at 0.6, **64.8% at 0.7** (the default), 64.7% at
+> 0.75 and 65.2% at 0.8.
 > Raising it helps because over-merging, not under-merging, is the dominant failure mode.
 > 0.8 measures highest and is deliberately not the default: OpenSSH holds 60.0% up to 0.80 and
 > collapses to 21.8% at 0.85, so the peak sits on a cliff. If your logs have many short messages

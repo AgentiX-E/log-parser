@@ -9,6 +9,8 @@
  *   `NUM` ran before `BLOCK_ID`.
  * - `dfs.FSNamesystem` and `NameSystem.addStoredBlock` were masked as hostnames,
  *   destroying literal template text on every JVM-based dataset.
+ * - `/10.251.31.132:50010` was masked as `/<IP>:<NUM>` because `IP` ran before
+ *   `PATH`, leaving a literal `/` that no oracle template contains.
  */
 import { describe, it, expect } from 'vitest';
 import {
@@ -41,15 +43,28 @@ describe('instruction order', () => {
     // cost across 16 corpora (removing it raised HDFS FTA by 6.6pp, lowered
     // nothing). The order it leaves behind is still specificity-first.
     expect(ENHANCED_MASKING_INSTRUCTIONS.map((instruction) => instruction.maskName)).toStrictEqual([
+      'PATH',
       'IP',
       'BLOCK_ID',
       'UUID',
       'EMAIL',
-      'PATH',
       'HEX',
       'HOSTNAME',
       'NUM',
     ]);
+  });
+
+  it('keeps PATH ahead of IP so a slashed address stays one path', () => {
+    // The regression this pins: `IP` first turned HDFS's `src: /10.251.31.132:50010`
+    // into `src: /<IP>:<NUM>`, and no oracle template contains a lone `/`. Measured
+    // cost of the wrong order was 40pp of FTA on HDFS and 4.2pp of macro FTA.
+    expect(mask('Receiving block blk_1 src: /10.251.31.132:50010 dest: /10.251.31.140:50010')).toBe(
+      'Receiving block <BLOCK_ID> src: <PATH>:<NUM> dest: <PATH>:<NUM>',
+    );
+    // A bare slashed address is one path, which is what `from <*>` expects.
+    expect(mask('Received block blk_1 of size 64 from /10.251.31.132')).toBe(
+      'Received block <BLOCK_ID> of size <NUM> from <PATH>',
+    );
   });
 
   it('contains exactly the exported instructions that belong to the policy', () => {
