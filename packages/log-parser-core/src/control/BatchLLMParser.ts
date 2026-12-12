@@ -22,7 +22,12 @@
  * traffic, the batch absorbs the misses, and reflection only sees residuals.
  */
 
-import type { ILLMProvider, LlmTemplateResult, VariableAnnotation } from '../llm/ILLMProvider.js';
+import type {
+  IBatchLLMProvider,
+  ILLMProvider,
+  LlmTemplateResult,
+  VariableAnnotation,
+} from '../llm/ILLMProvider.js';
 import { supportsBatching } from '../llm/ILLMProvider.js';
 import { SelfReflectionLoop } from './SelfReflectionLoop.js';
 import { TemplateRegex } from '../templating/TemplateRegex.js';
@@ -54,6 +59,33 @@ export interface GroupParseOutcome {
   readonly batched: boolean;
   /** Populated when the provider failed for this partition. */
   readonly error?: string;
+}
+
+/** True when a group's template failed to explain all of its samples. */
+function needsReflection(outcome: GroupParseOutcome | undefined): boolean {
+  return outcome !== undefined && outcome.error === undefined && outcome.coverage < 1;
+}
+
+/**
+ * Fold a reflection answer into an outcome.
+ *
+ * An answer is kept only when it covers at least as much as the template already
+ * does, so a repair round can improve a group but never degrade one.
+ */
+function applyReflection(
+  current: GroupParseOutcome,
+  answer: LlmTemplateResult,
+  coverage: number,
+): GroupParseOutcome {
+  const accepted = answer.template.length > 0 && coverage >= current.coverage;
+
+  return {
+    ...current,
+    template: accepted ? answer.template : current.template,
+    variables: accepted ? answer.variables : current.variables,
+    confidence: Math.max(current.confidence, answer.confidence),
+    coverage: accepted ? coverage : current.coverage,
+  };
 }
 
 /** Configuration for {@link BatchLLMParser}. */
@@ -183,15 +215,119 @@ export class BatchLLMParser {
 
     // Second pass: only for groups whose template does not cover all samples.
     if (!this.disableSelfReflection) {
-      for (const group of groups) {
-        const current = byPartition.get(group.partitionId);
-        if (!current || current.coverage >= 1 || current.error !== undefined) continue;
-        const refined = await this.reflect(group, current, { batchId, modelId });
-        byPartition.set(group.partitionId, refined);
+      const provider = this.provider;
+      if (supportsBatching(provider)) {
+        await this.reflectResiduals(groups, byPartition, { batchId, modelId }, provider);
+      } else {
+        // A provider without the batch capability keeps the original shape: one
+        // group at a time, because there is no call that could carry several.
+        for (const group of groups) {
+          const current = byPartition.get(group.partitionId);
+          if (!current || current.coverage >= 1 || current.error !== undefined) continue;
+          const refined = await this.reflect(group, current, { batchId, modelId });
+          byPartition.set(group.partitionId, refined);
+        }
       }
     }
 
     return groups.map((group) => byPartition.get(group.partitionId)!);
+  }
+
+  /**
+   * Repair residual groups in packs, one round at a time.
+   *
+   * The previous shape reflected group by group, so a batch of sixty groups could
+   * cost up to `60 × selfReflectionIterations` sequential round-trips — three times
+   * the extraction it was repairing, which defeated the point of packing. Here each
+   * round packs the groups that still fail, so a round costs `ceil(failing / maxGroupsPerCall)`
+   * calls instead of one per group.
+   *
+   * Each request carries the template currently in force, so the model edits rather
+   * than regenerates; an answer is installed only when it covers at least as much of
+   * the group as what is already there.
+   */
+  private async reflectResiduals(
+    groups: readonly SampleGroup[],
+    byPartition: Map<number, GroupParseOutcome>,
+    context: { batchId: string; modelId: string },
+    provider: IBatchLLMProvider,
+  ): Promise<void> {
+    let pending = groups.filter((group) => needsReflection(byPartition.get(group.partitionId)));
+
+    for (let round = 0; round < this.selfReflectionIterations && pending.length > 0; round++) {
+      const stillFailing: SampleGroup[] = [];
+
+      for (const pack of packGroups(pending, {
+        maxGroupsPerCall: this.maxGroupsPerCall,
+        maxEstimatedTokensPerCall: this.maxEstimatedTokensPerCall,
+      })) {
+        const answers = await this.reflectPack(pack, byPartition, context, provider);
+
+        for (let index = 0; index < pack.length; index++) {
+          const group = pack[index]!;
+          const current = byPartition.get(group.partitionId)!;
+          const answer = answers[index];
+
+          if (answer === undefined) {
+            stillFailing.push(group);
+            continue;
+          }
+
+          const refined = applyReflection(
+            current,
+            answer,
+            this.coverageOf(answer.template, group.samples),
+          );
+          byPartition.set(group.partitionId, refined);
+          if (refined.coverage < 1) stillFailing.push(group);
+        }
+      }
+
+      pending = stillFailing;
+    }
+  }
+
+  /** One reflection round-trip for a pack of groups. */
+  private async reflectPack(
+    pack: readonly SampleGroup[],
+    byPartition: Map<number, GroupParseOutcome>,
+    context: { batchId: string; modelId: string },
+    provider: IBatchLLMProvider,
+  ): Promise<(LlmTemplateResult | undefined)[]> {
+    const startedAt = Date.now();
+    const samples = pack.map((group) => group.samples);
+    const currentTemplates = pack.map((group) => byPartition.get(group.partitionId)!.template);
+
+    const result = await provider.extractTemplateBatches(samples, { currentTemplates });
+    const usage = result.usage ?? { promptTokens: 0, completionTokens: 0 };
+    const shares = attributeUsage(pack, usage.promptTokens, usage.completionTokens);
+
+    this.ledger.record({
+      modelId: context.modelId,
+      tier: 'batch',
+      batchId: context.batchId,
+      partitionId: pack[0]!.partitionId,
+      sampleCount: samples.reduce((sum, group) => sum + group.length, 0),
+      promptTokens: usage.promptTokens,
+      completionTokens: usage.completionTokens,
+      latencyMs: Date.now() - startedAt,
+      outcome: 'template',
+    });
+
+    return pack.map((group, index) => {
+      const answer = result.templates[index];
+      if (answer === undefined) return undefined;
+      const share = shares[index]!;
+      const current = byPartition.get(group.partitionId)!;
+      // Carry the per-group cost so the outcome stays attributable.
+      byPartition.set(group.partitionId, {
+        ...current,
+        calls: current.calls + 1,
+        promptTokens: current.promptTokens + share.promptTokens,
+        completionTokens: current.completionTokens + share.completionTokens,
+      });
+      return answer;
+    });
   }
 
   private async firstPass(
