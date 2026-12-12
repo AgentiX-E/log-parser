@@ -75,7 +75,7 @@ jobs:
         run: |
           npx tsx benchmark/loghub-benchmark.ts \
             --datasets "${{ inputs.datasets || 'all' }}" \
-            --systems drain-ts-default,engine,engine+refine \
+            --systems drain-ts-default,engine \
             --min-fta "${{ inputs.min_fta || '0' }}" \
             --out benchmark/results/deterministic.json \
             --md benchmark/results/deterministic.md
@@ -141,7 +141,7 @@ jobs:
         run: |
           npx tsx benchmark/loghub-benchmark.ts \
             --datasets "${{ inputs.datasets || 'all' }}" \
-            --systems drain-ts-default,engine,engine+refine,engine+llm,engine+llm-no-refinement,engine+llm-no-partitioning,engine+llm-random-sampling,engine+llm-no-reflection \
+            --systems drain-ts-default,engine,engine+llm,engine+llm-no-review,engine+llm-no-partitioning,engine+llm-random-sampling,engine+llm-no-reflection \
             --out benchmark/results/hybrid.json \
             --md benchmark/results/hybrid.md
 
