@@ -38,6 +38,17 @@ export interface TunerResult {
   improvement: { ga: number; pta: number };
 }
 
+/** Metric the tuner maximizes. */
+type TargetMetric = NonNullable<TunerConfig['targetMetric']>;
+
+/** Mutable current best, threaded through every stage so they share one acceptance rule. */
+interface Incumbent {
+  score: number;
+  config: DrainDataPlaneConfig;
+  ga: number;
+  pta: number;
+}
+
 const DEFAULT_SPACE: Required<TunerParamSpace> = {
   simThRange: [0.2, 0.8],
   depthRange: [3, 6],
@@ -46,16 +57,18 @@ const DEFAULT_SPACE: Required<TunerParamSpace> = {
   exploreEngine: true,
 };
 
-/** Simplest possible metric for unsupervised tuning: template-to-log ratio. */
 /**
  * Staged grid-search configuration optimizer for Drain.
  *
- * Two-stage process:
- * 1. Coarse grid (wider steps) → find best region
- * 2. Fine grid (narrower steps around best) → find optimum
+ * Four stages, each narrowing the previous one:
+ * 1. Coarse grid over `simTh` x `depth` x `maxChildren` — find the region.
+ * 2. Fine grid over `simTh` around the coarse winner — find the optimum.
+ * 3. Boolean flags (`extendedMasking`, `enableAELSimilarity`, ...) — one flip each.
+ * 4. Engine variant (`Drain` vs `JaccardDrain`).
  *
- * Evaluates each config by training on the dataset and scoring
- * via GA + PTA composite (weighted by gaWeight).
+ * Every candidate goes through {@link ConfigAutoTuner.consider}, so the
+ * "is this better than the incumbent" rule exists once instead of once per
+ * stage; four copies is four chances for one copy to drift.
  *
  * Supports supervised mode (with ground truth) and unsupervised
  * mode (heuristic: minimize template fragmentation).
@@ -85,64 +98,51 @@ export class ConfigAutoTuner {
     const gaW = config?.gaWeight ?? 0.3;
     const history: TunerEvalStep[] = [];
 
-    // Stage 1: Coarse grid
+    const best: Incumbent = {
+      score: -Infinity,
+      config: this.defaultConfig,
+      ga: 0,
+      pta: 0,
+    };
+    const exhausted = (): boolean => history.length >= maxIter;
+
+    // Stage 1: coarse grid — the only stage that starts from the default config.
+    //
+    // The three dimensions are searched as a full product, in the original order.
+    // Splitting them into successive refinements would change which config wins,
+    // and a tuner whose output depends on evaluation order is not reproducible
+    // across a `maxIterations` change.
     const simThSteps = this.linspace(space.simThRange[0], space.simThRange[1], 4);
-    const depthSteps = [3, 4, 5, 6];
-    const maxChildSteps = [50, 200, 350, 500];
-
-    let bestScore = -Infinity;
-    let bestConfig = this.defaultConfig;
-    let bestGa = 0;
-    let bestPta = 0;
-
     for (const simTh of simThSteps) {
-      for (const depth of depthSteps) {
-        for (const maxChildren of maxChildSteps) {
-          if (history.length >= maxIter) break;
-          const cfg: DrainDataPlaneConfig = {
-            ...this.defaultConfig,
-            simTh,
-            depth,
-            maxChildren,
-          };
-          const { ga, pta } = await this.evaluate(cfg);
-          const score = this.computeScore(ga, pta, metric, gaW);
-          const step: TunerEvalStep = { ga, pta, score, config: cfg };
-          history.push(step);
-          if (score > bestScore) {
-            bestScore = score;
-            bestConfig = cfg;
-            bestGa = ga;
-            bestPta = pta;
-          }
+      for (const depth of [3, 4, 5, 6]) {
+        for (const maxChildren of [50, 200, 350, 500]) {
+          if (exhausted()) break;
+          await this.consider(
+            { ...this.defaultConfig, simTh, depth, maxChildren },
+            best,
+            history,
+            metric,
+            gaW,
+          );
         }
       }
     }
 
-    // Stage 2: Fine grid around best
-    // `bestConfig` always carries simTh: it is seeded from the default config,
+    // Stage 2: fine grid around the coarse winner.
+    // `best.config` always carries simTh: it is seeded from the default config,
     // which includes it, and every candidate is a spread of that object.
-    const centre = bestConfig.simTh!;
+    const centre = best.config.simTh!;
     const fineSimTh = this.linspace(
       Math.max(space.simThRange[0], centre - 0.15),
       Math.min(space.simThRange[1], centre + 0.15),
       5,
     );
     for (const simTh of fineSimTh) {
-      if (history.length >= maxIter) break;
-      const cfg: DrainDataPlaneConfig = { ...bestConfig, simTh };
-      const { ga, pta } = await this.evaluate(cfg);
-      const score = this.computeScore(ga, pta, metric, gaW);
-      history.push({ ga, pta, score, config: cfg });
-      if (score > bestScore) {
-        bestScore = score;
-        bestConfig = cfg;
-        bestGa = ga;
-        bestPta = pta;
-      }
+      if (exhausted()) break;
+      await this.consider({ ...best.config, simTh }, best, history, metric, gaW);
     }
 
-    // Stage 3: Explore boolean flags and engine variants
+    // Stage 3: one flip per boolean flag.
     if (config?.exploreBooleans !== false) {
       const booleanFlags: Array<keyof DrainDataPlaneConfig> = [
         'extendedMasking',
@@ -153,55 +153,60 @@ export class ConfigAutoTuner {
       ];
       for (const flag of booleanFlags) {
         for (const val of [true, false]) {
-          if (history.length >= maxIter) break;
-          if (bestConfig[flag] === val) continue; // skip current value
-          const cfg: DrainDataPlaneConfig = { ...bestConfig, [flag]: val };
-          const { ga, pta } = await this.evaluate(cfg);
-          const score = this.computeScore(ga, pta, metric, gaW);
-          history.push({ ga, pta, score, config: cfg });
-          if (score > bestScore) {
-            bestScore = score;
-            bestConfig = cfg;
-            bestGa = ga;
-            bestPta = pta;
-          }
+          if (exhausted()) break;
+          if (best.config[flag] === val) continue; // already at this value
+          await this.consider({ ...best.config, [flag]: val }, best, history, metric, gaW);
         }
       }
     }
 
+    // Stage 4: engine variant.
     if (config?.exploreEngine !== false) {
-      const engineTypes: DrainEngineType[] = ['Drain', 'JaccardDrain'];
-      for (const engine of engineTypes) {
-        if (history.length >= maxIter) break;
-        if (bestConfig.engine === engine) continue;
-        const cfg: DrainDataPlaneConfig = { ...bestConfig, engine };
-        const { ga, pta } = await this.evaluate(cfg);
-        const score = this.computeScore(ga, pta, metric, gaW);
-        history.push({ ga, pta, score, config: cfg });
-        if (score > bestScore) {
-          bestScore = score;
-          bestConfig = cfg;
-          bestGa = ga;
-          bestPta = pta;
-        }
+      for (const engine of ['Drain', 'JaccardDrain'] as DrainEngineType[]) {
+        if (exhausted()) break;
+        if (best.config.engine === engine) continue;
+        await this.consider({ ...best.config, engine }, best, history, metric, gaW);
       }
     }
 
-    // Stage 4: Baseline evaluation
     const baseline = await this.evaluate(this.defaultConfig);
 
     return {
-      bestConfig,
-      bestGa,
-      bestPta,
-      bestScore,
+      bestConfig: best.config,
+      bestGa: best.ga,
+      bestPta: best.pta,
+      bestScore: best.score,
       evaluations: history.length,
       history,
       improvement: {
-        ga: bestGa - baseline.ga,
-        pta: bestPta - baseline.pta,
+        ga: best.ga - baseline.ga,
+        pta: best.pta - baseline.pta,
       },
     };
+  }
+
+  /**
+   * Evaluate one candidate and adopt it when it beats the incumbent.
+   *
+   * The single place where "better" is decided. Stages differ only in how they
+   * propose candidates, never in how they accept them.
+   */
+  private async consider(
+    config: DrainDataPlaneConfig,
+    best: Incumbent,
+    history: TunerEvalStep[],
+    metric: TargetMetric,
+    gaW: number,
+  ): Promise<void> {
+    const { ga, pta } = await this.evaluate(config);
+    const score = this.computeScore(ga, pta, metric, gaW);
+    history.push({ ga, pta, score, config });
+    if (score > best.score) {
+      best.score = score;
+      best.config = config;
+      best.ga = ga;
+      best.pta = pta;
+    }
   }
 
   private async evaluate(config: DrainDataPlaneConfig): Promise<{ ga: number; pta: number }> {
@@ -218,6 +223,12 @@ export class ConfigAutoTuner {
     for (let i = 0; i < this.dataset.logs.length; i++) {
       const log = this.dataset.logs[i]!;
       const gte = this.dataset.groundTruth[i]!;
+      // Re-match instead of reusing the result of `train`: later training rounds
+      // can retemplate an existing cluster, so the template that matters is the
+      // one in the final table, not the one seen at insertion time. Every log was
+      // trained above, so `null` cannot happen here; the fallback exists because
+      // `match` is typed nullable, and it degrades to a scoring miss rather than
+      // throwing inside an optimizer.
       const result = drain.match(log);
       parsed.push({
         logId: String(i),
@@ -231,15 +242,13 @@ export class ConfigAutoTuner {
     return { ga: ev.ga, pta: ev.pa };
   }
 
-  private computeScore(ga: number, pta: number, metric: string, gaW: number): number {
+  private computeScore(ga: number, pta: number, metric: TargetMetric, gaW: number): number {
     switch (metric) {
       case 'ga':
         return ga;
       case 'pta':
         return pta;
       case 'combined':
-        return (1 - gaW) * pta + gaW * ga;
-      default:
         return (1 - gaW) * pta + gaW * ga;
     }
   }

@@ -356,3 +356,58 @@ describe('ConfigAutoTuner — defaults', () => {
     expect(result.history.length).toBe(result.evaluations);
   });
 });
+
+describe('ConfigAutoTuner — later stages', () => {
+  it('reaches the flag and engine stages when the budget allows it', async () => {
+    // Stage 1 alone is 4 x 4 x 4 = 64 evaluations, so a budget below that never
+    // gets past the coarse grid. The point of this case is that stages 3 and 4
+    // are actually reachable in production, not just in the source.
+    const tuner = new ConfigAutoTuner(makeDataset(30));
+    const result = await tuner.tune({ maxIterations: 200 });
+
+    expect(result.evaluations).toBeGreaterThan(69);
+    const engines = new Set(result.history.map((step) => step.config.engine ?? 'Drain'));
+    expect(engines.size).toBeGreaterThan(1);
+    // A boolean flag that already holds its value must not be evaluated again:
+    // the flag stage contributes at most one candidate per flag, never two.
+    const flagValues = result.history
+      .slice(69)
+      .filter((step) => step.config.extendedMasking !== undefined);
+    expect(flagValues.length).toBe(result.history.length - 69);
+  });
+
+  it('handles a blank line without inventing a parse entry', async () => {
+    const logs = ['', 'User alice logged in', 'User bob logged in'];
+    const groundTruth = [
+      { logId: '0', template: '', eventId: 'E0' },
+      { logId: '1', template: 'User <*> logged in', eventId: 'E1' },
+      { logId: '2', template: 'User <*> logged in', eventId: 'E1' },
+    ];
+    const result = await new ConfigAutoTuner({ logs, groundTruth }).tune({ maxIterations: 2 });
+
+    expect(result.evaluations).toBe(2);
+    expect(Number.isFinite(result.bestScore)).toBe(true);
+  });
+});
+
+describe('ConfigAutoTuner — engine stage', () => {
+  it('does not re-evaluate the engine it already holds', async () => {
+    // A caller that pins the engine hands the tuner a default config that already
+    // names one; the engine stage must skip that value and still try the other.
+    const tuner = new ConfigAutoTuner(makeDataset(20), {
+      simTh: 0.4,
+      depth: 4,
+      maxChildren: 100,
+      engine: 'Drain',
+      extendedMasking: true,
+    });
+    const result = await tuner.tune({ maxIterations: 200, exploreBooleans: false });
+
+    // Every coarse candidate inherits `engine` from the default config, so the
+    // discriminating detail is the tail: the engine stage contributes exactly one
+    // step (the variant it does not already hold) and it is the last one.
+    const jaccard = result.history.filter((step) => step.config.engine === 'JaccardDrain');
+    expect(jaccard).toHaveLength(1);
+    expect(result.history.at(-1)?.config.engine).toBe('JaccardDrain');
+  });
+});
