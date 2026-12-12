@@ -187,6 +187,10 @@ export interface PipelineStats {
   readonly reviewedTemplates: number;
   /** Review answers that replaced the template. */
   readonly reviewAccepted: number;
+  /** Clusters a model answer was written into after passing the adoption rule. */
+  readonly adoptedClusters: number;
+  /** Clusters a model answer did not account for, and therefore left untouched. */
+  readonly refusedClusters: number;
   /** Per-model statistics when a router or several models are in play. */
   readonly modelStats?: ReadonlyMap<string, { calls: number; tokens: number }>;
 }

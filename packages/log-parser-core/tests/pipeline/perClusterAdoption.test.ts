@@ -1,0 +1,147 @@
+/**
+ * Adoption at the pipeline boundary.
+ *
+ * The unit test proves the rule; this one proves the *wiring*. It reproduces the
+ * exact failure the first hybrid readback showed: one partition, two distinct
+ * events, one model answer. Before per-cluster adoption, the answer was written
+ * into both clusters and one event was reported under the other's template — a
+ * silent accuracy loss that cost 14.4pp on HDFS in the measured run.
+ */
+import { describe, it, expect } from 'vitest';
+import { LogParserPipeline } from '../../src/pipeline/LogParserPipeline.js';
+import type {
+  IBatchLLMProvider,
+  ILLMProvider,
+  LlmBatchExtractionResult,
+  LlmTemplateResult,
+} from '../../src/llm/ILLMProvider.js';
+
+/**
+ * A provider that answers every group with one fixed template.
+ *
+ * This is what an over-generalising model does in practice: shown a partition of
+ * mixed misses, it returns the template of the dominant shape. A real model
+ * produced exactly this class of answer in the measured run.
+ */
+class FixedTemplateProvider implements ILLMProvider, IBatchLLMProvider {
+  readonly modelId = 'test/fixed';
+  readonly supportsBatching = true as const;
+  readonly calls = 0;
+
+  constructor(private readonly template: string) {}
+
+  async extractTemplate(): Promise<LlmTemplateResult> {
+    return {
+      template: this.template,
+      variables: [],
+      confidence: 0.9,
+      usage: { promptTokens: 10, completionTokens: 5 },
+    };
+  }
+
+  async extractTemplateBatches(
+    groups: readonly (readonly string[])[],
+  ): Promise<LlmBatchExtractionResult> {
+    return {
+      templates: groups.map(() => ({
+        template: this.template,
+        variables: [],
+        confidence: 0.9,
+      })),
+      usage: { promptTokens: 10 * groups.length, completionTokens: 5 * groups.length },
+    };
+  }
+}
+
+// Two clusters that share every literal but the device. The shapes are close
+// enough that a partitioner merges them and far enough that they are distinct
+// events — which is exactly the situation that made whole-partition adoption
+// destroy accuracy. The placeholders in the covering templates are deliberately
+// non-adjacent: `PostProcessor` collapses `<*> <*>` into `<*>` (LogBatcher's CV
+// rule), so an adjacent-pair template is not representable at all.
+const A_LINES = Array.from({ length: 6 }, (_unused, index) => `disk read ${index} bytes from sda`);
+const B_LINES = Array.from({ length: 6 }, (_unused, index) => `disk read ${index} bytes from sdb`);
+
+function buildPipeline(template: string): LogParserPipeline {
+  return new LogParserPipeline({
+    llmProvider: new FixedTemplateProvider(template),
+    // A high similarity threshold keeps the two shapes in *separate* clusters;
+    // merging them would destroy the very contrast this test is about.
+    drain: { simTh: 0.9, depth: 4, maxChildren: 100 },
+    layers: {
+      controlPlane: {
+        enabled: true,
+        // One partition for every miss: the worst case for adoption, and the case
+        // DBSCAN produced whenever two shapes shared most of their literals.
+        partitioning: { method: 'single', keepNoiseAsSingletons: true },
+        sampling: { method: 'entropy-dpp', samplesPerBatch: 5 },
+        batch: { maxSize: 50, maxWaitMs: 5000, maxClustersPerCall: 8 },
+        templateReview: {
+          enabled: false,
+          minClusterSize: 4,
+          maxClusters: 512,
+          samplesPerCluster: 3,
+          minConfidence: 0.5,
+          minCoverage: 0.9,
+        },
+        selfReflection: { enabled: false, maxIterations: 3 },
+      },
+    },
+  });
+}
+
+describe('LogParserPipeline — per-cluster adoption', () => {
+  it('writes the answer only into the cluster it describes', async () => {
+    const pipeline = buildPipeline('disk read <*> bytes from sda');
+    pipeline.parseBatch([...A_LINES, ...B_LINES]);
+    await pipeline.flush();
+
+    expect(pipeline.stats.adoptedClusters).toBe(1);
+    expect(pipeline.stats.refusedClusters).toBe(1);
+
+    // The adopted event keeps the model's template…
+    expect(pipeline.match('disk read 3 bytes from sda')?.abstractTemplate).toBe(
+      'disk read <*> bytes from sda',
+    );
+    // …and the cluster the model did not describe is left exactly as Drain built it.
+    expect(pipeline.match('disk read 3 bytes from sdb')?.abstractTemplate).toBe(
+      'disk read <*> bytes from sdb',
+    );
+  });
+
+  it('unifies both clusters when the answer covers both', async () => {
+    const pipeline = buildPipeline('disk read <*> bytes from <*>');
+    pipeline.parseBatch([...A_LINES, ...B_LINES]);
+    await pipeline.flush();
+
+    expect(pipeline.stats.adoptedClusters).toBe(2);
+    expect(pipeline.stats.refusedClusters).toBe(0);
+    // A template adopted by both clusters unifies them into one event on purpose:
+    // that is the LILAC refinement case, and it is what makes FTA rise.
+    expect(pipeline.match('disk read 3 bytes from sdb')?.abstractTemplate).toBe(
+      'disk read <*> bytes from <*>',
+    );
+  });
+
+  it('refuses an answer that matches nothing, instead of writing it anyway', async () => {
+    const pipeline = buildPipeline('network timeout on <*>');
+    pipeline.parseBatch([...A_LINES, ...B_LINES]);
+    await pipeline.flush();
+
+    expect(pipeline.stats.adoptedClusters).toBe(0);
+    expect(pipeline.stats.refusedClusters).toBe(2);
+    expect(pipeline.match('disk read 3 bytes from sda')?.abstractTemplate).toBe(
+      'disk read <*> bytes from sda',
+    );
+    expect(pipeline.match('disk read 3 bytes from sdb')?.abstractTemplate).toBe(
+      'disk read <*> bytes from sdb',
+    );
+  });
+
+  it('counts nothing when there is no provider', () => {
+    const pipeline = new LogParserPipeline();
+    pipeline.parseBatch([...A_LINES, ...B_LINES]);
+    expect(pipeline.stats.adoptedClusters).toBe(0);
+    expect(pipeline.stats.refusedClusters).toBe(0);
+  });
+});

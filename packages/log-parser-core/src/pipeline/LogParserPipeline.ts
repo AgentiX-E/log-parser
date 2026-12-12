@@ -11,6 +11,7 @@ import type { LogInputAdapter } from '../preprocessing/adapters/LogInputAdapter.
 import type { VariableTypeClassifier } from '../classifier/VariableTypeClassifier.js';
 import { PartitioningEngine, type MissEvent } from '../control/PartitioningEngine.js';
 import { MissAccumulator } from '../control/MissAccumulator.js';
+import { selectAdoptionTargets, type ClusterEvidence } from '../control/ClusterAdoption.js';
 import { ModelRouter } from '../control/ModelRouter.js';
 import {
   BatchLLMParser,
@@ -195,6 +196,8 @@ export class LogParserPipeline {
   private budgetExhausted = 0;
   private reviewedTemplates = 0;
   private reviewAccepted = 0;
+  private adoptedClusters = 0;
+  private refusedClusters = 0;
 
   /** Review judge, bound to the data plane's own tokenizer. */
   private readonly reviewer: TemplateReviewer;
@@ -546,6 +549,26 @@ export class LogParserPipeline {
     const corrected = PostProcessor.correct(outcome.template, samples);
     if (!corrected.template) return;
 
+    // `correct` only rewrites the template; its `samples` feed the advisory
+    // consistency warning. Adoption is therefore decided on the final text.
+    //
+    // The partition is a similarity guess, not a claim that its clusters are one
+    // event. Writing the answer into every cluster of the partition is what turned
+    // a wrong DBSCAN merge into two destroyed events (−14.4pp on HDFS in the first
+    // hybrid readback). Adoption is now decided per cluster, on the only evidence
+    // that can answer the question: does the answer account for this cluster's
+    // lines?
+    const evidence = this.adoptionEvidence(partition);
+    const targets = selectAdoptionTargets(corrected.template, evidence);
+    // With no cluster identity at all (memory-only mode, no data plane) the
+    // partition itself is the event: there is nothing to collapse and no evidence
+    // to check, so the answer is adopted as a new template.
+    const adopted = evidence.length === 0 ? 1 : targets.length;
+    const refused = evidence.length === 0 ? 0 : evidence.length - targets.length;
+    this.refusedClusters += refused;
+    if (adopted === 0) return;
+    this.adoptedClusters += adopted;
+
     // `tokenize` is total on non-empty input, so no further empty guard is needed.
     const tokens = this.drain.tokenize(corrected.template);
 
@@ -563,31 +586,53 @@ export class LogParserPipeline {
         typedTemplate,
         id: decision.target.id,
       });
-      this.drain.retemplate(canonicalClusterId, this.drain.tokenize(typedTemplate));
     } else {
       typedTemplate = corrected.template;
-      const representative = partition[0]!;
-      const clusterId = representative.clusterId ?? -1;
-      const retemplated = clusterId >= 0 ? this.drain.retemplate(clusterId, tokens) : false;
+      const preferred = partition[0]?.clusterId ?? -1;
+      const primary = targets.includes(preferred) ? preferred : (targets[0] ?? -1);
+      const retemplated = primary >= 0 ? this.drain.retemplate(primary, tokens) : false;
 
-      canonicalClusterId = retemplated ? clusterId : this.drain.registerTemplate(tokens);
+      canonicalClusterId = retemplated ? primary : this.drain.registerTemplate(tokens);
       this.registry.register({ clusterId: canonicalClusterId, typedTemplate });
+    }
+
+    // Every adopted cluster converges onto one event id so that aggregation does
+    // not see one event split across several clusters. Clusters the answer does
+    // not describe are left exactly as Drain built them.
+    const canonicalTokens = this.drain.tokenize(typedTemplate);
+    this.drain.retemplate(canonicalClusterId, canonicalTokens);
+    for (const clusterId of targets) {
+      if (clusterId === canonicalClusterId) continue;
+      this.clusterAlias.set(clusterId, canonicalClusterId);
+      this.drain.retemplate(clusterId, canonicalTokens);
     }
 
     this.cache.put({
       id: `llm-${canonicalClusterId}`,
       template: toAbstractTemplate(typedTemplate),
-      tokens,
+      tokens: canonicalTokens,
     });
+  }
 
-    // Every cluster that produced this partition converges onto one event id so
-    // that aggregation does not see one event split across several clusters.
+  /**
+   * Recorded members per cluster in a partition.
+   *
+   * The triggering line is the fallback evidence when a cluster was never
+   * recorded through {@link rememberMember}: it is an observed member, not a
+   * guess, so the adoption rule still has something to verify against.
+   */
+  private adoptionEvidence(partition: readonly MissEvent[]): ClusterEvidence[] {
+    const evidence: ClusterEvidence[] = [];
+    const seen = new Set<number>();
+
     for (const event of partition) {
       const clusterId = event.clusterId;
-      if (clusterId === undefined) continue;
-      if (clusterId !== canonicalClusterId) this.clusterAlias.set(clusterId, canonicalClusterId);
-      if (clusterId !== canonicalClusterId) this.drain.retemplate(clusterId, tokens);
+      if (clusterId === undefined || seen.has(clusterId)) continue;
+      seen.add(clusterId);
+      evidence.push({ clusterId, members: this.clusterLogs.get(clusterId) ?? [event.logMessage] });
     }
+
+    return evidence;
   }
 
   /**
@@ -828,6 +873,8 @@ export class LogParserPipeline {
       budgetExhausted: this.budgetExhausted,
       reviewedTemplates: this.reviewedTemplates,
       reviewAccepted: this.reviewAccepted,
+      adoptedClusters: this.adoptedClusters,
+      refusedClusters: this.refusedClusters,
       modelStats: totals.byModel.size > 0 ? new Map(totals.byModel) : undefined,
     };
   }
@@ -857,6 +904,8 @@ export class LogParserPipeline {
         budgetExhausted: this.budgetExhausted,
         reviewedTemplates: this.reviewedTemplates,
         reviewAccepted: this.reviewAccepted,
+        adoptedClusters: this.adoptedClusters,
+        refusedClusters: this.refusedClusters,
       },
       clusterAlias: [...this.clusterAlias.entries()],
       nextLogId: this.nextLogId,
@@ -905,6 +954,8 @@ export class LogParserPipeline {
       this.budgetExhausted = totals.budgetExhausted ?? this.budgetExhausted;
       this.reviewedTemplates = totals.reviewedTemplates ?? this.reviewedTemplates;
       this.reviewAccepted = totals.reviewAccepted ?? this.reviewAccepted;
+      this.adoptedClusters = totals.adoptedClusters ?? this.adoptedClusters;
+      this.refusedClusters = totals.refusedClusters ?? this.refusedClusters;
     }
 
     const alias = state.clusterAlias as Array<[number, number]> | undefined;
