@@ -35,6 +35,19 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 - **Real WebLLM** — browser-local LLM inference via `@mlc-ai/web-llm` with WebGPU acceleration; zero data egress
 - **Verified benchmarks** — 16/16 LogHub-2k datasets, GA 0.991, PTA 0.842 (LLM-enhanced), results [published live](https://agentix-e.github.io/log-parser/)
 
+## Documentation
+
+| Guide                                                                      | Contents                                                            |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| [Quickstart](./docs/quickstart.md)                                         | install, first parse, adding a model, CLI, browser                  |
+| [Concepts](./docs/concepts.md)                                             | templates, grouping vs parsing, misses, match tiers, cost model     |
+| [Configuration](./docs/configuration.md)                                   | every option with its default and what it costs                     |
+| [LLM integration](./docs/llm-integration.md)                               | provider contract, batching, template review, weak vs strong models |
+| [Classification and aggregation](./docs/classification-and-aggregation.md) | severity, categories, windowing, anomaly hooks                      |
+| [Evaluation](./docs/evaluation.md)                                         | metric definitions, corpora, ablation, cost arithmetic              |
+| [Architecture](./docs/architecture.md)                                     | how the planes fit together, invariants, extension points           |
+| [Glossary](./docs/glossary.md)                                             | the vocabulary                                                      |
+
 ## Packages
 
 | Package                         | npm                                                                                                                                            | Description                                                                                         |

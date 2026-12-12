@@ -1,0 +1,209 @@
+# LLM integration
+
+The model is optional. When you inject one, it is used for exactly two things, in this
+order, and it is never asked to do work the data plane can already do.
+
+| Stage               | Trigger                      | Purpose                                                         |
+| ------------------- | ---------------------------- | --------------------------------------------------------------- |
+| **Miss resolution** | a line Drain could not place | learn a template for a group the tree has never seen            |
+| **Template review** | after the misses settle      | adjudicate the literals of clusters that were grouped correctly |
+
+## The contract
+
+```ts
+interface ILLMProvider {
+  readonly modelId: string;
+  extractTemplate(samples: readonly string[]): Promise<LlmTemplateResult>;
+}
+
+interface LlmTemplateResult {
+  template: string; // "user <*> logged in"
+  variables: readonly VariableAnnotation[];
+  confidence: number; // 0..1
+  usage?: { promptTokens: number; completionTokens: number };
+}
+```
+
+That is the whole requirement. Implement it and the pipeline can use your model — a local
+runtime, a gateway, a fine-tune, a mock in a test.
+
+Batching is a separate, optional capability:
+
+```ts
+interface IBatchLLMProvider extends ILLMProvider {
+  readonly supportsBatching: true;
+  extractTemplateBatches(
+    groups: readonly (readonly string[])[],
+    options?: { currentTemplates?: readonly string[] },
+  ): Promise<LlmBatchExtractionResult>;
+}
+```
+
+`supportsBatching()` narrows at runtime, so a provider written against `ILLMProvider` alone
+keeps working — it just costs more, because every group pays for the system prompt itself.
+
+## Writing a provider
+
+```ts
+import type { ILLMProvider, LlmTemplateResult } from '@agentix-e/log-parser-core';
+
+export class MyProvider implements ILLMProvider {
+  readonly modelId = 'acme/log-parser-1';
+
+  async extractTemplate(samples: readonly string[]): Promise<LlmTemplateResult> {
+    const response = await fetch('https://acme.example/v1/parse', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${process.env.ACME_KEY}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ samples }),
+    });
+    const body = (await response.json()) as {
+      template: string;
+      confidence: number;
+      usage: { input_tokens: number; output_tokens: number };
+    };
+    return {
+      template: body.template,
+      variables: [],
+      confidence: body.confidence,
+      usage: {
+        promptTokens: body.usage.input_tokens,
+        completionTokens: body.usage.output_tokens,
+      },
+    };
+  }
+}
+```
+
+Three rules that matter more than they look:
+
+1. **Report usage.** Without it, cost reports read as `$0` — the one number a cost
+   comparison depends on. Different SDKs name the fields differently (`promptTokens` vs
+   `inputTokens`); normalise them inside the provider, not in the caller.
+2. **Return an empty template rather than a guess** when a group is unreadable. The caller
+   keeps its deterministic template in that case, so a partial answer degrades to _no_
+   answer instead of a wrong one.
+3. **Never invent structure for a review call.** When `currentTemplates` is supplied the
+   model is editing, not generating; an answer with a different token count is rejected.
+
+## The shipped provider
+
+```ts
+import { OpenAICompatibleProvider } from '@agentix-e/log-parser-llm';
+
+const provider = new OpenAICompatibleProvider({
+  provider: 'deepseek', // ollama | openai | deepseek | anthropic | custom
+  model: 'deepseek-chat',
+  apiKey: process.env.DEEPSEEK_API_KEY,
+  baseURL: undefined, // override for gateways and self-hosted
+});
+```
+
+Any OpenAI-compatible endpoint works through `provider: 'custom'` plus `baseURL`, which is
+how gateways, vLLM, LM Studio and corporate proxies are supported without a new provider
+class.
+
+## Batching: the largest cost lever
+
+Without batching, N clusters cost N copies of the system prompt, the rules and the JSON
+schema. With it, they cost one copy per pack:
+
+```ts
+const pipeline = new LogParserPipeline({
+  llmProvider: provider,
+  layers: { controlPlane: { batch: { maxClustersPerCall: 8, maxEstimatedTokensPerCall: 6000 } } },
+});
+```
+
+Two limits, both enforced: a pack holds at most `maxClustersPerCall` groups, and the
+packer refuses to exceed `maxEstimatedTokensPerCall` by splitting the pack. Answers carry
+an explicit `index` rather than relying on array order, so a model that drops or reorders
+groups produces a detectable misalignment instead of a silent one.
+
+## Template review
+
+Review answers the question miss resolution cannot: _is this literal really a literal?_
+
+```text
+current: request routed to checkout service
+[1] request routed to checkout service
+[2] request routed to checkout service
+```
+
+Nothing in those lines varies, so no frequency heuristic can tell that `checkout` is a
+value. A model that knows service names can. The pipeline therefore sends review requests
+with the current template attached, and judges the answer like this:
+
+| Check        | Rejected when                                                            |
+| ------------ | ------------------------------------------------------------------------ |
+| empty        | the answer carries no template                                           |
+| restructured | the token count changed (would move the cluster in the prefix tree)      |
+| unchanged    | the answer equals the current template                                   |
+| confidence   | `confidence < minConfidence`                                             |
+| coverage     | the answer explains < `minCoverage` of the cluster's own sampled members |
+| narrowing    | the answer has **fewer** placeholders than the current template          |
+
+The narrowing rule is what makes review safe: it may generalise a template, never
+specialise it. A pass can therefore leave accuracy unchanged, but it cannot lower it —
+which is exactly what a first version of this stage did when a model answered without
+seeing the current template and "repaired" `user <*>` back into `user root`.
+
+Cost control for review:
+
+```ts
+layers: {
+  controlPlane: {
+    templateReview: {
+      enabled: true,
+      minClusterSize: 4,   // the long tail is not worth a round-trip
+      maxClusters: 512,    // hard ceiling per flush
+      samplesPerCluster: 3,
+    },
+    budget: { maxCalls: 200, maxTokensPerThousandLines: 5_000 },
+  },
+}
+```
+
+## Weak and strong models
+
+The contract does not care whether the model reasons. In practice:
+
+|                | Weak / non-reasoning                                 | Strong / reasoning                   |
+| -------------- | ---------------------------------------------------- | ------------------------------------ |
+| Good at        | batching many simple groups, copy-editing a template | ambiguous literals, unusual formats  |
+| Costs          | few tokens, fast                                     | more tokens, slower                  |
+| Where it helps | miss resolution on well-masked logs                  | template review on semantic literals |
+
+Because the interface is identical, you can route between them:
+
+```ts
+const pipeline = new LogParserPipeline({
+  localLlmProvider: cheapProvider, // small model for volume
+  remoteLlmProvider: strongProvider, // called when the local answer is weak
+});
+```
+
+`ModelRouter` chooses per batch, and per-model token usage is reported in
+`stats.modelStats`, so the split is measurable rather than assumed.
+
+## Measuring what the model bought you
+
+```ts
+const stats = pipeline.stats;
+stats.llmCalls; // round-trips actually made
+stats.llmTokensConsumed; // measured, not estimated
+stats.tokensPerThousandLines;
+stats.costPerThousandLinesUsd; // null when the model has no price entry
+stats.reviewedTemplates; // clusters submitted for review
+stats.reviewAccepted; // answers that replaced a template
+stats.budgetExhausted; // refusals by the budget guard
+```
+
+Ablations in `benchmark/systems.ts` switch one mechanism off at a time so the contribution
+of each is a number, not a claim:
+
+```bash
+pnpm benchmark:ablation   # engine+llm vs no-review / no-dbscan / random-sampling / no-reflection
+```

@@ -1,0 +1,128 @@
+# Glossary
+
+Terms are defined the way this project uses them. Where the literature uses a term
+loosely, the stricter meaning is given.
+
+## Logs and templates
+
+**Log line** — a single message as emitted by an application. The unit of input.
+
+**Token** — the result of splitting a line on delimiters. Drain's tree is keyed by token
+count, and every masking rule operates on tokens.
+
+**Masking** — replacing a token whose _shape_ is unambiguous (an IP, a UUID, a number, a
+path) with a typed placeholder before clustering. Masking is what lets two lines with
+different ports cluster together. Rules are applied in order, so they are ordered
+specificity-first.
+
+**Placeholder** — a variable position in a template. Two written forms:
+
+- **Typed placeholder** — `<NUM>`, `<IP>`, `<UUID>`, `<PATH>`, `<BLOCK_ID>`, `<HEX>`,
+  `<HOSTNAME>`, `<EMAIL>`, `<TIMESTAMP>`, `<SYSLOG_NUM>`, `<*>`. Carries what kind of
+  value sits there.
+- **Abstract template** — the same template with every placeholder collapsed to `<*>`. The
+  form used for identity and scoring.
+
+**Template** — the constant skeleton of a set of log lines, with placeholders where values
+vary.
+
+**Event identity** — the abstract template. Two lines that describe the same kind of thing
+share it, regardless of the values they carried.
+
+## Clustering
+
+**Data plane** — the deterministic half of the pipeline: tokenise, mask, cluster, write
+through. No network, no tokens.
+
+**Cluster** — a set of lines the prefix tree considers the same shape. Drain keeps one
+template per cluster and merges positions as members disagree.
+
+**Prefix tree** — Drain's index. Depth-limited, one layer per token count, each node keyed
+by a token.
+
+**Similarity threshold (`simTh`)** — how similar a line must be to join an existing
+cluster. The most consequential data-plane knob: raising it reduces over-merging, which
+measurement shows is the dominant failure mode.
+
+**Miss** — a line the tree could not place in an existing cluster. Misses are the only
+input to miss resolution.
+
+**Grouping accuracy** — did lines that belong together end up together, and only those?
+Distinct from parsing accuracy, and they fail independently.
+
+**Parsing accuracy** — is the template _string_ right? A parser can group perfectly and
+template badly.
+
+## Control plane
+
+**Control plane** — everything that may call a model. Optional: with no provider injected,
+it does nothing and costs nothing.
+
+**Miss resolution** — the stage that turns misses into templates: partition, sample, pack,
+call the model, write back.
+
+**Template review** — the stage that adjudicates the literals of clusters that were grouped
+correctly. It is the only stage that can turn `user root` into `user <*>`, because such a
+cluster never becomes a miss. Answers are validated against the cluster's own members and
+may only generalise, never specialise.
+
+**Partitioning** — grouping misses before sampling. `dbscan` finds dense regions in
+embedding space; `single` treats the batch as one group.
+
+**Sampling** — choosing which lines represent a group. `entropy-dpp` prefers informative,
+diverse lines; `random` is the baseline it is measured against.
+
+**Batching** — packing several groups into one model round-trip, so the system prompt, the
+rules and the JSON schema are paid once per pack. The largest single cost lever.
+
+**Self-reflection** — letting the model repair its own answer when the template does not
+cover the samples it was given.
+
+**Budget guard** — the single enforcement point for `maxCalls`, `maxTotalTokens` and
+`maxTokensPerThousandLines`. Consulted once per batch, so a refusal is counted once.
+
+**Token ledger** — append-only, bounded record of every model call with prompt and
+completion tokens separated. The source of every cost number the project reports.
+
+## Matching
+
+**Strict tier** — same structure, same placeholder types.
+
+**Loose tier** — same structure, at least one placeholder type differs (`port <NUM>` vs
+`port <IP>`). Accepted for free under `looseMatchPolicy: 'adopt'`.
+
+**Alias** — a mapping from a provisional cluster id to its canonical one, so an event never
+appears twice because two clusters converged on the same template.
+
+## Metrics
+
+Definitions follow the Loghub-2.0 / TA-Eval-Rep evaluator; see
+[Evaluation](./evaluation.md) for the formulas.
+
+| Term                       | Means                                                                         |
+| -------------------------- | ----------------------------------------------------------------------------- |
+| **GA** (grouping accuracy) | share of lines whose oracle group is exactly reproduced                       |
+| **FGA**                    | F1 of template-level grouping precision and recall                            |
+| **PA** (parsing accuracy)  | share of lines whose template string equals the oracle string                 |
+| **PTA**                    | template precision: share of distinct parsed templates that are exactly right |
+| **RTA**                    | template recall: share of oracle templates exactly recovered                  |
+| **FTA**                    | F1 of PTA and RTA                                                             |
+| **tokens/1k**              | prompt + completion tokens per 1,000 processed lines                          |
+| **$/1k**                   | cost per 1,000 lines, from the ledger and a price table                       |
+
+## Benchmarking
+
+**Corpus** — a dataset plus its oracle. Provenance is recorded per corpus, because the
+Loghub-2.0 corrected annotation and the original Loghub annotation are not interchangeable.
+
+**Oracle** — the human-annotated template for each line.
+
+**Ablation** — running the same system with exactly one mechanism switched off, so that
+mechanism's contribution is a measured number instead of a claim.
+
+**`removable`** — the verdict an ablation returns when a mechanism's contribution is zero
+or negative. Only this verdict authorises deleting code; a mechanism that merely _looks_
+useless does not.
+
+**SOTA gap** — the difference between the best measured configuration and the best published
+number, reported per metric and per dataset rather than as one average.

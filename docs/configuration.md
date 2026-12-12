@@ -1,0 +1,125 @@
+# Configuration
+
+Every option below is part of `LogParserPipelineConfig`. Anything you omit keeps the
+default shown, and the same option can be given as a `layers` override when you prefer to
+think in terms of planes.
+
+## Constructor
+
+```ts
+const pipeline = new LogParserPipeline({
+  llmProvider,          // optional: no provider = no network, no cost
+  embeddingProvider,    // optional: defaults to built-in TF-IDF
+  drain: { ... },       // data-plane tuning
+  layers: { ... },      // plane-level configuration
+  ledgerCapacity: 1000, // how many call records the token ledger keeps
+  pricing: { ... },     // per-model prices, used for $/1k lines
+});
+```
+
+## Data plane (`drain`)
+
+| Option                  |   Default | What it does                                                                                 |
+| ----------------------- | --------: | -------------------------------------------------------------------------------------------- |
+| `engine`                | `'Drain'` | Clustering algorithm.                                                                        |
+| `simTh`                 |     `0.4` | Similarity needed to join an existing cluster. Higher = fewer merges.                        |
+| `depth`                 |       `4` | Prefix-tree depth (minimum 3).                                                               |
+| `maxChildren`           |     `100` | Fan-out per level.                                                                           |
+| `maxClusters`           |    `null` | LRU ceiling on clusters; `null` = unlimited.                                                 |
+| `extendedMasking`       |   `false` | Adds `BLOCK_ID`, `SYSLOG_NUM`, hostnames, more numeric forms. **Recommended for real logs.** |
+| `disableMasking`        |   `false` | Turns all masking off. Almost always wrong: it costs parsing accuracy.                       |
+| `enableAELSimilarity`   |   `false` | Cluster merging by aggregate similarity.                                                     |
+| `maxDiffRatio`          |         — | How much two members may differ before a merge is refused.                                   |
+| `enableAdjacentFusion`  |   `false` | Fuse adjacent placeholders.                                                                  |
+| `enableParamBinning`    |   `false` | Bin numeric parameters into ranges.                                                          |
+| `enableAffixPreserving` |   `false` | Keep affixes attached to placeholders (`core.<NUM>`).                                        |
+| `enableClusterMerge`    |   `false` | Enable the AEL merge pass.                                                                   |
+| `clusterMergePercent`   |         — | Share of clusters the merge pass may touch.                                                  |
+| `drainExtraDelimiters`  |         — | Additional delimiters, for formats with unusual punctuation.                                 |
+
+> `simTh` is the single most consequential knob. Measured over 16 Loghub-2.0 corpora, the
+> FTA at 0.4 and 0.5 was 58.6% and at 0.6 it was 59.3%: raising it helps because
+> over-merging, not under-merging, is the dominant failure mode. If your logs have many
+> short messages that differ in one word, raise it further.
+
+## Control plane (`layers.controlPlane`)
+
+| Option                               |         Default | What it does                                                                 |
+| ------------------------------------ | --------------: | ---------------------------------------------------------------------------- |
+| `enabled`                            |          `true` | Master switch. With no provider injected there is nothing to call.           |
+| `batch.maxSize`                      |            `50` | Misses accumulated before a batch is processed.                              |
+| `batch.maxWaitMs`                    |          `5000` | Maximum wait before a partial batch is processed.                            |
+| `batch.maxClustersPerCall`           |             `8` | Clusters packed into one model round-trip.                                   |
+| `batch.maxEstimatedTokensPerCall`    |          `6000` | Prompt-token ceiling per round-trip.                                         |
+| `partitioning.method`                |      `'dbscan'` | `'dbscan'` groups similar misses; `'single'` treats the batch as one group.  |
+| `partitioning.dbscan.epsilon`        |           `0.5` | Neighbourhood radius in embedding space.                                     |
+| `partitioning.dbscan.minPoints`      |             `3` | Minimum points to form a dense region.                                       |
+| `partitioning.keepNoiseAsSingletons` |          `true` | Keep outliers as their own group instead of dropping them.                   |
+| `sampling.method`                    | `'entropy-dpp'` | Information-weighted sampling; `'random'` is the baseline.                   |
+| `sampling.samplesPerBatch`           |             `5` | Samples per group sent to the model.                                         |
+| `selfReflection.enabled`             |          `true` | Let the model repair its own answer when coverage is low.                    |
+| `selfReflection.maxIterations`       |             `3` | Cap on repair rounds.                                                        |
+| `looseMatchPolicy`                   |       `'adopt'` | `'adopt'` accepts a known template on a loose match; `'llm'` asks the model. |
+| `templateReview.enabled`             |          `true` | Review converged templates (see below).                                      |
+| `templateReview.minClusterSize`      |             `4` | Smallest cluster worth reviewing.                                            |
+| `templateReview.maxClusters`         |           `512` | Ceiling on clusters reviewed per flush.                                      |
+| `templateReview.samplesPerCluster`   |             `3` | Distinct members shown to the model.                                         |
+| `templateReview.minConfidence`       |           `0.5` | Confidence floor for an accepted answer.                                     |
+| `templateReview.minCoverage`         |           `0.9` | Share of sampled members the answer must explain.                            |
+| `budget.maxCalls`                    |               — | Hard ceiling on model round-trips.                                           |
+| `budget.maxTotalTokens`              |               — | Hard ceiling on total tokens.                                                |
+| `budget.maxTokensPerThousandLines`   |               — | Rate ceiling; the guard refuses when the running rate exceeds it.            |
+
+Review is worth understanding before you tune it: it is the only stage that can turn a
+wrongly-templated but correctly-grouped cluster into a right one, and its bounds decide
+what it costs. `maxClusters × ceil(maxClustersPerCall⁻¹)` round-trips is the worst case.
+
+## Tokenization
+
+| Option                           | Default | What it does                                            |
+| -------------------------------- | ------- | ------------------------------------------------------- |
+| `tokenization.languageDetection` | `true`  | Detect the language with `franc-min` before tokenizing. |
+| `tokenization.fallbackLanguage`  | `'en'`  | Language assumed when detection is inconclusive.        |
+
+Chinese segmentation uses `nodejieba` when your host has a working binding, and a
+whitespace split otherwise; `ChineseTokenizer.getBackend()` tells you which. The native
+addon is deliberately not a dependency — it needs a compiled binary, and a package that
+hard-depends on one fails to install on hosts without a toolchain.
+
+## Pricing and cost
+
+`TokenLedger` turns measured tokens into money. Provide `pricing` to price models the
+built-in table does not know:
+
+```ts
+const pipeline = new LogParserPipeline({
+  pricing: {
+    'my-model': { inputPerMillion: 0.27, outputPerMillion: 1.1 },
+  },
+});
+```
+
+Unknown models are reported with `costPerThousandLinesUsd: null` rather than a guessed
+number: a wrong cost is worse than an absent one.
+
+## Persistence
+
+```ts
+const state = pipeline.serializeState(); // string
+const restored = LogParserPipeline.deserialize(state, config);
+```
+
+The snapshot carries the Drain tree, template memory, cluster aliases, the ledger and the
+counters. `importState` tolerates missing sections, so a snapshot from an older version
+still loads.
+
+## What to change first
+
+| Symptom                                  | Change                                                                                       |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Too many near-duplicate templates        | raise `simTh`                                                                                |
+| One template covering unrelated messages | lower `simTh`                                                                                |
+| Wrong constants like `blk_1234`          | turn on `extendedMasking`                                                                    |
+| Cost per 1k lines too high               | lower `templateReview.maxClusters`, raise `minClusterSize`, raise `batch.maxClustersPerCall` |
+| Model never called                       | check that `llmProvider` is set and `controlPlane.enabled` is true                           |
+| Model called too often                   | raise `minClusterSize`, lower `maxClusters`, set `budget.maxTokensPerThousandLines`          |

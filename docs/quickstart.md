@@ -1,0 +1,147 @@
+# Quickstart
+
+## 1. Install
+
+```bash
+npm install @agentix-e/log-parser-core @agentix-e/drain-ts
+```
+
+Node.js 22 or newer. The packages are ESM; `require()` works through the CommonJS build
+that ships alongside the ESM entry point.
+
+## 2. Parse without a model
+
+```ts
+import { LogParserPipeline } from '@agentix-e/log-parser-core';
+
+const pipeline = new LogParserPipeline();
+
+const first = pipeline.parse('2026-12-12 08:31:02 ERROR connection refused on port 5432');
+const second = pipeline.parse('2026-12-12 08:31:07 ERROR connection refused on port 8080');
+
+console.log(first.template); // ERROR connection refused on port <NUM>
+console.log(second.template); // ERROR connection refused on port <NUM>
+console.log(first.templateId === second.templateId); // true: one event type
+```
+
+Two lines that differ only in the port produced **one** template and one event id. That
+is the whole job: turn message text into an identity you can count, alert on, and compare
+across releases.
+
+### Batch input
+
+```ts
+const results = pipeline.parseBatch(lines);
+const templates = results.map((result) => result.abstractTemplate);
+```
+
+`parseBatch` is the fastest path (one Drain pass, no awaits). `parse()` is equivalent for
+a single line.
+
+### Re-reading a table you already learned
+
+```ts
+await pipeline.flush(); // settle any pending control-plane work
+const hit = pipeline.match(line); // inference only: never mutates the model
+if (hit) console.log(hit.template, hit.templateId);
+```
+
+`match()` is what you use in production after learning: it answers from the template table
+without teaching the model anything new.
+
+## 3. Inspect what happened
+
+```ts
+const stats = pipeline.stats;
+console.log(stats.templateCount); // distinct event types learned
+console.log(stats.drainHits); // lines absorbed by the prefix tree
+console.log(stats.cacheHits); // lines answered from template memory
+console.log(stats.llmCalls); // model round-trips (0 here)
+console.log(stats.tokensPerThousandLines);
+```
+
+Every number in that object is measured, not estimated: token counts come from the
+provider's own usage reports and are attributed per call.
+
+## 4. Add a model (optional)
+
+```ts
+import { OpenAICompatibleProvider } from '@agentix-e/log-parser-llm';
+
+const pipeline = new LogParserPipeline({
+  llmProvider: new OpenAICompatibleProvider({
+    provider: 'deepseek',
+    model: 'deepseek-chat',
+    apiKey: process.env.DEEPSEEK_API_KEY!,
+  }),
+});
+
+pipeline.parseBatch(lines);
+await pipeline.flush(); // misses are resolved, then converged templates are reviewed
+```
+
+What the model is used for, in order:
+
+1. **Miss resolution** — groups Drain could not place in an existing cluster.
+2. **Template review** — clusters Drain placed correctly but templated wrongly, which is
+   the only way a value recorded as a constant (`user root`) can be recognised as a
+   variable (`user <*>`).
+
+Both stages are bounded: `controlPlane.batch.maxSize` and `templateReview.maxClusters`
+cap the work, `controlPlane.budget` caps the spend, and the data plane answers everything
+else for free. See [LLM integration](./llm-integration.md).
+
+> Never commit an API key. Read it from the environment, and keep `.env` out of git.
+
+## 5. Classify and aggregate
+
+```ts
+import { LogAggregationEngine } from '@agentix-e/log-parser-core';
+
+const engine = new LogAggregationEngine({
+  aggregation: { windowMs: 60_000, groupBy: ['source'] },
+});
+
+for (const line of lines) engine.push({ line, source: 'api-1' });
+
+for (const snapshot of engine.flush()) {
+  console.log(snapshot.windowStart, snapshot.groups.length);
+}
+```
+
+Severity and category are derived lexically at zero cost, with a taxonomy you can extend.
+See [Classification and aggregation](./classification-and-aggregation.md).
+
+## 6. From a terminal
+
+```bash
+npx @agentix-e/log-parser-cli parse -i /var/log/nginx/access.log
+npx @agentix-e/log-parser-cli parse -i app.log --adapter json --format table
+```
+
+## 7. In a browser
+
+```ts
+import { LogParserPipeline } from '@agentix-e/log-parser-core';
+import { IndexedDBPersistence } from '@agentix-e/log-parser-browser';
+
+const pipeline = new LogParserPipeline();
+const persistence = new IndexedDBPersistence();
+await persistence.init();
+
+// persist between sessions so a returning user does not re-learn their logs
+await persistence.saveState(new TextEncoder().encode(pipeline.serializeState()));
+
+const restored = new LogParserPipeline();
+const saved = await persistence.loadState();
+if (saved !== null) restored.importState(new TextDecoder().decode(saved));
+```
+
+The core package has no Node built-ins: tokenization, masking, clustering and scoring all
+run unchanged in a browser, a worker, Deno or Bun.
+
+## Where to go next
+
+- [Concepts](./concepts.md) — templates, placeholders, grouping vs parsing, the three match tiers.
+- [Configuration](./configuration.md) — every knob, with its default and what it costs.
+- [Evaluation](./evaluation.md) — how the accuracy numbers are produced.
