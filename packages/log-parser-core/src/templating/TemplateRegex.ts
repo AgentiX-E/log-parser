@@ -119,7 +119,16 @@ export class TemplateRegex {
       // Preserve leading/trailing separators as optional whitespace.
       const leading = /^\s/.test(segment) ? String.raw`\s*` : '';
       const trailing = /\s$/.test(segment) ? String.raw`\s*` : '';
-      const escaped = escapeRegExp(literal).replace(/\\ /g, String.raw`\s+`);
+      // Escape first, *then* join on whitespace — never escape and then look for
+      // `\ ` in the result. A literal that ends in a backslash (`failure\ ambient`)
+      // escapes to `\\`, and a later search for backslash-space finds the second
+      // half of that escape and rewrites it into `\s+`, so the template stops
+      // matching the line it was built from. Splitting on whitespace before escaping
+      // makes the two concerns independent.
+      const escaped = literal
+        .split(/\s+/)
+        .map((word) => escapeRegExp(word))
+        .join(String.raw`\s+`);
       strictParts.push(`${leading}${escaped}${trailing}`);
       looseParts.push(`${leading}${escaped}${trailing}`);
     }

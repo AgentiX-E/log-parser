@@ -109,6 +109,19 @@ jobs:
             --out benchmark/results/masking-ablation.json \
             --md benchmark/results/masking-ablation.md
 
+      # A template that a member of its own cluster contradicts is not a shape of
+      # that event. Zero tokens, and it fails the job rather than reporting a
+      # number: the two stages that write templates from evidence (frame
+      # completion, review) are gated per cluster, and this checks the gates hold
+      # across every corpus instead of trusting them.
+      - name: Self-consistency (every line satisfies its own template)
+        run: |
+          npx tsx benchmark/self-consistency.ts \
+            --datasets all \
+            --max-failures 0 \
+            --md benchmark/results/self-consistency.md \
+            --json benchmark/results/self-consistency.json
+
       # PA tells you that the template string is wrong; the taxonomy tells you
       # which mistake. Zero tokens, same corpora, so it runs beside the score
       # rather than in a later investigation.
@@ -123,7 +136,7 @@ jobs:
       - name: Publish job summary
         if: always()
         run: |
-          for report in deterministic masking-ablation pa-diagnosis; do
+          for report in deterministic masking-ablation self-consistency pa-diagnosis; do
             if [ -f "benchmark/results/$report.md" ]; then
               cat "benchmark/results/$report.md" >> "$GITHUB_STEP_SUMMARY"
               echo '' >> "$GITHUB_STEP_SUMMARY"

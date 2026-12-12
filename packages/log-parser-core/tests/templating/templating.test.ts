@@ -18,6 +18,16 @@ import {
 import { DEFAULT_PLACEHOLDER_LEXICON } from '../../src/templating/PlaceholderLexicon.js';
 
 describe('TemplateRegex', () => {
+  it('matches a template whose literal ends in a backslash', () => {
+    // HPC writes `psu failure\ ambient=28`. Escaping the literal and then rewriting
+    // `\ ` into `\s+` turned the second half of the escaped backslash into whitespace,
+    // so the compiled template stopped matching the line it was built from — found by
+    // the standing self-consistency gate, not by a unit test.
+    const regex = new TemplateRegex(String.raw`psu failure\ ambient=<NUM>`);
+    expect(regex.matchLoose(String.raw`psu failure\ ambient=28`)).toBe(true);
+    expect(regex.matchLoose(String.raw`psu failure ambient=28`)).toBe(false);
+  });
+
   it('matches a wildcard template against concrete values', () => {
     const regex = new TemplateRegex('User <*> logged in from <IP>');
     expect(regex.matchStrict('User alice logged in from 192.168.1.1')).toBe(true);
