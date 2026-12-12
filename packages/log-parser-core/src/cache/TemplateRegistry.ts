@@ -27,8 +27,12 @@ import { TemplateRegex } from '../templating/TemplateRegex.js';
 import {
   toAbstractTemplate,
   tokenizeTemplate,
-  isPlaceholder,
+  isPlaceholder as isPlaceholderToken,
 } from '../templating/TemplateCanonicalizer.js';
+import {
+  DEFAULT_PLACEHOLDER_LEXICON,
+  type PlaceholderLexicon,
+} from '../templating/PlaceholderLexicon.js';
 import { RagTemplateRetriever } from '../cache/RagTemplateRetriever.js';
 
 /** A template known to the engine. */
@@ -57,15 +61,44 @@ export interface TemplateRegistryOptions {
   readonly mergeThreshold?: number;
   /** Maximum candidates inspected per bucket during lookup. */
   readonly maxCandidates?: number;
+  /**
+   * Placeholder vocabulary of the data plane that writes into this registry.
+   *
+   * Defaults to the built-in one. A pipeline with a custom masking chain must pass
+   * the lexicon derived from that chain, or its typed placeholders are stored as
+   * literal text and lookups miss.
+   */
+  readonly lexicon?: PlaceholderLexicon;
+  /**
+   * Tokenizer used to compare a line with a template, and to take the token count
+   * that keys the lookup buckets.
+   *
+   * Defaults to whitespace splitting. It must be the data plane's tokenizer: with
+   * extra delimiters (`a,b` → `a` `b`) a whitespace count never equals the
+   * template's token count, so every lookup landed in a bucket that does not exist.
+   *
+   * Pair it with {@link TemplateRegistryOptions.normalize}: the tokenizer decides
+   * the count, the normaliser decides the text the compiled template is matched
+   * against, and a delimiter-consuming tokenizer needs both.
+   */
+  readonly tokenize?: (text: string) => string[];
+  /**
+   * Text normalisation applied to a line before lookup.
+   *
+   * Defaults to identity. A pipeline passes the data plane's `normalize`, which
+   * applies the preprocessor and re-spaces delimiters, so that a template built
+   * from preprocessed text is compared with preprocessed text.
+   */
+  readonly normalize?: (text: string) => string;
 }
 
 /**
  * Index key: token count plus the first literal token when the template starts
  * with one. Templates starting with a placeholder are indexed under `*`.
  */
-function bucketKey(tokens: readonly string[]): string {
+function bucketKey(tokens: readonly string[], lexicon: PlaceholderLexicon): string {
   const first = tokens[0];
-  const head = first !== undefined && !isPlaceholder(first) ? first : '*';
+  const head = first !== undefined && !isPlaceholderToken(first, lexicon) ? first : '*';
   return `${tokens.length}|${head}`;
 }
 
@@ -89,6 +122,9 @@ export class TemplateRegistry {
   private readonly retriever = new RagTemplateRetriever();
   private readonly mergeThreshold: number;
   private readonly maxCandidates: number;
+  private readonly lexicon: PlaceholderLexicon;
+  private readonly tokenize: (text: string) => string[];
+  private readonly normalize: (text: string) => string;
   private nextId = 1;
   private hits = 0;
   private lookups = 0;
@@ -96,6 +132,9 @@ export class TemplateRegistry {
   constructor(options: TemplateRegistryOptions = {}) {
     this.mergeThreshold = options.mergeThreshold ?? 0.75;
     this.maxCandidates = options.maxCandidates ?? 256;
+    this.lexicon = options.lexicon ?? DEFAULT_PLACEHOLDER_LEXICON;
+    this.tokenize = options.tokenize ?? tokenizeTemplate;
+    this.normalize = options.normalize ?? ((text: string) => text);
   }
 
   /** Number of distinct templates. */
@@ -123,8 +162,8 @@ export class TemplateRegistry {
     readonly typedTemplate: string;
     readonly id?: string;
   }): RegisteredTemplate {
-    const abstractTemplate = toAbstractTemplate(input.typedTemplate);
-    const tokens = tokenizeTemplate(abstractTemplate);
+    const abstractTemplate = toAbstractTemplate(input.typedTemplate, { lexicon: this.lexicon });
+    const tokens = this.tokenize(abstractTemplate);
     const id = input.id ?? `tpl-${this.nextId++}`;
 
     const existing = this.byClusterId.get(input.clusterId);
@@ -141,7 +180,7 @@ export class TemplateRegistry {
 
     this.byId.set(entry.id, entry);
     this.byClusterId.set(entry.clusterId, entry);
-    const key = bucketKey(tokens);
+    const key = bucketKey(tokens, this.lexicon);
     let bucket = this.buckets.get(key);
     if (!bucket) {
       bucket = new Set();
@@ -158,7 +197,12 @@ export class TemplateRegistry {
     // types, and the abstract form has thrown them away. Reuse the compiled
     // regex when another entry already holds this exact template.
     if (!this.regexCache.has(entry.typedTemplate)) {
-      this.regexCache.set(entry.typedTemplate, new TemplateRegex(entry.typedTemplate));
+      this.regexCache.set(
+        entry.typedTemplate,
+        new TemplateRegex(entry.typedTemplate, {
+          lexicon: this.lexicon,
+        }),
+      );
     }
     this.regexUsers.set(entry.typedTemplate, (this.regexUsers.get(entry.typedTemplate) ?? 0) + 1);
 
@@ -188,13 +232,14 @@ export class TemplateRegistry {
 
   private match(log: string, tier: 'strict' | 'loose'): RegisteredTemplate | null {
     this.lookups += 1;
-    const tokenCount = log.trim().split(/\s+/).length;
-    const candidates = this.candidatesFor(tokenCount, log);
+    const text = this.normalize(log);
+    const tokens = this.tokenize(text);
+    const candidates = this.candidatesFor(tokens);
 
     for (const candidate of candidates) {
       const regex = this.regexCache.get(candidate.typedTemplate)!;
-      const isStrict = regex.matchStrict(log);
-      const isMatch = tier === 'strict' ? isStrict : regex.matchLoose(log) && !isStrict;
+      const isStrict = regex.matchStrict(text);
+      const isMatch = tier === 'strict' ? isStrict : regex.matchLoose(text) && !isStrict;
       if (isMatch) {
         candidate.hits += 1;
         this.hits += 1;
@@ -210,11 +255,12 @@ export class TemplateRegistry {
    * Exact bucket (token count + first literal) is tried first; the wildcard
    * bucket for the same token count second. Both are bounded.
    */
-  private candidatesFor(tokenCount: number, log: string): RegisteredTemplate[] {
-    // `split` always yields at least one element, even for an empty string.
-    const firstToken = log.trim().split(/\s+/)[0]!;
-    const exact = this.buckets.get(`${tokenCount}|${firstToken}`);
-    const wildcard = this.buckets.get(`${tokenCount}|*`);
+  private candidatesFor(tokens: readonly string[]): RegisteredTemplate[] {
+    // `tokens` may be empty for a blank line; there is no bucket for that.
+    const firstToken = tokens[0];
+    const exact =
+      firstToken === undefined ? undefined : this.buckets.get(`${tokens.length}|${firstToken}`);
+    const wildcard = this.buckets.get(`${tokens.length}|*`);
     const ids: string[] = [];
     if (exact) ids.push(...exact);
     if (wildcard) ids.push(...wildcard);
@@ -255,8 +301,8 @@ export class TemplateRegistry {
    * which is a smaller loss than rewriting a template but still a loss.
    */
   decide(candidateTemplate: string): RefineDecision {
-    const candidateAbstract = toAbstractTemplate(candidateTemplate);
-    const candidateTokens = tokenizeTemplate(candidateAbstract);
+    const candidateAbstract = toAbstractTemplate(candidateTemplate, { lexicon: this.lexicon });
+    const candidateTokens = this.tokenize(candidateAbstract);
     if (candidateTokens.length === 0 || this.byId.size === 0) return { action: 'insert' };
 
     const similar = this.retriever.findTopKLiteral(candidateTokens, 3);
@@ -265,7 +311,7 @@ export class TemplateRegistry {
       const target = this.byId.get(match.id);
       if (!target) continue;
 
-      const targetTokens = tokenizeTemplate(target.abstractTemplate);
+      const targetTokens = this.tokenize(target.abstractTemplate);
       if (targetTokens.length !== candidateTokens.length) continue;
 
       const similarity = this.retriever.literalJaccard(candidateTokens, targetTokens);
@@ -291,8 +337,8 @@ export class TemplateRegistry {
   private removeEntry(entry: RegisteredTemplate): void {
     this.byId.delete(entry.id);
     this.byClusterId.delete(entry.clusterId);
-    const tokens = tokenizeTemplate(entry.abstractTemplate);
-    const key = bucketKey(tokens);
+    const tokens = this.tokenize(entry.abstractTemplate);
+    const key = bucketKey(tokens, this.lexicon);
     this.buckets.get(key)?.delete(entry.id);
     const users = (this.regexUsers.get(entry.typedTemplate) ?? 1) - 1;
     if (users <= 0) {

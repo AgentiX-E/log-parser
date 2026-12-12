@@ -7,6 +7,7 @@
  * entries after replacement).
  */
 import { describe, it, expect } from 'vitest';
+import { DEFAULT_PLACEHOLDER_LEXICON } from '../../src/templating/PlaceholderLexicon.js';
 import { TemplateRegistry } from '../../src/cache/TemplateRegistry.js';
 
 describe('TemplateRegistry', () => {
@@ -246,5 +247,55 @@ describe('TemplateRegistry — templates shared between clusters', () => {
     registry.clear();
     registry.register({ clusterId: 1, typedTemplate: 'user <*> logged in' });
     expect(registry.matchStrict('user alice logged in')?.clusterId).toBe(1);
+  });
+});
+
+describe('TemplateRegistry — the data plane owns the text model', () => {
+  it('matches through the supplied normaliser', () => {
+    // A preprocessor that strips a request id leaves templates without it. Comparing
+    // a template against the raw line can never match, and the registry silently
+    // stops being a cache at all.
+    const registry = new TemplateRegistry({
+      normalize: (text) => text.replace(/^\[[0-9]+\]\s*/, ''),
+    });
+    registry.register({ clusterId: 1, typedTemplate: 'user <*> logged in' });
+
+    expect(registry.matchStrict('[42] user alice logged in')?.clusterId).toBe(1);
+  });
+
+  it('keys buckets with the supplied tokenizer', () => {
+    // Extra delimiters change the token count; a whitespace-derived key sends the
+    // lookup to a bucket that does not exist and every line becomes a miss.
+    const tokenize = (text: string) => text.split(/[\s,]+/).filter((token) => token.length > 0);
+    const registry = new TemplateRegistry({
+      tokenize,
+      // The pair travels together: a tokenizer that consumes a delimiter must also
+      // tell the registry how to spell the text it matches against.
+      normalize: (text) => tokenize(text).join(' '),
+    });
+    registry.register({ clusterId: 2, typedTemplate: 'alpha beta gamma' });
+
+    expect(registry.matchStrict('alpha,beta,gamma')?.clusterId).toBe(2);
+  });
+
+  it('uses the supplied lexicon for typed placeholders and abstraction', () => {
+    const lexicon = DEFAULT_PLACEHOLDER_LEXICON.withNames(['ORDER_ID']);
+    const registry = new TemplateRegistry({ lexicon });
+    const entry = registry.register({
+      clusterId: 3,
+      typedTemplate: 'order <ORDER_ID> shipped',
+    });
+
+    expect(entry.abstractTemplate).toBe('order <*> shipped');
+    expect(registry.matchStrict('order ord_00ff12ab shipped')?.clusterId).toBe(3);
+  });
+
+  it('keeps a literal angle run in the abstract template', () => {
+    const registry = new TemplateRegistry();
+    const entry = registry.register({ clusterId: 4, typedTemplate: 'at Thread.run(<init>)' });
+
+    expect(entry.abstractTemplate).toBe('at Thread.run(<init>)');
+    expect(registry.matchStrict('at Thread.run(<init>)')?.clusterId).toBe(4);
+    expect(registry.matchStrict('at Thread.run(Thread.java:748)')).toBeNull();
   });
 });

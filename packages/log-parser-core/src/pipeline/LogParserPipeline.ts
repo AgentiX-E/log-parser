@@ -6,7 +6,8 @@ import {
   type LlmTemplateResult,
 } from '../llm/ILLMProvider.js';
 import type { IEmbeddingProvider } from '../embedding/IEmbeddingProvider.js';
-import type { MultiLangTokenizer } from '../preprocessing/MultiLangTokenizer.js';
+import { MultiLangTokenizer } from '../preprocessing/MultiLangTokenizer.js';
+import type { SupportedLanguage } from '../preprocessing/LanguageDetector.js';
 import type { LogInputAdapter } from '../preprocessing/adapters/LogInputAdapter.js';
 import type { VariableTypeClassifier } from '../classifier/VariableTypeClassifier.js';
 import { PartitioningEngine, type MissEvent } from '../control/PartitioningEngine.js';
@@ -33,7 +34,13 @@ import { TemplateRegistry, type RegisteredTemplate } from '../cache/TemplateRegi
 import { GranularityCalibrator } from '../granularity/GranularityCalibrator.js';
 import type { GranularityConfig } from '../granularity/GranularityDistance.js';
 import { toAbstractTemplate } from '../templating/TemplateCanonicalizer.js';
-import type { LogParseResult, PipelineLayerConfig, PipelineStats } from './types.js';
+import type { PlaceholderLexicon } from '../templating/PlaceholderLexicon.js';
+import type {
+  ExtractedParam,
+  LogParseResult,
+  PipelineLayerConfig,
+  PipelineStats,
+} from './types.js';
 import { defaultPipelineConfig } from './types.js';
 
 /**
@@ -169,9 +176,24 @@ export class LogParserPipeline {
   private readonly accumulator?: MissAccumulator;
   private readonly sampler = new EntropyDppSampler();
 
+  // Normalisation and vocabulary
+  /**
+   * The text chain every consumer must see.
+   *
+   * Three collaborators used to be accepted and ignored: `adapter`, `tokenizer`
+   * and (almost) `classifier`. An injected tokenizer that changes nothing is worse
+   * than no option at all — a CJK corpus keeps whitespace tokenisation and the
+   * caller concludes the engine cannot handle it. They now form one explicit
+   * chain, and with none of them present it is the identity.
+   */
+  private readonly adapter: LogInputAdapter | undefined;
+  private readonly tokenizer: MultiLangTokenizer | undefined;
+  /** Placeholder vocabulary implied by the data plane's masking chain. */
+  private readonly lexicon: PlaceholderLexicon;
+
   // Template memory and cost accounting
   /** Registry is the single authority for learned templates. */
-  readonly registry = new TemplateRegistry();
+  readonly registry: TemplateRegistry;
   /** Trie cache kept for exact-token lookups and backwards compatibility. */
   private readonly cache = new AdaptiveTemplateCache();
   /** Exact per-call cost accounting. */
@@ -229,7 +251,18 @@ export class LogParserPipeline {
     }
 
     this.classifier = pipelineConfig.classifier;
+    this.adapter = pipelineConfig.adapter;
     this.config = mergeLayerConfig(pipelineConfig.layers ?? {});
+    // An injected tokenizer wins; otherwise the `tokenization` layer decides. Both
+    // are opt-in, so the default path stays a whitespace split.
+    this.tokenizer =
+      pipelineConfig.tokenizer ??
+      (this.config.tokenization.languageDetection
+        ? new MultiLangTokenizer(undefined, {
+            languageDetection: true,
+            fallbackLanguage: this.config.tokenization.fallbackLanguage as SupportedLanguage,
+          })
+        : undefined);
 
     // Explicit `drain` config wins; otherwise the layer config is the source of
     // truth, so `layers.dataPlane.drain` is not a dead knob.
@@ -246,6 +279,12 @@ export class LogParserPipeline {
           }
         : {});
     this.drain = new DrainDataPlane(drainConfig);
+    this.lexicon = this.drain.placeholderLexicon;
+    this.registry = new TemplateRegistry({
+      lexicon: this.lexicon,
+      tokenize: (text: string) => this.drain.tokenize(text),
+      normalize: (text: string) => this.drain.normalize(text),
+    });
 
     const review = this.config.controlPlane.templateReview;
     this.reviewer = new TemplateReviewer({
@@ -321,13 +360,46 @@ export class LogParserPipeline {
     return this.clusterAlias.get(clusterId) ?? clusterId;
   }
 
+  /**
+   * The text every consumer of this pipeline sees.
+   *
+   * Order matters: an adapter extracts the payload from a structured line first,
+   * a tokenizer segments it (and re-joins with spaces, which is the only shape
+   * Drain accepts), and the data plane's own preprocessor runs last, inside
+   * `train`. With none of the three configured this is the identity, which is why
+   * every published number is unchanged.
+   */
+  private normalizeText(raw: string): string {
+    let text = this.adapter === undefined ? raw : this.adapter.extractContent(raw);
+    if (this.tokenizer !== undefined) text = this.tokenizer.tokenize(text).join(' ');
+    return text;
+  }
+
+  /**
+   * Attach a heuristic type to each extracted parameter.
+   *
+   * Only when a classifier was injected: the data plane already names the type it
+   * masked with, and this adds a value-level guess for wildcard positions that the
+   * mask left untyped.
+   */
+  private annotateParameters(params: readonly ExtractedParam[]): readonly ExtractedParam[] {
+    const classifier = this.classifier;
+    if (classifier === undefined || params.length === 0) return params;
+    return params.map((param) => ({ ...param, type: classifier.classify(param.value).type }));
+  }
+
   private parseSync(logMessage: string): LogParseResult {
     this.totalProcessed++;
     const logId = String(this.nextLogId++);
+    const text = this.normalizeText(logMessage);
+    // Template memory matches the text the templates were built from: preprocessed,
+    // delimiters re-spaced. Without this a `preprocessor` that strips a header made
+    // every lookup fail, silently, forever.
+    const matchText = this.drain.normalize(text);
 
     // ── Data plane disabled: template memory is the only matcher ──
     if (!this.config.dataPlane.enabled) {
-      const strict = this.registry.matchStrict(logMessage);
+      const strict = this.registry.matchStrict(text);
       if (strict) {
         this.cacheHits++;
         return {
@@ -341,23 +413,23 @@ export class LogParserPipeline {
       }
       this.drainMisses++;
       this.queueMiss({
-        logMessage,
-        tokens: this.drain.tokenize(logMessage),
+        logMessage: matchText,
+        tokens: this.drain.tokenize(text),
         timestamp: Date.now(),
       });
       return {
         logId,
-        template: toAbstractTemplate(logMessage),
-        abstractTemplate: toAbstractTemplate(logMessage),
+        template: toAbstractTemplate(text, { lexicon: this.lexicon }),
+        abstractTemplate: toAbstractTemplate(text, { lexicon: this.lexicon }),
         templateId: -1,
         parameters: [],
         source: 'drain-loose',
       };
     }
 
-    const result = this.drain.train(logMessage);
+    const result = this.drain.train(text);
 
-    this.rememberMember(result.templateId, logMessage);
+    this.rememberMember(result.templateId, matchText);
 
     if (result.kind === 'match') {
       this.drainHits++;
@@ -366,9 +438,11 @@ export class LogParserPipeline {
       return {
         logId,
         template: known?.typedTemplate ?? result.template,
-        abstractTemplate: toAbstractTemplate(known?.typedTemplate ?? result.template),
+        abstractTemplate: toAbstractTemplate(known?.typedTemplate ?? result.template, {
+          lexicon: this.lexicon,
+        }),
         templateId: canonical,
-        parameters: result.parameters,
+        parameters: this.annotateParameters(result.parameters),
         source: 'drain-strict',
       };
     }
@@ -379,7 +453,7 @@ export class LogParserPipeline {
     // accepted when a template was widened by refinement or when the cluster was
     // evicted; the registry still knows it exactly, and an exact structural match
     // must never become an LLM call.
-    const remembered = this.registry.matchStrict(logMessage);
+    const remembered = this.registry.matchStrict(text);
     if (remembered) {
       this.cacheHits++;
       if (result.templateId !== remembered.clusterId) {
@@ -390,7 +464,7 @@ export class LogParserPipeline {
         template: remembered.typedTemplate,
         abstractTemplate: remembered.abstractTemplate,
         templateId: remembered.clusterId,
-        parameters: result.parameters,
+        parameters: this.annotateParameters(result.parameters),
         source: 'cache-hit',
       };
     }
@@ -399,7 +473,7 @@ export class LogParserPipeline {
     // known template is cheaper than an LLM call and keeps the event identity.
     const adoptLoose = this.config.controlPlane.looseMatchPolicy === 'adopt';
     if (adoptLoose) {
-      const loose = this.registry.matchLoose(logMessage);
+      const loose = this.registry.matchLoose(text);
       if (loose) {
         this.looseMatches++;
         this.clusterAlias.set(result.templateId, loose.clusterId);
@@ -408,7 +482,7 @@ export class LogParserPipeline {
           template: loose.typedTemplate,
           abstractTemplate: loose.abstractTemplate,
           templateId: loose.clusterId,
-          parameters: result.parameters,
+          parameters: this.annotateParameters(result.parameters),
           source: 'template-loose',
           confidence: 0.8,
         };
@@ -416,7 +490,7 @@ export class LogParserPipeline {
     }
 
     this.queueMiss({
-      logMessage,
+      logMessage: matchText,
       tokens: result.tokens,
       timestamp: Date.now(),
       clusterId: result.templateId,
@@ -425,9 +499,9 @@ export class LogParserPipeline {
     return {
       logId,
       template: result.template,
-      abstractTemplate: toAbstractTemplate(result.template),
+      abstractTemplate: toAbstractTemplate(result.template, { lexicon: this.lexicon }),
       templateId: result.templateId,
-      parameters: result.parameters,
+      parameters: this.annotateParameters(result.parameters),
       source: 'drain-loose',
     };
   }
@@ -439,7 +513,8 @@ export class LogParserPipeline {
 
   /** Inference mode: classify logs without modifying state. */
   match(logMessage: string): LogParseResult | null {
-    const strict = this.registry.matchStrict(logMessage);
+    const text = this.normalizeText(logMessage);
+    const strict = this.registry.matchStrict(text);
     if (strict) {
       return {
         logId: String(this.nextLogId++),
@@ -451,13 +526,13 @@ export class LogParserPipeline {
       };
     }
 
-    const match = this.drain.match(logMessage);
+    const match = this.drain.match(text);
     if (!match) return null;
     const canonical = this.canonicalId(match.templateId);
     return {
       logId: String(this.nextLogId++),
       template: match.template,
-      abstractTemplate: toAbstractTemplate(match.template),
+      abstractTemplate: toAbstractTemplate(match.template, { lexicon: this.lexicon }),
       templateId: canonical,
       parameters: [],
       source: 'drain-strict',
@@ -554,7 +629,9 @@ export class LogParserPipeline {
     samples: readonly string[],
     partition: readonly MissEvent[],
   ): void {
-    const corrected = PostProcessor.correct(outcome.template, samples);
+    const corrected = PostProcessor.correct(outcome.template, samples, {
+      lexicon: this.lexicon,
+    });
     if (!corrected.template) return;
 
     // `correct` only rewrites the template; its `samples` feed the advisory
@@ -592,7 +669,7 @@ export class LogParserPipeline {
         ? widening.targets
         : evidence.length === 0
           ? []
-          : selectAdoptionTargets(template, evidence);
+          : selectAdoptionTargets(template, evidence, this.lexicon);
     const adopted = evidence.length === 0 ? 1 : targets.length;
     this.refusedClusters += evidence.length === 0 ? 0 : evidence.length - targets.length;
     // Nothing here can receive this template. For a merge that is the honest
@@ -635,7 +712,7 @@ export class LogParserPipeline {
 
     this.cache.put({
       id: `llm-${canonicalClusterId}`,
-      template: toAbstractTemplate(template),
+      template: toAbstractTemplate(template, { lexicon: this.lexicon }),
       tokens: canonicalTokens,
     });
   }
@@ -676,8 +753,8 @@ export class LogParserPipeline {
     const mergedTokens = targetTokens.map((token, index) => {
       const other = candidateTokens[index]!;
       if (token === other) return token;
-      if (isPlaceholder(token)) return token;
-      if (isPlaceholder(other)) return other;
+      if (isPlaceholder(token, this.lexicon)) return token;
+      if (isPlaceholder(other, this.lexicon)) return other;
       return '<*>';
     });
     // No early return when the union equals the registered template. "Nothing
@@ -685,14 +762,16 @@ export class LogParserPipeline {
     // clusters are re-pointed at this template, so a sibling event that the
     // template happens to match is swallowed exactly as if the text had widened.
     const template = mergedTokens.join(' ');
-    const targets = selectAdoptionTargets(template, evidence);
+    const targets = selectAdoptionTargets(template, evidence, this.lexicon);
     if (evidence.length > 0 && targets.length === 0) return undefined;
 
     const inside = new Set<number>([target.clusterId, ...targets]);
     const outside: EventShape[] = [...this.drain.miner.drain.idToCluster.entries()]
       .filter(([clusterId]) => !inside.has(clusterId))
       .map(([clusterId, cluster]) => ({ clusterId, tokens: cluster.logTemplateTokens }));
-    if (collidesWithEvent(template, (text) => this.drain.tokenize(text), outside, -1)) {
+    if (
+      collidesWithEvent(template, (line) => this.drain.tokenize(line), outside, -1, this.lexicon)
+    ) {
       return undefined;
     }
 
@@ -906,9 +985,11 @@ export class LogParserPipeline {
       // model sees the current template, so a "correction" that no longer matches
       // the cluster's own members is a rewrite of the event, not a refinement of it
       // — writing it would orphan every line the template stops matching.
-      const supported = selectAdoptionTargets(decision.template, [
-        { clusterId: candidate.clusterId, members: candidate.logs },
-      ]);
+      const supported = selectAdoptionTargets(
+        decision.template,
+        [{ clusterId: candidate.clusterId, members: candidate.logs }],
+        this.lexicon,
+      );
       if (!supported.includes(candidate.clusterId)) {
         this.reviewUnsupported++;
         continue;
@@ -917,9 +998,10 @@ export class LogParserPipeline {
       if (
         collidesWithEvent(
           decision.template,
-          (text) => this.drain.tokenize(text),
+          (line) => this.drain.tokenize(line),
           shapes,
           candidate.clusterId,
+          this.lexicon,
         )
       ) {
         this.reviewCollisions++;
@@ -935,7 +1017,7 @@ export class LogParserPipeline {
       });
       this.cache.put({
         id: `review-${candidate.clusterId}`,
-        template: toAbstractTemplate(decision.template),
+        template: toAbstractTemplate(decision.template, { lexicon: this.lexicon }),
         tokens,
       });
       this.reviewAccepted++;
@@ -954,6 +1036,17 @@ export class LogParserPipeline {
   get typeClassifier(): VariableTypeClassifier | undefined {
     return this.classifier;
   }
+  /**
+   * Placeholder vocabulary of the active masking chain.
+   *
+   * Exposed because every caller that compares a template with a line needs the
+   * same answer the pipeline uses: `<ORDER_ID>` is a variable only if the chain
+   * says so, and `<init>` never is.
+   */
+  get placeholderLexicon(): PlaceholderLexicon {
+    return this.lexicon;
+  }
+
   /** The active pipeline configuration. */
   get layerConfig(): PipelineLayerConfig {
     return this.config;

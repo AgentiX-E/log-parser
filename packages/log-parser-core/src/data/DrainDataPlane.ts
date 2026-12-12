@@ -9,6 +9,10 @@ import {
 } from '@agentix-e/drain-ts';
 import { ENHANCED_MASKING_INSTRUCTIONS } from '../masking/EnhancedMasking.js';
 import type { DrainResult, DrainMatch } from '../pipeline/types.js';
+import {
+  DEFAULT_PLACEHOLDER_LEXICON,
+  PlaceholderLexicon,
+} from '../templating/PlaceholderLexicon.js';
 
 /** Available Drain algorithm variants from drain-ts v1.1.0. */
 export type DrainEngineType = 'Drain' | 'JaccardDrain';
@@ -203,6 +207,43 @@ export class DrainDataPlane {
   /** Apply the log-preprocessor/tokenizer of the data plane to arbitrary text. */
   tokenize(content: string): string[] {
     return this._miner.drain.getContentAsTokens(content);
+  }
+
+  /**
+   * Apply the configured preprocessor, without masking or tokenizing.
+   *
+   * Exposed because template memory has to match the text the templates were
+   * built from: a caller that strips timestamps in `preprocessor` otherwise gets
+   * a registry that compares a prefix-free template against a prefix-bearing line
+   * and never matches.
+   */
+  preprocess(content: string): string {
+    return this._miner.config.preprocessor?.(content) ?? content;
+  }
+
+  /**
+   * The exact text this data plane clusters, as one normalised string.
+   *
+   * Preprocessor, then the tokenizer's own delimiter handling joined back with
+   * single spaces. Two lines that differ only in delimiter style (`a,b` and
+   * `a, b`) collapse to the same string here, which is what makes a compiled
+   * template — a space-separated token sequence — comparable to a raw line.
+   */
+  normalize(content: string): string {
+    return this.tokenize(this.preprocess(content)).join(' ');
+  }
+
+  /**
+   * Placeholder vocabulary implied by the active masking chain.
+   *
+   * The chain is the authority on which typed placeholders exist, so a custom
+   * chain automatically extends the lexicon. Names the project already knows keep
+   * their validation pattern; new names accept any non-space run.
+   */
+  get placeholderLexicon(): PlaceholderLexicon {
+    return DEFAULT_PLACEHOLDER_LEXICON.withNames(
+      this._miner.config.maskingInstructions.map((instruction) => instruction.maskName),
+    );
   }
 
   /**

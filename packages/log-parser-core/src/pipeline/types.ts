@@ -1,3 +1,5 @@
+import type { VariableType } from '../classifier/VariableTypeClassifier.js';
+
 /** What changed as a result of processing a log message through the data plane. */
 export type DataPlaneChangeType = 'cluster_created' | 'cluster_template_changed' | 'none';
 
@@ -24,7 +26,16 @@ export interface DrainMatch {
 /** A single extracted parameter from a log message. */
 export interface ExtractedParam {
   readonly value: string;
+  /** Placeholder name the data plane masked this value with. */
   readonly maskName: string;
+  /**
+   * Heuristic type of the value, present only when a
+   * {@link VariableTypeClassifier} was injected.
+   *
+   * Useful for a generic wildcard position, where `maskName` is `*` and says
+   * nothing about the value.
+   */
+  readonly type?: VariableType;
 }
 
 /** A parsed log template stored in the cache. */
@@ -158,7 +169,17 @@ export interface PipelineLayerConfig {
     readonly budget?: PipelineBudget;
   };
   readonly tokenization: {
+    /**
+     * Segment each line with the language-aware tokenizer instead of splitting on
+     * whitespace.
+     *
+     * Off by default, because every published number is a whitespace-split run and
+     * because detection costs a `franc-min` pass per line. Turn it on for text that
+     * is not space-separated — Chinese and Japanese do not put spaces between words,
+     * so a whitespace split produces one token per line and no template at all.
+     */
     readonly languageDetection: boolean;
+    /** Language assumed when detection is off or inconclusive. */
     readonly fallbackLanguage: string;
   };
 }
@@ -253,6 +274,9 @@ export function defaultPipelineConfig(): PipelineLayerConfig {
         minCoverage: 0.9,
       },
     },
-    tokenization: { languageDetection: true, fallbackLanguage: 'en' },
+    // Off, and it was documented as on while nothing read it. A knob that changes
+    // nothing is worse than no knob: a CJK user turns it on, sees no change, and
+    // concludes the engine cannot segment their text.
+    tokenization: { languageDetection: false, fallbackLanguage: 'en' },
   };
 }

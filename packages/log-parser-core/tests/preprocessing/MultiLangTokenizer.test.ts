@@ -46,3 +46,34 @@ describe('MultiLangTokenizer — language routing', () => {
     expect(Array.isArray(tokens)).toBe(true);
   });
 });
+
+describe('MultiLangTokenizer — configuration', () => {
+  /** A tokenizer that splits on every character, used to observe routing. */
+  const charSplitter = {
+    id: 'test/char',
+    tokenize: (text: string) => [...text].filter((char) => char.trim().length > 0),
+  };
+
+  it('routes through the configured fallback language when detection is off', () => {
+    const tokenizer = new MultiLangTokenizer(
+      { zh: charSplitter },
+      { languageDetection: false, fallbackLanguage: 'zh' },
+    );
+    expect(tokenizer.tokenize('用户登录')).toEqual(['用', '户', '登', '录']);
+  });
+
+  it('uses the custom tokenizer for the detected language when detection is on', () => {
+    const tokenizer = new MultiLangTokenizer({ zh: charSplitter }, { languageDetection: true });
+    expect(tokenizer.tokenize('用户登录失败异常')).toHaveLength(8);
+  });
+
+  it('falls back to the configured language for text it cannot classify', () => {
+    // 'other' used to hard-code English; a caller that mines mostly Chinese text must
+    // be able to say so once instead of per line.
+    const tokenizer = new MultiLangTokenizer(
+      { zh: charSplitter },
+      { languageDetection: true, fallbackLanguage: 'zh' },
+    );
+    expect(tokenizer.tokenize('x')).toEqual(['x']);
+  });
+});

@@ -47,7 +47,9 @@ describe('defaultPipelineConfig', () => {
 
   it('has tokenization defaults', () => {
     const config = defaultPipelineConfig();
-    expect(config.tokenization.languageDetection).toBe(true);
+    // Off by default: it is opt-in work, and it was documented as on while no code
+    // read it — the one combination that is worse than either state.
+    expect(config.tokenization.languageDetection).toBe(false);
     expect(config.tokenization.fallbackLanguage).toBe('en');
   });
 
