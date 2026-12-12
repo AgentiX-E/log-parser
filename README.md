@@ -144,7 +144,7 @@ published Loghub-2.0 oracle. 16 corpora, 32,000 lines.
 | **log-parser** (tuned data plane) | **83.5%** | **78.1%** | **71.1%** |         0 |   $0 |
 | drain-ts (library defaults)       |     56.3% |     41.2% |     42.9% |         0 |   $0 |
 
-16 of 16 corpora improve on the library defaults at equal cost, by **+28.2pp of macro FTA**.
+16 of 16 corpora improve on the library defaults at equal cost, by **+28.3pp of macro FTA**.
 The gains are concentrated where the defaults fail outright — HDFS 0.0% → 93.3%, OpenStack
 4.3% → 92.0%, Proxifier 0.0% → 44.4%, Hadoop 35.1% → 37.0%.
 
