@@ -16,6 +16,7 @@ import { describe, it, expect } from 'vitest';
 import {
   BARE_HEX_MASK,
   BLOCK_ID_MASK,
+  DECIMAL_MASK,
   EMAIL_MASK,
   ENHANCED_MASKING_INSTRUCTIONS,
   HEX_MASK,
@@ -50,8 +51,24 @@ describe('instruction order', () => {
       'EMAIL',
       'HEX',
       'HOSTNAME',
+      'NUM', // DECIMAL
       'NUM',
     ]);
+  });
+
+  it('masks a decimal as one token, not as two integers around a dot', () => {
+    // `3.14` is one value. Letting `NUM` fire first yields `<NUM>.<NUM>`, which is
+    // three tokens for one event and splits the template from every oracle that
+    // spells it `<*>`.
+    expect(mask('task 3.14 finished in stage 2.0')).toBe('task <NUM> finished in stage <NUM>');
+    // Guards: an address, a version-like chain and a dotted identifier are not
+    // decimals, and each is claimed by a rule that runs first.
+    expect(mask('from 10.0.0.1')).toBe('from <IP>');
+    expect(mask('java.lang.String')).toBe('java.lang.String');
+    // The rule itself, independent of position.
+    expect(DECIMAL_MASK.mask('getTopPadding=12.50, y=0.5', '<', '>')).toBe(
+      'getTopPadding=<NUM>, y=<NUM>',
+    );
   });
 
   it('keeps PATH ahead of IP so a slashed address stays one path', () => {

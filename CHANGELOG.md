@@ -25,6 +25,28 @@
   axis title.
 - **LILAC's URL was dead** (`github.com/LogAIBox/LILAC` → `github.com/logpai/LILAC`), and the two
   systems without a maintained public repository now cite their papers.
+- **A template rewrite is now licensed twice before it is installed.** The hybrid scored 61.3% macro
+  FTA against a deterministic **64.8%** on the same 16 corpora, and HDFS fell 93.3% → 32.3%. Three write
+  paths replaced templates the data plane had already committed to:
+  `TemplateRegistry.decide` returned the pointwise union of two templates (every disagreeing position
+  widened to `<*>`) and the pipeline installed it; `collidesWithEvent` treated an *identical* shape as no
+  collision, so review could give one cluster the exact template another held; and review checked the
+  model's coverage of three sampled lines rather than the cluster's recorded members.
+  A rewrite is still allowed — recovering `user root` → `user <*>` is the point of the layer — but it
+  must now account for every cluster it is written into (whole-template match against recorded members)
+  and must not become compatible with an event outside the merge. Refusals are free; a wrong write costs
+  an event. `stats.reviewUnsupported` and `stats.reviewCollisions` count the two gates separately.
+- **`<NUM>` reconciles with `85` to `<NUM>`, not to `<*>`.** Merging no longer flattens a typed
+  placeholder to the broadest one, so a refinement keeps the type it was given.
+- **`DECIMAL` runs before `NUM`, so `3.14` is one placeholder.** An integer rule that fires first
+  splits a float into `<NUM>.<NUM>` — three tokens where the event has one — and one event then
+  produces a new template per value. Measured over 16 corpora: macro FTA 64.8% → **67.5%**, PA
+  60.4% → **63.3%**; Spark +8.4pp, OpenStack +15.2pp, Mac +10.9pp, Linux +6.0pp. Android (−1.4pp)
+  and Windows (−2.0pp) annotate a float as `<*>.<*>`, i.e. their guidelines keep the point as
+  literal text; the rule follows the log rather than those two annotations, because a float that
+  varies between lines is a variable in any product reading.
+  The rule had to be placed *after* `IP` and `PATH`: at the head of the chain it matched the first
+  two octets of an address and cost HDFS 9.4pp, which is how the ordering defect was noticed.
 
 ### Added
 

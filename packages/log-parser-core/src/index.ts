@@ -54,6 +54,7 @@ export {
   EMAIL_MASK,
   PATH_MASK,
   HEX_MASK,
+  DECIMAL_MASK,
   NUM_MASK,
 } from './masking/EnhancedMasking.js';
 

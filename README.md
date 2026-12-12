@@ -140,21 +140,30 @@ published Loghub-2.0 oracle. 16 corpora, 32,000 lines.
 
 | System                            |        GA |        PA |       FTA | tokens/1k | $/1k |
 | --------------------------------- | --------: | --------: | --------: | --------: | ---: |
-| **log-parser** (tuned data plane) | **78.4%** | **52.2%** | **59.0%** |         0 |   $0 |
+| **log-parser** (tuned data plane) | **81.7%** | **63.3%** | **67.5%** |         0 |   $0 |
 | drain-ts (library defaults)       |     56.3% |     41.2% |     43.0% |         0 |   $0 |
 
-15 of 16 corpora improve on the library defaults at equal cost; OpenStack gains 45.1pp of
-FTA and Proxifier 38.5pp. Hadoop is the one regression (−0.8pp).
+15 of 16 corpora improve on the library defaults at equal cost, by **+24.5pp of macro FTA**.
+The gains are concentrated where the defaults fail outright — HDFS 0.0% → 93.3%, OpenStack
+4.3% → 68.4%, Proxifier 0.0% → 37.0%. One corpus regresses: Hadoop −2.3pp, listed rather than
+explained away.
 
 ### Where the remaining gap is
 
 | Gap           |                    Size | Cause                                                                                                                                               |
 | ------------- | ----------------------: | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Grouping (GA) | 14.3pp vs LILAC (92.7%) | a prefix tree cannot merge value-diverse groups (OpenStack 34.1%, Proxifier 2.5%)                                                                   |
-| Parsing (PA)  | 32.4pp vs LILAC (84.2%) | up to 65.8% of the oracle's wildcards take a single observed value inside their group, so no frequency heuristic can distinguish them from literals |
+| Grouping (GA) | 11.0pp vs LILAC (92.7%) | a prefix tree cannot merge value-diverse groups (OpenStack 37.2%, Proxifier 2.5%)                                                                   |
+| Parsing (PA)  | 20.9pp vs LILAC (84.2%) | up to 65.8% of the oracle's wildcards take a single observed value inside their group, so no frequency heuristic can distinguish them from literals |
 
-The hybrid stage (LLM on misses, then template review) exists for the second row. Token cost
-and the review's measured contribution are published with every run rather than asserted here.
+Both figures compare against LILAC's 14-corpus macro; this table is a 16-corpus macro that also
+covers Android and Windows, which Loghub-2.0 does not annotate. Against the best published syntax
+parser (Drain, FTA 28.2%) this is +39.3pp at zero tokens, and against the best published semantic
+one (LogPPT, 47.8%) +19.7pp.
+
+The hybrid stage (LLM on misses, then template review) exists for the second row. It is opt-in and
+**currently behind the deterministic engine** — 61.3% FTA at 15,748 tokens/1k against 64.8% at zero —
+so the numbers above are the ones the package ships with. Token cost and every ablation are
+published with each run rather than asserted here.
 
 > Provider-agnostic. Any OpenAI-compatible endpoint works via
 > `LOG_PARSER_BENCH_LLM_URL` + `LOG_PARSER_BENCH_LLM_MODEL` + `LOG_PARSER_BENCH_LLM_API_KEY`.

@@ -108,8 +108,8 @@ numbers this project compares itself to, and the reason each one is admissible:
 | UniParser | WWW'22 | Loghub-2k | 71.6% | 73.0% | 31.7% | LILAC Table 3 |
 | LogPPT | ICSE'23 | Loghub-2k | 61.2% | 73.6% | 47.8% | LILAC Table 3 |
 | LILAC | FSE'24 | Loghub-2k | 92.7% | 84.2% | 81.0% | LILAC Table 3 |
-| **log-parser (deterministic)** | — | 14 corpora | 82.0% | 60.9% | **63.9%** | this harness, 0 tokens |
-| **log-parser (deterministic)** | — | 16 corpora | 81.7% | 60.4% | **64.8%** | this harness, 0 tokens |
+| **log-parser (deterministic)** | — | 14 corpora | 82.0% | 64.2% | **67.3%** | this harness, 0 tokens |
+| **log-parser (deterministic)** | — | 16 corpora | 81.7% | 63.3% | **67.5%** | this harness, 0 tokens |
 
 Scale is the detail that decides whether a comparison is legitimate. LILAC reports on the
 **Loghub-2k** files — 2,000 lines per corpus — and its baseline columns reproduce loghub-2.0's

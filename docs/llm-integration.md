@@ -163,19 +163,39 @@ Nothing in those lines varies, so no frequency heuristic can tell that `checkout
 value. A model that knows service names can. The pipeline therefore sends review requests
 with the current template attached, and judges the answer like this:
 
-| Check        | Rejected when                                                            |
-| ------------ | ------------------------------------------------------------------------ |
-| empty        | the answer carries no template                                           |
-| restructured | the token count changed (would move the cluster in the prefix tree)      |
-| unchanged    | the answer equals the current template                                   |
-| confidence   | `confidence < minConfidence`                                             |
-| coverage     | the answer explains < `minCoverage` of the cluster's own sampled members |
-| narrowing    | the answer has **fewer** placeholders than the current template          |
+| Check        | Rejected when                                                             |
+| ------------ | ------------------------------------------------------------------------- |
+| empty        | the answer carries no template                                            |
+| restructured | the token count changed (would move the cluster in the prefix tree)       |
+| unchanged    | the answer equals the current template                                    |
+| confidence   | `confidence < minConfidence`                                              |
+| coverage     | the answer explains < `minCoverage` of the cluster's own sampled members  |
+| narrowing    | the answer has **fewer** placeholders than the current template           |
+| unsupported  | the answer no longer matches **every recorded member** of the cluster     |
+| collision    | the answer also matches a **different** cluster's event                   |
 
 The narrowing rule is what makes review safe: it may generalise a template, never
 specialise it. A pass can therefore leave accuracy unchanged, but it cannot lower it —
 which is exactly what a first version of this stage did when a model answered without
 seeing the current template and "repaired" `user <*>` back into `user root`.
+
+The last two checks exist because a review answer is a **write**: it replaces the template
+the data plane already committed to, and unlike the batch path there is no alias to fall
+back on. `coverage` looks at three sampled lines with a token-level metric; `unsupported`
+looks at every recorded member with a whole-template match, so an answer that explains the
+three it was shown and orphans the fourth is refused. `collision` catches the case a
+per-cluster judgement cannot see — an answer that is right about its own cluster and also
+describes a sibling:
+
+```text
+cluster A  disk read <*> bytes from sda
+cluster B  disk read <*> bytes from sdb
+answer     disk read <*> bytes from <*>     ← correct for A, swallows B
+```
+
+Both refusals cost nothing but the tokens already spent: the cluster keeps the template
+Drain built, which is the measured baseline. `pipeline.stats.reviewUnsupported` and
+`reviewCollisions` count them separately, so a run tells you which gate fired.
 
 Cost control for review:
 
