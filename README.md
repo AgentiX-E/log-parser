@@ -3,7 +3,7 @@
 > A production-grade, composable intelligent log parsing engine for Node.js and Browser — built on TypeScript with dependency-injection-driven architecture.
 
 [![CI](https://github.com/AgentiX-E/log-parser/actions/workflows/ci.yml/badge.svg)](https://github.com/AgentiX-E/log-parser/actions/workflows/ci.yml)
-[![Benchmark Report](https://github.com/AgentiX-E/log-parser/actions/workflows/benchmark-report.yml/badge.svg)](https://agentix-e.github.io/log-parser/)
+[![SOTA Benchmark](https://github.com/AgentiX-E/log-parser/actions/workflows/sota-benchmark.yml/badge.svg)](https://agentix-e.github.io/log-parser/)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-blue)](https://www.typescriptlang.org/)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22-green)](https://nodejs.org/)
