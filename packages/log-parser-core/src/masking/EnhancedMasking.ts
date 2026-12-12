@@ -1,31 +1,137 @@
-import { MaskingInstruction, DEFAULT_MASKING_INSTRUCTIONS } from '@agentix-e/drain-ts';
-
 /**
- * Enhanced masking instructions extending drain-ts defaults.
+ * Ordered masking policy.
  *
- * Adds detection for hostnames, hostname:port pairs, bare hex strings,
- * and UUID variants that the default masking misses. These are critical
- * for closing the GA gap versus Drain3 on datasets like Proxifier and OpenStack.
+ * Masking quality depends on *order*, not only on the patterns. drain-ts applies
+ * instructions sequentially, so a broad rule that runs first makes every later,
+ * more specific rule unreachable. Upstream's extended list runs `NUM` before
+ * `BLOCK_ID` and `SYSLOG_NUM`, which makes both dead:
+ *
+ * ```text
+ * blk_38865049064139660   --NUM-->   blk_<NUM>     (<BLOCK_ID> can never fire)
+ * ```
+ *
+ * Loghub-2.0's oracle collapses the whole block identifier (`block <*>`), so that
+ * single ordering defect cost every HDFS line its parsing accuracy even though
+ * grouping stayed at 99.8%.
+ *
+ * This module therefore owns an explicitly ordered list, specificity first:
+ *
+ * ```text
+ * IP → BLOCK_ID → SYSLOG_NUM → UUID → EMAIL → PATH → HEX → HOSTNAME → NUM
+ * ```
+ *
+ * `NUM` is last because it is the broadest numeric rule; everything that can be
+ * recognised more precisely has already been recognised by then.
+ *
+ * `HOST_PORT` is deliberately *not* in the chain. Keeping `host:port` as one token
+ * while `ip:port` becomes two (`<IP>:<NUM>`) makes the two address families
+ * produce structurally different templates for the same oracle shape, and Loghub
+ * oracles write `… <*>:<*>` for both. Binding the port to its host is available to
+ * callers that compose their own list.
  */
 
-/** Hostname followed by optional port: db-primary.local, api.prod.example.com:8080 */
+import { MaskingInstruction, DEFAULT_MASKING_INSTRUCTIONS } from '@agentix-e/drain-ts';
+
+/** Dotted quad; a trailing `:port` is left to `NUM`, matching oracle templates. */
+export const IP_MASK = new MaskingInstruction(
+  String.raw`((?<=[^A-Za-z0-9])|^)(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})((?=[^A-Za-z0-9])|$)`,
+  'IP',
+);
+
+/**
+ * Hostname followed by a port, kept as one token: `db-primary.local:5432`.
+ *
+ * Exported for callers that want address:port as a single feature; not part of
+ * {@link ENHANCED_MASKING_INSTRUCTIONS} (see the note on the chain above).
+ */
+export const HOST_PORT_MASK = new MaskingInstruction(
+  String.raw`((?<=[^A-Za-z0-9])|^)([\w][\w.-]*\.[\w.-]+:\d+)((?=[^A-Za-z0-9])|$)`,
+  'HOST_PORT',
+);
+
+/**
+ * HDFS block identifier: `blk_38865049064139660`, `blk_-6952295868487656571`.
+ *
+ * Must run before any numeric rule, otherwise only the digits are masked and the
+ * `blk_` prefix survives as a literal, which no oracle template contains.
+ */
+export const BLOCK_ID_MASK = new MaskingInstruction(String.raw`\b(blk_[-\d]+)\b`, 'BLOCK_ID');
+
+/** Digits glued to an underscore: `node_12`, `worker_7`. */
+export const SYSLOG_NUM_MASK = new MaskingInstruction(String.raw`(?<=_)\d+\b`, 'SYSLOG_NUM');
+
+/** UUID in dashed or compact form. */
+export const UUID_MASK = new MaskingInstruction(
+  String.raw`((?<=[^A-Za-z0-9])|^)([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32})((?=[^A-Za-z0-9])|$)`,
+  'UUID',
+);
+
+/** E-mail address. */
+export const EMAIL_MASK = new MaskingInstruction(
+  String.raw`((?<=[^A-Za-z0-9])|^)([a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,})((?=[^A-Za-z0-9])|$)`,
+  'EMAIL',
+);
+
+/** Absolute filesystem path: `/var/log/app.log`. */
+export const PATH_MASK = new MaskingInstruction(String.raw`(?<![\w/])(?:/[\w.\-~%+]+)+/?`, 'PATH');
+
+/**
+ * Hexadecimal identifier.
+ *
+ * Requires either an explicit `0x` prefix or at least one letter, so that a plain
+ * decimal number is never reclassified as hex. Without that guard a value of
+ * seven digits in one line and nine in another would be masked as `<NUM>` and
+ * `<HEX>` respectively, splitting one template into two.
+ */
+export const HEX_MASK = new MaskingInstruction(
+  String.raw`\b(0[xX][0-9a-fA-F]+|(?=[0-9]*[a-fA-F])[0-9a-fA-F]{8,})\b`,
+  'HEX',
+);
+
+/**
+ * Hostname: `db-primary.local`, `api.prod.example.com`. A trailing port is left to
+ * `NUM` so that `host:port` and `ip:port` degrade to the same shape.
+ *
+ * Every label must be lowercase. Dotted *identifiers* — `dfs.FSNamesystem`,
+ * `NameSystem.addStoredBlock`, `java.lang.String` — are ubiquitous in JVM logs and
+ * match any naive hostname pattern; masking them destroys literal template text
+ * and zeroes parsing accuracy on precisely the datasets that need it most.
+ * Hostnames in logs are conventionally lowercase and identifiers conventionally
+ * are not, which makes case a reliable discriminator.
+ */
 export const HOSTNAME_MASK = new MaskingInstruction(
-  String.raw`\b(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}(?::\d+)?\b`,
+  String.raw`(?<![\w.])\b((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24})(?![\w.])`,
   'HOSTNAME',
 );
 
-/** Bare hex strings (8+ hex chars, with or without 0x prefix) — critical for Proxifier. */
-export const BARE_HEX_MASK = new MaskingInstruction(String.raw`\b(?:0x)?[0-9a-fA-F]{8,}\b`, 'HEX');
+/** Decimal number, with sign. The broadest rule, therefore last. */
+export const NUM_MASK = new MaskingInstruction(
+  String.raw`((?<=[^A-Za-z0-9])|^)([\-\+]?\d+)((?=[^A-Za-z0-9])|$)`,
+  'NUM',
+);
 
-/** UUIDs without dashes. */
-export const UUID_NODASH_MASK = new MaskingInstruction(String.raw`\b[0-9a-fA-F]{32}\b`, 'UUID');
-
-/** Combined enhanced masking instructions. */
-export const ENHANCED_MASKING_INSTRUCTIONS: readonly MaskingInstruction[] = [
-  ...DEFAULT_MASKING_INSTRUCTIONS,
+/**
+ * The masking policy used whenever extended masking is requested.
+ *
+ * Frozen so that a caller cannot reorder it at runtime and silently reproduce the
+ * defect this list exists to fix.
+ */
+export const ENHANCED_MASKING_INSTRUCTIONS: readonly MaskingInstruction[] = Object.freeze([
+  IP_MASK,
+  BLOCK_ID_MASK,
+  SYSLOG_NUM_MASK,
+  UUID_MASK,
+  EMAIL_MASK,
+  PATH_MASK,
+  HEX_MASK,
   HOSTNAME_MASK,
-  BARE_HEX_MASK,
-  UUID_NODASH_MASK,
-];
+  NUM_MASK,
+]);
+
+/** Backwards-compatible alias for the hex instruction. */
+export const BARE_HEX_MASK = HEX_MASK;
+
+/** Backwards-compatible alias for the UUID instruction (both forms). */
+export const UUID_NODASH_MASK = UUID_MASK;
 
 export { DEFAULT_MASKING_INSTRUCTIONS };

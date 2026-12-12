@@ -1,0 +1,197 @@
+/**
+ * Masking policy tests.
+ *
+ * These cases are regression tests for defects found by benchmarking against the
+ * Loghub-2.0 oracle, not invented examples:
+ *
+ * - `blk_38865049064139660` was masked as `blk_<NUM>`, so every HDFS template kept
+ *   a literal `blk_` prefix that no oracle template contains (PA 0.0%), because
+ *   `NUM` ran before `BLOCK_ID`.
+ * - `dfs.FSNamesystem` and `NameSystem.addStoredBlock` were masked as hostnames,
+ *   destroying literal template text on every JVM-based dataset.
+ */
+import { describe, it, expect } from 'vitest';
+import {
+  BARE_HEX_MASK,
+  BLOCK_ID_MASK,
+  EMAIL_MASK,
+  ENHANCED_MASKING_INSTRUCTIONS,
+  HEX_MASK,
+  HOSTNAME_MASK,
+  HOST_PORT_MASK,
+  IP_MASK,
+  NUM_MASK,
+  PATH_MASK,
+  SYSLOG_NUM_MASK,
+  UUID_MASK,
+  UUID_NODASH_MASK,
+} from '../../src/masking/EnhancedMasking.js';
+
+/** Apply the policy exactly as drain-ts does: sequentially, in order. */
+function mask(line: string): string {
+  return ENHANCED_MASKING_INSTRUCTIONS.reduce(
+    (current, instruction) => instruction.mask(current, '<', '>'),
+    line,
+  );
+}
+
+describe('instruction order', () => {
+  it('runs the specificity-first order and ends with NUM', () => {
+    expect(ENHANCED_MASKING_INSTRUCTIONS.map((instruction) => instruction.maskName)).toStrictEqual([
+      'IP',
+      'BLOCK_ID',
+      'SYSLOG_NUM',
+      'UUID',
+      'EMAIL',
+      'PATH',
+      'HEX',
+      'HOSTNAME',
+      'NUM',
+    ]);
+  });
+
+  it('contains exactly the exported instructions that belong to the policy', () => {
+    const members = ENHANCED_MASKING_INSTRUCTIONS.map((instruction) => instruction.maskName);
+    for (const [name, instruction] of [
+      ['IP', IP_MASK],
+      ['BLOCK_ID', BLOCK_ID_MASK],
+      ['SYSLOG_NUM', SYSLOG_NUM_MASK],
+      ['EMAIL', EMAIL_MASK],
+      ['PATH', PATH_MASK],
+      ['HOSTNAME', HOSTNAME_MASK],
+      ['NUM', NUM_MASK],
+    ] as const) {
+      expect(members).toContain(instruction.maskName);
+      expect(instruction.maskName).toBe(name);
+    }
+  });
+
+  it('keeps HOST_PORT out of the default chain', () => {
+    expect(ENHANCED_MASKING_INSTRUCTIONS).not.toContain(HOST_PORT_MASK);
+  });
+
+  it('is frozen against runtime reordering', () => {
+    expect(Object.isFrozen(ENHANCED_MASKING_INSTRUCTIONS)).toBe(true);
+  });
+
+  it('exposes the legacy aliases as the same instruction', () => {
+    expect(BARE_HEX_MASK).toBe(HEX_MASK);
+    expect(UUID_NODASH_MASK).toBe(UUID_MASK);
+  });
+});
+
+describe('BLOCK_ID', () => {
+  it('collapses the whole block identifier, including its prefix', () => {
+    expect(mask('PacketResponder 1 for block blk_38865049064139660 terminating')).toBe(
+      'PacketResponder <NUM> for block <BLOCK_ID> terminating',
+    );
+  });
+
+  it('handles negative block ids', () => {
+    expect(mask('Received block blk_-6952295868487656571')).toBe('Received block <BLOCK_ID>');
+  });
+
+  it('leaves a bare blk_ token untouched', () => {
+    expect(mask('blk_ is not an id')).toBe('blk_ is not an id');
+  });
+});
+
+describe('SYSLOG_NUM', () => {
+  it('masks digits glued to an underscore', () => {
+    expect(mask('worker_7 reported')).toBe('worker_<SYSLOG_NUM> reported');
+  });
+
+  it('does not fire on a plain number', () => {
+    expect(mask('count 42')).toBe('count <NUM>');
+  });
+});
+
+describe('HOSTNAME', () => {
+  it('masks a lowercase hostname', () => {
+    expect(mask('connecting to db-primary.local')).toBe('connecting to <HOSTNAME>');
+  });
+
+  it('masks a lowercase hostname and leaves the port to NUM', () => {
+    expect(mask('connecting to api.prod.example.com:8080')).toBe('connecting to <HOSTNAME>:<NUM>');
+  });
+
+  it.each([
+    'dfs.FSNamesystem',
+    'NameSystem.addStoredBlock',
+    'java.lang.String',
+    'org.apache.hadoop.ipc.Client',
+  ])('refuses to mask the dotted identifier %s', (identifier) => {
+    expect(mask(`at ${identifier}`)).toBe(`at ${identifier}`);
+  });
+
+  it('does not fire inside a longer dotted expression', () => {
+    expect(mask('.example.com.')).toBe('.example.com.');
+  });
+});
+
+describe('IP and HOST_PORT', () => {
+  it('masks a dotted quad and leaves the port to NUM', () => {
+    expect(mask('10.251.73.220:50010 is added')).toBe('<IP>:<NUM> is added');
+  });
+
+  it('can bind host and port into one token when a caller opts in', () => {
+    expect(HOST_PORT_MASK.mask('db-01.eu-west.internal:5432', '<', '>')).toBe('<HOST_PORT>');
+  });
+});
+
+describe('HEX and UUID', () => {
+  it('masks 0x-prefixed hex', () => {
+    expect(mask('addr 0x7ffd1e')).toBe('addr <HEX>');
+  });
+
+  it('masks long mixed hex', () => {
+    expect(mask('hash deadbeef12')).toBe('hash <HEX>');
+  });
+
+  it('keeps a long decimal number numeric', () => {
+    expect(mask('size 67108864')).toBe('size <NUM>');
+  });
+
+  it('masks a dashed UUID as one token', () => {
+    expect(mask('id 9f4ef63a-11aa-4c3d-9f2b-0d1e2f3a4b5c end')).toBe('id <UUID> end');
+  });
+
+  it('masks a compact UUID', () => {
+    expect(mask('id 9f4ef63a11aa4c3d9f2b0d1e2f3a4b5c end')).toBe('id <UUID> end');
+  });
+});
+
+describe('EMAIL, PATH and NUM', () => {
+  it('masks an e-mail address', () => {
+    expect(mask('user admin@example.com logged in')).toBe('user <EMAIL> logged in');
+  });
+
+  it('masks an absolute path', () => {
+    expect(mask('open /var/log/app.log failed')).toBe('open <PATH> failed');
+  });
+
+  it('masks signed integers', () => {
+    expect(mask('delta -12 and +7')).toBe('delta <NUM> and <NUM>');
+  });
+
+  it('leaves ordinary prose alone', () => {
+    expect(mask('Service started successfully')).toBe('Service started successfully');
+  });
+
+  it('does not let a numeric rule eat an identifier suffix', () => {
+    expect(mask('Thread-3 exited')).toBe('Thread-<NUM> exited');
+  });
+});
+
+describe('end-to-end on a JVM log line', () => {
+  it('preserves class names and masks only the variables', () => {
+    const line =
+      'INFO dfs.FSNamesystem: BLOCK* NameSystem.addStoredBlock: blockMap updated: ' +
+      '10.251.73.220:50010 is added to blk_7128370237687728475 size 67108864';
+
+    expect(mask(line)).toBe(
+      'INFO dfs.FSNamesystem: BLOCK* NameSystem.addStoredBlock: blockMap updated: ' +
+        '<IP>:<NUM> is added to <BLOCK_ID> size <NUM>',
+    );
+  });
+});

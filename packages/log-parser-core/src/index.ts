@@ -19,6 +19,10 @@ export type {
   ParseSource,
   PipelineLayerConfig,
   PipelineStats,
+  PipelineBudget,
+  PartitioningMethod,
+  SamplingMethod,
+  LooseMatchPolicy,
 } from './pipeline/types.js';
 export { defaultPipelineConfig } from './pipeline/types.js';
 
@@ -38,6 +42,15 @@ export {
   HOSTNAME_MASK,
   BARE_HEX_MASK,
   UUID_NODASH_MASK,
+  IP_MASK,
+  HOST_PORT_MASK,
+  BLOCK_ID_MASK,
+  SYSLOG_NUM_MASK,
+  UUID_MASK,
+  EMAIL_MASK,
+  PATH_MASK,
+  HEX_MASK,
+  NUM_MASK,
 } from './masking/EnhancedMasking.js';
 
 // ── Classifier ──
@@ -165,6 +178,49 @@ export type {
   TunerEvalStep,
   WeeklyReplayResult,
 } from './optimization/index.js';
+
+// ── Benchmark harness ──
+export {
+  DEFAULT_PROMPT_SHARE,
+  ZERO_COST,
+  estimateCost,
+  resolvePricing,
+  formatDelta,
+  formatPercent,
+  formatTokens,
+  formatUsd,
+  gapToSota,
+  rankSystems,
+  renderDatasetMatrixMarkdown,
+  renderLeaderboardMarkdown,
+  ablationVariantFrom,
+  computeAblationDeltas,
+  renderAblationMarkdown,
+  sortByImpact,
+  BenchmarkAlignmentError,
+  runSuite,
+} from './benchmark/index.js';
+export type {
+  CostBreakdown,
+  CostInput,
+  LeaderboardOptions,
+  SotaGap,
+  SotaReference,
+  AblationDelta,
+  AblationOptions,
+  AblationVariant,
+  SuiteOptions,
+  SuiteProgress,
+  SuiteResult,
+  BenchmarkCorpus,
+  BenchmarkSystem,
+  DatasetFailure,
+  DatasetResult,
+  ParseRunResult,
+  RunUsage,
+  SystemFamily,
+  SystemResult,
+} from './benchmark/index.js';
 
 // ── Classification ──
 export {
