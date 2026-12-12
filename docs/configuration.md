@@ -19,23 +19,30 @@ const pipeline = new LogParserPipeline({
 
 ## Data plane (`drain`)
 
-| Option                  |   Default | What it does                                                                                 |
-| ----------------------- | --------: | -------------------------------------------------------------------------------------------- |
-| `engine`                | `'Drain'` | Clustering algorithm.                                                                        |
-| `simTh`                 |     `0.4` | Similarity needed to join an existing cluster. Higher = fewer merges.                        |
-| `depth`                 |       `4` | Prefix-tree depth (minimum 3).                                                               |
-| `maxChildren`           |     `100` | Fan-out per level.                                                                           |
-| `maxClusters`           |    `null` | LRU ceiling on clusters; `null` = unlimited.                                                 |
-| `extendedMasking`       |   `false` | Adds `BLOCK_ID`, `SYSLOG_NUM`, hostnames, more numeric forms. **Recommended for real logs.** |
-| `disableMasking`        |   `false` | Turns all masking off. Almost always wrong: it costs parsing accuracy.                       |
-| `enableAELSimilarity`   |   `false` | Cluster merging by aggregate similarity.                                                     |
-| `maxDiffRatio`          |         — | How much two members may differ before a merge is refused.                                   |
-| `enableAdjacentFusion`  |   `false` | Fuse adjacent placeholders.                                                                  |
-| `enableParamBinning`    |   `false` | Bin numeric parameters into ranges.                                                          |
-| `enableAffixPreserving` |   `false` | Keep affixes attached to placeholders (`core.<NUM>`).                                        |
-| `enableClusterMerge`    |   `false` | Enable the AEL merge pass.                                                                   |
-| `clusterMergePercent`   |         — | Share of clusters the merge pass may touch.                                                  |
-| `drainExtraDelimiters`  |         — | Additional delimiters, for formats with unusual punctuation.                                 |
+| Option                  |   Default | What it does                                                                     |
+| ----------------------- | --------: | -------------------------------------------------------------------------------- |
+| `engine`                | `'Drain'` | Clustering algorithm.                                                            |
+| `simTh`                 |     `0.4` | Similarity needed to join an existing cluster. Higher = fewer merges.            |
+| `depth`                 |       `4` | Prefix-tree depth (minimum 3).                                                   |
+| `maxChildren`           |     `100` | Fan-out per level.                                                               |
+| `maxClusters`           |    `null` | LRU ceiling on clusters; `null` = unlimited.                                     |
+| `extendedMasking`       |   `false` | Adds `BLOCK_ID`, UUID, PATH, HEX and hostnames. **Recommended for real logs.**   |
+| `disableMasking`        |   `false` | Turns all masking off. Almost always wrong: it costs parsing accuracy.           |
+| `maskingInstructions`   |         — | Your own ordered chain, applied instead of either preset. `[]` means no masking. |
+| `enableAELSimilarity`   |   `false` | Cluster merging by aggregate similarity.                                         |
+| `maxDiffRatio`          |         — | How much two members may differ before a merge is refused.                       |
+| `enableAdjacentFusion`  |   `false` | Fuse adjacent placeholders.                                                      |
+| `enableParamBinning`    |   `false` | Bin numeric parameters into ranges.                                              |
+| `enableAffixPreserving` |   `false` | Keep affixes attached to placeholders (`core.<NUM>`).                            |
+| `enableClusterMerge`    |   `false` | Enable the AEL merge pass.                                                       |
+| `clusterMergePercent`   |         — | Share of clusters the merge pass may touch.                                      |
+| `drainExtraDelimiters`  |         — | Additional delimiters, for formats with unusual punctuation.                     |
+
+> Masking is the largest deterministic lever: removing the whole chain costs 35.3pp of macro
+> FTA over 16 Loghub-2.0 corpora, and `NUM` alone is worth 27.6pp. Every rule in the chain is
+> justified by a per-rule ablation (`benchmark/masking-ablation.ts`), which is why `SYSLOG_NUM`
+> is no longer there — it only ever cost accuracy. Pass `maskingInstructions` to replace the
+> chain wholesale; `extendedMasking` and `disableMasking` are then ignored.
 
 > `simTh` is the single most consequential knob. Measured over 16 Loghub-2.0 corpora, macro
 > FTA is 57.8% at both 0.4 and 0.5, and 59.0% at 0.6: raising it helps because over-merging,
