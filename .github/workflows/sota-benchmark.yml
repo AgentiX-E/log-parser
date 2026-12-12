@@ -46,6 +46,10 @@ on:
         description: 'Model id override, e.g. deepseek-reasoner (empty = repository variable)'
         default: ''
         required: false
+      label:
+        description: 'Experiment label used to key concurrency (empty = the model id)'
+        default: ''
+        required: false
       systems:
         description: 'Comma-separated system ids (see benchmark/systems.ts)'
         default: 'drain-ts-default,engine,engine+llm,engine+llm-no-review,engine+llm-no-partitioning,engine+llm-random-sampling,engine+llm-no-reflection'
@@ -58,10 +62,11 @@ permissions:
 # paid run, and a push cancelling it destroys money already spent (this happened
 # on the first per-cluster adoption run).
 concurrency:
-  # Keyed by event *and* by the model under test: a weak-model run and a
-  # strong-model run are independent experiments and must not cancel each other,
-  # while a second push on the same ref must still supersede the first.
-  group: sota-benchmark-${{ github.event_name }}-${{ inputs.model || 'default' }}-${{ github.ref }}
+  # Keyed by event and by experiment: two independent experiments must not cancel
+  # each other, while a repeated push or a repeated dispatch of the same experiment
+  # should. The label exists because keying on the model alone was not enough — it
+  # let a chat-model sweep cancel a chat-model confirmation run.
+  group: sota-benchmark-${{ github.event_name }}-${{ inputs.label || inputs.model || 'default' }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
