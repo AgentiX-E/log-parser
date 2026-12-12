@@ -76,6 +76,17 @@ export class TemplateRegistry {
   private readonly byClusterId = new Map<number, RegisteredTemplate>();
   private readonly buckets = new Map<string, Set<string>>();
   private readonly regexCache = new Map<string, TemplateRegex>();
+  /**
+   * How many live entries use each compiled regex.
+   *
+   * The cache is keyed by template text, and two clusters may legitimately hold
+   * the same template: a review answer can converge two clusters, and a merge can
+   * leave an alias behind. Dropping the regex when *one* of them is replaced
+   * uncompiled a template the other still needed, and the next lookup
+   * dereferenced `undefined` — the same failure shape as the retriever bug that
+   * killed three systems on BGL. Refcounted, it cannot happen by construction.
+   */
+  private readonly regexUsers = new Map<string, number>();
   private readonly retriever = new RagTemplateRetriever();
   private readonly mergeThreshold: number;
   private readonly maxCandidates: number;
@@ -145,8 +156,12 @@ export class TemplateRegistry {
       tokens,
     });
     // Compile the *typed* template: the strict tier must validate placeholder
-    // types, and the abstract form has thrown them away.
-    this.regexCache.set(entry.typedTemplate, new TemplateRegex(entry.typedTemplate));
+    // types, and the abstract form has thrown them away. Reuse the compiled
+    // regex when another entry already holds this exact template.
+    if (!this.regexCache.has(entry.typedTemplate)) {
+      this.regexCache.set(entry.typedTemplate, new TemplateRegex(entry.typedTemplate));
+    }
+    this.regexUsers.set(entry.typedTemplate, (this.regexUsers.get(entry.typedTemplate) ?? 0) + 1);
 
     return entry;
   }
@@ -260,6 +275,7 @@ export class TemplateRegistry {
     this.byClusterId.clear();
     this.buckets.clear();
     this.regexCache.clear();
+    this.regexUsers.clear();
     this.hits = 0;
     this.lookups = 0;
   }
@@ -270,7 +286,13 @@ export class TemplateRegistry {
     const tokens = tokenizeTemplate(entry.abstractTemplate);
     const key = bucketKey(tokens);
     this.buckets.get(key)?.delete(entry.id);
-    this.regexCache.delete(entry.typedTemplate);
+    const users = (this.regexUsers.get(entry.typedTemplate) ?? 1) - 1;
+    if (users <= 0) {
+      this.regexUsers.delete(entry.typedTemplate);
+      this.regexCache.delete(entry.typedTemplate);
+    } else {
+      this.regexUsers.set(entry.typedTemplate, users);
+    }
     this.retriever.removeTemplate(entry.id);
   }
 }

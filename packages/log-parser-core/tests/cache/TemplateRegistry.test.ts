@@ -183,3 +183,43 @@ describe('TemplateRegistry — empty and unmatched lookups', () => {
     expect(registry.decide('')).toEqual({ action: 'insert' });
   });
 });
+
+describe('TemplateRegistry — templates shared between clusters', () => {
+  /**
+   * Two clusters can legitimately hold the same typed template: two Drain clusters
+   * that merged into one event, or a review answer that converged two clusters.
+   * The compiled regex is keyed by template text, so replacing *one* of the two
+   * must not uncompile the template the other still needs. When it did, the next
+   * lookup dereferenced `undefined` and the whole run died.
+   */
+  it('keeps a shared compiled regex alive when one holder is re-registered', () => {
+    const registry = new TemplateRegistry();
+    registry.register({ clusterId: 1, typedTemplate: 'user <*> logged in' });
+    registry.register({ clusterId: 2, typedTemplate: 'user <*> logged in' });
+
+    registry.register({ clusterId: 1, typedTemplate: 'connection from <IP>' });
+
+    const survivor = registry.matchStrict('user root logged in');
+    expect(survivor?.clusterId).toBe(2);
+  });
+
+  it('drops the compiled regex once the last holder is gone', () => {
+    const registry = new TemplateRegistry();
+    registry.register({ clusterId: 1, typedTemplate: 'user <*> logged in' });
+    registry.register({ clusterId: 2, typedTemplate: 'user <*> logged in' });
+
+    registry.register({ clusterId: 1, typedTemplate: 'a <*> b' });
+    registry.register({ clusterId: 2, typedTemplate: 'c <*> d' });
+
+    expect(registry.matchStrict('user root logged in')).toBeNull();
+    expect(registry.size).toBe(2);
+  });
+
+  it('survives clearing and re-registering the same template', () => {
+    const registry = new TemplateRegistry();
+    registry.register({ clusterId: 1, typedTemplate: 'user <*> logged in' });
+    registry.clear();
+    registry.register({ clusterId: 1, typedTemplate: 'user <*> logged in' });
+    expect(registry.matchStrict('user alice logged in')?.clusterId).toBe(1);
+  });
+});
