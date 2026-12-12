@@ -47,6 +47,7 @@ describe('instruction order', () => {
       'PATH',
       'IP',
       'BLOCK_ID',
+      'BRACKET_ID',
       'UUID',
       'EMAIL',
       'HEX',
@@ -97,6 +98,37 @@ describe('instruction order', () => {
       expect(members).toContain(instruction.maskName);
       expect(instruction.maskName).toBe(name);
     }
+  });
+
+  it('masks the identifier inside brackets and keeps the brackets', () => {
+    // Thunderbird writes `any [Thunderbird_A8] datasource`; the annotation is
+    // `any [<*>] datasource`. Masking the whole `[…]` span loses the brackets, and
+    // leaving the identifier alone keeps a value in the template. Both cost every
+    // line of the event its parsing accuracy.
+    expect(mask('got not answer from any [Thunderbird_A8] datasource')).toBe(
+      'got not answer from any [<BRACKET_ID>] datasource',
+    );
+    expect(mask('Failed to renew lease for [DFSClient_NONMAPREDUCE_1234_1] for 60 seconds')).toBe(
+      'Failed to renew lease for [<BRACKET_ID>] for <NUM> seconds',
+    );
+    // A level tag carries no digit and no underscore, so it stays literal: masking
+    // it would collapse every severity into one template.
+    expect(mask('[ERROR] write failed')).toBe('[ERROR] write failed');
+    expect(mask('[WARN] write failed')).toBe('[WARN] write failed');
+    // Out of brackets this rule does not fire at all: the brackets are the signal.
+    expect(mask('lease DFSClient_NONMAPREDUCE_1234_1 now')).not.toContain('BRACKET_ID');
+  });
+
+  it('never masks a number that is already inside an angle bracket', () => {
+    // Proxifier writes `lifetime <1 sec`. A left boundary that accepts `<` masks the
+    // digit *inside* the comparison and produces `<<NUM>` — not a placeholder, but a
+    // malformed token the template compiler cannot match, which made the line
+    // unusable no matter what threshold was chosen.
+    expect(mask('lifetime <1 sec')).toBe('lifetime <1 sec');
+    expect(mask('wait <2.5 sec')).not.toContain('<<');
+    // Outside an angle bracket the rules fire as before.
+    expect(mask('lifetime 12 sec')).toBe('lifetime <NUM> sec');
+    expect(mask('wait 2.5 sec')).toBe('wait <NUM> sec');
   });
 
   it('keeps HOST_PORT out of the default chain', () => {

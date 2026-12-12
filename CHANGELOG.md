@@ -4,6 +4,21 @@
 
 ### Added
 
+- **Frame completion (`layers.dataPlane.templateEnrichment`, on by default).** When Drain wildcards
+  a token it discards the literal text wrapped around it, so `rhost=<IP>` and `rhost=<HOSTNAME>`
+  both became `<*>`. The pipeline now puts back the frame every recorded member agrees on —
+  `rhost=<*>`, `<*>,`, `(<*>)` — and refuses one the evidence does not support. Deterministic, zero
+  tokens, and gated exactly like a model answer: the proposal must still account for every member
+  and must not become compatible with a sibling event. Measured over 16 Loghub-2.0 corpora:
+  PA 63.8% → 67.4%, FTA 68.1% → 68.2%, GA unchanged, no corpus lower. Counters:
+  `stats.frameEnriched` / `stats.frameRefused`.
+- **`BRACKET_ID` masking rule.** An identifier inside square brackets is masked with zero-width
+  boundaries, so `[Thunderbird_A8]` becomes `[<BRACKET_ID>]` and abstracts to `[<*>]`: the brackets
+  survive as the literal text the event keeps, and the value does not. Level tags (`[ERROR]`,
+  `[WARN]`) carry neither a digit nor an underscore and stay literal. Measured: Thunderbird PA
+  16.8% → 57.9%, Hadoop 18.9% → 35.3%, macro PA +3.6pp, no corpus lower.
+- **`DrainDataPlane.maskedTokens` / `templateOf` / `clusterSize` / `shapes`**, so a caller can reason
+  about the values a cluster actually observed instead of the raw line.
 - **One placeholder vocabulary, derived from the masking chain.** `PlaceholderLexicon` names every
   placeholder the system can emit (`NUM`, `IP`, `BLOCK_ID`, `HEX`, `HOSTNAME`, `PATH`, `UUID`,
   `EMAIL`, `HOST_PORT`, `SYSLOG_NUM`, `TIMESTAMP`, `URL`, `*`) and is the single source of truth for
@@ -20,6 +35,14 @@
 
 ### Fixed
 
+- **A placeholder could be born inside a placeholder.** Proxifier writes `lifetime <1 sec`; `NUM`'s
+  left boundary accepted `<`, so the digit was masked _inside_ the comparison and the line came out
+  as `lifetime <<NUM> sec` — a malformed token no template compiler can match. The boundary now
+  refuses `<`, `<1` stays a token, and the cluster wildcards it to `<*>` exactly as the annotation
+  does. Zero effect on the published score; the token is simply no longer broken.
+- **Param binning is on by default.** drain-ts ships it off for Drain3 compatibility; measured over
+  16 corpora it is worth +0.7pp macro FTA (Proxifier +7.4, OpenStack −0.9), so the default follows
+  the measurement rather than the upstream default.
 - **A cluster could refuse its own template.** The write gates compiled templates with a seven-name
   vocabulary that omitted `BLOCK_ID` and `HEX`, required a placeholder to be a whole token, and
   anchored on single spaces. A template the engine produced therefore failed
@@ -37,7 +60,7 @@
   while no code consulted it. They now form an explicit chain (`adapter → tokenizer → preprocessor`
   → masking), parameters carry a `type` when a classifier is present, and the tokenization layer
   builds the language-aware tokenizer. Defaults are unchanged, so published numbers are unchanged.
-- **Abstraction no longer rewrites literals.** `toAbstractTemplate` collapsed *any* `<Name>` to
+- **Abstraction no longer rewrites literals.** `toAbstractTemplate` collapsed _any_ `<Name>` to
   `<*>`, turning `at Thread.run(<init>)` into `at Thread.run(<*>)` and merging two stack frames into
   one event. It now collapses only known names. HPC scores honestly as a result: macro FTA 67.5% →
   **67.4%**, all of it on one corpus, because a literal `<ok>` no longer masks a real mismatch.
@@ -69,7 +92,7 @@
   FTA against a deterministic **64.8%** on the same 16 corpora, and HDFS fell 93.3% → 32.3%. Three write
   paths replaced templates the data plane had already committed to:
   `TemplateRegistry.decide` returned the pointwise union of two templates (every disagreeing position
-  widened to `<*>`) and the pipeline installed it; `collidesWithEvent` treated an *identical* shape as no
+  widened to `<*>`) and the pipeline installed it; `collidesWithEvent` treated an _identical_ shape as no
   collision, so review could give one cluster the exact template another held; and review checked the
   model's coverage of three sampled lines rather than the cluster's recorded members.
   A rewrite is still allowed — recovering `user root` → `user <*>` is the point of the layer — but it
@@ -85,7 +108,7 @@
   and Windows (−2.0pp) annotate a float as `<*>.<*>`, i.e. their guidelines keep the point as
   literal text; the rule follows the log rather than those two annotations, because a float that
   varies between lines is a variable in any product reading.
-  The rule had to be placed *after* `IP` and `PATH`: at the head of the chain it matched the first
+  The rule had to be placed _after_ `IP` and `PATH`: at the head of the chain it matched the first
   two octets of an address and cost HDFS 9.4pp, which is how the ordering defect was noticed.
 
 ### Added

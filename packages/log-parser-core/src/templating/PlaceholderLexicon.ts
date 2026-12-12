@@ -76,6 +76,9 @@ const PLACEHOLDER_PATTERNS: Readonly<Record<string, string>> = {
   // ── Emitted by the default masking chain ──
   IP: String.raw`(?:\d{1,3}\.){3}\d{1,3}`,
   BLOCK_ID: String.raw`blk_[-\d]+`,
+  // An identifier that carries a digit or an underscore, which is what makes it a
+  // value rather than a level tag. The brackets around it are literal and stay.
+  BRACKET_ID: String.raw`[A-Za-z][\w.-]*(?:_|\d)[\w.-]*`,
   UUID: String.raw`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32}`,
   EMAIL: String.raw`[\w.+-]+@[\w-]+(?:\.[\w-]+)+`,
   // `0x`-prefixed, or at least four hex digits with a letter in them. The letter

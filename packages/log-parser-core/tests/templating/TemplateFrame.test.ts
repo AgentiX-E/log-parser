@@ -1,0 +1,143 @@
+/**
+ * Frame completion: what a wildcard must keep.
+ *
+ * Every case here is a template the engine actually produced on Loghub-2.0, or a
+ * near neighbour of one, because the rule exists to fix measurements rather than to
+ * satisfy an intuition. The two halves of the contract are:
+ *
+ * 1. a frame every observation shares is kept (`rhost=<*>`, `<*>,`, `(<*>)`);
+ * 2. a frame the observations do not share — or one that only describes the *shape*
+ *    of a value — is not invented (`<*>`, `<*>:<*>`).
+ */
+import { describe, it, expect } from 'vitest';
+import { enrichTemplateTokens, enrichWildcard } from '../../src/templating/TemplateFrame.js';
+import { PlaceholderLexicon } from '../../src/templating/PlaceholderLexicon.js';
+
+describe('enrichWildcard — key frames', () => {
+  it('keeps a key the observations agree on, whatever the value type', () => {
+    // OpenSSH, 384 lines: the engine wildcarded the whole token and lost `rhost=`.
+    expect(enrichWildcard(['rhost=<IP>', 'rhost=<HOSTNAME>'])).toBe('rhost=<*>');
+  });
+
+  it('keeps a key when only one value was observed', () => {
+    // The template already says the position varies; the sample being uniform does
+    // not make the key any less literal. OpenSSH's `user=` frame was lost to a rule
+    // that refused single-value evidence.
+    expect(enrichWildcard(['user=root'])).toBe('user=<*>');
+  });
+
+  it('refuses when the keys differ', () => {
+    expect(enrichWildcard(['rhost=<IP>', 'user=<HOSTNAME>'])).toBe('<*>');
+  });
+
+  it('refuses when an observation has no key at all', () => {
+    expect(enrichWildcard(['rhost=<IP>', '<HOSTNAME>'])).toBe('<*>');
+  });
+
+  it('refuses a key that would slice a value instead of a keyword', () => {
+    // `<NUM>:<NUM>` hides a placeholder before the `:`, so the "key" is a fragment
+    // of the value, not text the event spells out.
+    expect(enrichWildcard(['<NUM>:<NUM>', '<NUM>:<NUM>'])).toBe('<*>');
+  });
+
+  it('refuses a partly masked value whose masking did not close on a boundary', () => {
+    // Thunderbird's `msgid=<<NUM>.jA9J1UvC004306@eadmin1>,` — keeping `msgid=` here
+    // produced `msgid=<*>`, a template no annotation contains, and cost 0.6pp.
+    expect(enrichWildcard(['msgid=<<NUM>.jA9J1UvC004306@eadmin1>,'])).toBe('<*>');
+  });
+
+  it('refuses a key with nothing after it', () => {
+    expect(enrichWildcard(['rhost=', 'rhost='])).toBe('<*>');
+  });
+
+  it('does not treat a colon as a key separator', () => {
+    // Proxifier writes `localhost:80`; reading that as key `localhost:` turned one
+    // value into a frame and cost 1.5pp FTA.
+    expect(enrichWildcard(['<HOSTNAME>:<NUM>', '<HOSTNAME>:<NUM>'])).toBe('<*>');
+  });
+});
+
+describe('enrichWildcard — skeletons', () => {
+  it('keeps the delimiters around a single value', () => {
+    expect(enrichWildcard(['[<BRACKET_ID>]', '[<BRACKET_ID>]'])).toBe('[<*>]');
+    expect(enrichWildcard(['<IP>,', '<HOSTNAME>,'])).toBe('<*>,');
+    expect(enrichWildcard(['(<IP>)', '(<HOSTNAME>)'])).toBe('(<*>)');
+  });
+
+  it('cannot invent a delimiter the masking chain never isolated', () => {
+    // A frame is recovered from tokens, not from the raw line: `[Thunderbird_A8]` is
+    // one token with no placeholder in it, so there is no boundary here to keep. That
+    // case belongs to the masking chain (`BRACKET_ID`), and this test records the
+    // division of labour rather than a gap.
+    expect(enrichWildcard(['[Thunderbird_A8]', '[Thunderbird_B8]'])).toBe('<*>');
+  });
+
+  it('keeps literal text in front of a single value', () => {
+    // BGL: `dcbf.........<NUM>` — the dotted prefix is text, not value shape.
+    expect(enrichWildcard(['dcbf.........<NUM>', 'dcbf.........<NUM>'])).toBe('dcbf.........<*>');
+  });
+
+  it('refuses a frame that spans several values', () => {
+    // Proxifier's `lifetime 00:02` is a *shape*, and the oracle calls the whole
+    // token `<*>`.
+    expect(enrichWildcard(['<NUM>:<NUM>', '<NUM>:<NUM>'])).toBe('<*>');
+    expect(enrichWildcard(['<NUM>/<NUM>/<NUM>', '<NUM>/<NUM>/<NUM>'])).toBe('<*>');
+  });
+
+  it('refuses when the literal segments differ', () => {
+    expect(enrichWildcard(['a<IP>', 'b<IP>'])).toBe('<*>');
+  });
+
+  it('refuses when the segment count differs', () => {
+    expect(enrichWildcard(['<IP>,', '<IP>'])).toBe('<*>');
+  });
+
+  it('refuses when the same segments carry different numbers of placeholders', () => {
+    // `a<init>b` has the same three segments as `a<IP>b`, but `<init>` is literal
+    // text, so the two do not describe one frame.
+    expect(enrichWildcard(['a<IP>b', 'a<init>b'])).toBe('<*>');
+  });
+
+  it('refuses when a placeholder is literal text in one observation only', () => {
+    // `<init>` is not in the vocabulary, so `x[<init>]` has no placeholder at all
+    // while `x[<NUM>]` does. The two are not the same skeleton.
+    const lexicon = new PlaceholderLexicon([['NUM', String.raw`\d+`]]);
+    expect(lexicon.isPlaceholderToken('<init>')).toBe(false);
+    expect(enrichWildcard(['x[<init>]', 'x[<NUM>]'], lexicon)).toBe('<*>');
+  });
+
+  it('yields a bare wildcard when there is nothing observed', () => {
+    expect(enrichWildcard([])).toBe('<*>');
+    expect(enrichWildcard(['', ''])).toBe('<*>');
+  });
+});
+
+describe('enrichTemplateTokens', () => {
+  it('only rewrites wildcard positions', () => {
+    const tokens = ['session', 'from', '<*>', 'to', 'rhost=<*>', '<IP>'];
+    const members = [
+      ['session', 'from', 'a=1', 'to', 'rhost=<IP>', '<IP>'],
+      ['session', 'from', 'a=2', 'to', 'rhost=<HOSTNAME>', '<IP>'],
+    ];
+    expect(enrichTemplateTokens(tokens, members)).toEqual([
+      'session',
+      'from',
+      'a=<*>',
+      'to',
+      'rhost=<*>',
+      '<IP>',
+    ]);
+  });
+
+  it('leaves a position alone when a member is shorter than the template', () => {
+    // A member whose token count disagrees is not evidence for that position; the
+    // caller rejects such a cluster, and this function must not guess.
+    const tokens = ['a', '<*>'];
+    const members = [['a', 'x=1'], ['a']];
+    expect(enrichTemplateTokens(tokens, members)).toEqual(['a', 'x=<*>']);
+  });
+
+  it('returns the template unchanged when there is no wildcard', () => {
+    expect(enrichTemplateTokens(['a', 'b'], [['a', 'b']])).toEqual(['a', 'b']);
+  });
+});

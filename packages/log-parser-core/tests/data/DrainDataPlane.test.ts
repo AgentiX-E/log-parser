@@ -237,3 +237,47 @@ describe('DrainDataPlane — custom masking chain', () => {
     expect(template).toContain('250');
   });
 });
+
+describe('DrainDataPlane — evidence primitives', () => {
+  const LINES = [
+    'session opened uid=1000 rhost=10.1.2.3 done',
+    'session opened uid=1001 rhost=intranet.example.com done',
+  ];
+
+  it('exposes the masked tokens a cluster was actually built from', () => {
+    // `tokenize()` stops before masking. A caller reasoning about *observed values*
+    // at a template position needs the text the cluster saw, and that text is masked.
+    const plane = new DrainDataPlane();
+    expect(plane.tokenize(LINES[0]!)).toContain('rhost=10.1.2.3');
+    expect(plane.maskedTokens(LINES[0]!)).toContain('rhost=<IP>');
+  });
+
+  it('reports a cluster template, its size, and every shape', () => {
+    const plane = new DrainDataPlane();
+    const first = plane.train(LINES[0]!);
+    plane.train(LINES[1]!);
+
+    expect(plane.templateOf(first.templateId)).toEqual(plane.match(LINES[0]!)!.template.split(' '));
+    expect(plane.clusterSize(first.templateId)).toBe(2);
+    expect(plane.shapes()).toContainEqual({
+      clusterId: first.templateId,
+      tokens: plane.templateOf(first.templateId),
+    });
+  });
+
+  it('reports nothing for a cluster that does not exist', () => {
+    const plane = new DrainDataPlane();
+    expect(plane.templateOf(404)).toBeNull();
+    expect(plane.clusterSize(404)).toBe(0);
+  });
+
+  it('bins parameters by default', () => {
+    // Measured +0.7pp macro FTA over 16 corpora; a default that disagrees with the
+    // published number is a discrepancy waiting to be discovered by a user.
+    const plane = new DrainDataPlane();
+    expect(
+      (plane.miner.config as unknown as { enableParamBinning: boolean }).enableParamBinning,
+    ).toBe(true);
+    expect(new DrainDataPlane({ enableParamBinning: false }).miner.config).toBeDefined();
+  });
+});

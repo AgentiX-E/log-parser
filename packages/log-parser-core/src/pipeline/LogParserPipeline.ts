@@ -34,6 +34,7 @@ import { TemplateRegistry, type RegisteredTemplate } from '../cache/TemplateRegi
 import { GranularityCalibrator } from '../granularity/GranularityCalibrator.js';
 import type { GranularityConfig } from '../granularity/GranularityDistance.js';
 import { toAbstractTemplate } from '../templating/TemplateCanonicalizer.js';
+import { enrichTemplateTokens } from '../templating/TemplateFrame.js';
 import type { PlaceholderLexicon } from '../templating/PlaceholderLexicon.js';
 import type {
   ExtractedParam,
@@ -95,6 +96,10 @@ function mergeLayerConfig(partial: Partial<PipelineLayerConfig>): PipelineLayerC
     dataPlane: {
       ...base.dataPlane,
       ...partial.dataPlane,
+      templateEnrichment: {
+        ...base.dataPlane.templateEnrichment,
+        ...partial.dataPlane?.templateEnrichment,
+      },
       drain: partial.dataPlane?.drain
         ? { ...base.dataPlane.drain, ...partial.dataPlane.drain }
         : base.dataPlane.drain,
@@ -225,6 +230,17 @@ export class LogParserPipeline {
   private reviewedTemplates = 0;
   private reviewAccepted = 0;
   private adoptedClusters = 0;
+  private frameEnriched = 0;
+  private frameRefused = 0;
+  /**
+   * Template a cluster had before its frame was completed.
+   *
+   * Kept so a later batch can *widen* a frame back to `<*>` when a new member
+   * contradicts it. Without the original the enriched token reads as a constant and
+   * the position could never be reopened. Cleared when a review answer rewrites the
+   * cluster, because that template is the model's, not this stage's.
+   */
+  private readonly frameBase = new Map<number, readonly string[]>();
   private refusedClusters = 0;
   private reviewCollisions = 0;
   private reviewUnsupported = 0;
@@ -276,6 +292,7 @@ export class LogParserPipeline {
             maxChildren: this.config.dataPlane.drain.maxChildren,
             maxClusters: this.config.dataPlane.drain.maxClusters,
             extendedMasking: this.config.dataPlane.drain.extendedMasking,
+            enableParamBinning: this.config.dataPlane.drain.enableParamBinning,
           }
         : {});
     this.drain = new DrainDataPlane(drainConfig);
@@ -508,7 +525,11 @@ export class LogParserPipeline {
 
   /** Parse a batch of log messages efficiently. Synchronous — uses internal serialization. */
   parseBatch(logs: readonly string[]): LogParseResult[] {
-    return logs.map((log) => this.parseSync(log));
+    const results = logs.map((log) => this.parseSync(log));
+    // Deterministic and free, so it runs before the paid stages: a frame the
+    // engine can recover from its own evidence must not be bought from a model.
+    this.enrichTemplates();
+    return results;
   }
 
   /** Inference mode: classify logs without modifying state. */
@@ -816,6 +837,77 @@ export class LogParserPipeline {
   }
 
   /**
+   * Complete a wildcard with the literal frame its members share.
+   *
+   * Drain replaces a varying position with a bare `<*>`, which is right for a value
+   * and wrong for a value that arrives wrapped in fixed text: `rhost=<IP>` and
+   * `rhost=<HOSTNAME>` become `<*>` and the `rhost=` frame — literal text the event
+   * keeps — is gone. Across the 16 published corpora that single behaviour is the
+   * largest identified parsing-accuracy loss (5,300 of 11,739 wrong lines, of which
+   * the frame-discarding subset is 819 lines in Thunderbird alone).
+   *
+   * The rule is one-sided, like every other write in this pipeline: a proposal is
+   * installed only when
+   *
+   * 1. **every** recorded member is still accounted for by it, and
+   * 2. it does not become compatible with a sibling cluster's event.
+   *
+   * Both gates are the ones the review path already uses, so a frame that the
+   * evidence does not support is refused rather than guessed — the failure mode is
+   * "no gain", never "loss". Zero tokens: this stage reads evidence the pipeline
+   * already holds and never calls a provider.
+   */
+  private enrichTemplates(): void {
+    if (!this.config.dataPlane.enabled) return;
+    if (!this.config.dataPlane.templateEnrichment.enabled) return;
+    if (this.clusterLogs.size === 0) return;
+
+    const shapes: EventShape[] = this.drain.shapes();
+    const tokenize = (line: string): string[] => this.drain.tokenize(line);
+
+    for (const candidate of this.collectReviewCandidates()) {
+      const clusterId = candidate.clusterId;
+      const base = this.frameBase.get(clusterId) ?? this.drain.templateOf(clusterId);
+      if (base === null || base.length === 0) continue;
+
+      const members = candidate.logs.map((line) => this.drain.maskedTokens(line));
+      if (members.some((tokens) => tokens.length !== base.length)) continue;
+
+      const enriched = enrichTemplateTokens(base, members, this.lexicon);
+      this.frameBase.set(clusterId, base);
+      if (enriched.every((token, index) => token === base[index])) continue;
+
+      const proposal = enriched.join(' ');
+      // Coverage is checked against the *lines*, not against the masked tokens the
+      // proposal was derived from: a compiled template's placeholders are meant to
+      // match values, so handing it masked text asks `<NUM>` to match the literal
+      // string `<NUM>` and refuses every correct proposal.
+      const covered = selectAdoptionTargets(
+        proposal,
+        [{ clusterId, members: candidate.logs }],
+        this.lexicon,
+      );
+      if (!covered.includes(clusterId)) {
+        this.frameRefused++;
+        continue;
+      }
+      if (collidesWithEvent(proposal, tokenize, shapes, clusterId, this.lexicon)) {
+        this.frameRefused++;
+        continue;
+      }
+      if (!this.drain.retemplate(clusterId, enriched)) continue;
+
+      this.registry.register({ clusterId, typedTemplate: proposal });
+      this.cache.put({
+        id: `frame-${clusterId}`,
+        template: toAbstractTemplate(proposal, { lexicon: this.lexicon }),
+        tokens: enriched,
+      });
+      this.frameEnriched++;
+    }
+  }
+
+  /**
    * Settle the pending control-plane work.
    *
    * Two stages, in cost order: resolve the queued misses, then review the templates
@@ -1011,6 +1103,9 @@ export class LogParserPipeline {
       const tokens = this.drain.tokenize(decision.template);
       if (!this.drain.retemplate(candidate.clusterId, tokens)) continue;
 
+      // The model's template replaces this stage's frame, so the un-enriched form
+      // it was derived from is no longer a base to widen back to.
+      this.frameBase.delete(candidate.clusterId);
       this.registry.register({
         clusterId: candidate.clusterId,
         typedTemplate: decision.template,
@@ -1093,6 +1188,8 @@ export class LogParserPipeline {
       refusedClusters: this.refusedClusters,
       reviewCollisions: this.reviewCollisions,
       reviewUnsupported: this.reviewUnsupported,
+      frameEnriched: this.frameEnriched,
+      frameRefused: this.frameRefused,
       modelStats: totals.byModel.size > 0 ? new Map(totals.byModel) : undefined,
     };
   }
@@ -1178,6 +1275,8 @@ export class LogParserPipeline {
       this.refusedClusters = totals.refusedClusters ?? this.refusedClusters;
       this.reviewCollisions = totals.reviewCollisions ?? this.reviewCollisions;
       this.reviewUnsupported = totals.reviewUnsupported ?? this.reviewUnsupported;
+      this.frameEnriched = totals.frameEnriched ?? this.frameEnriched;
+      this.frameRefused = totals.frameRefused ?? this.frameRefused;
     }
 
     const alias = state.clusterAlias as Array<[number, number]> | undefined;

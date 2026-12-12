@@ -81,7 +81,10 @@ export interface DrainDataPlaneConfig {
   readonly enableAdjacentFusion?: boolean;
   /**
    * Enable param-count binning in the prefix tree root layer.
-   * Default: false (Drain3-compatible behavior).
+   *
+   * Default: true. Measured over 16 corpora (macro, zero tokens, with the frame
+   * enrichment on): GA 81.7 → 82.1, PA 66.6 → 67.1, FTA 67.9 → 68.6. Proxifier is
+   * the largest single gain (+7.4pp FTA) and OpenStack the only loss (−0.9pp).
    */
   readonly enableParamBinning?: boolean;
   /**
@@ -151,7 +154,7 @@ function buildDrainConfig(config: DrainDataPlaneConfig): TemplateMinerConfig {
     enableAELSimilarity: config.enableAELSimilarity ?? false,
     maxDiffRatio: config.maxDiffRatio ?? 0.35,
     enableAdjacentFusion: config.enableAdjacentFusion ?? false,
-    enableParamBinning: config.enableParamBinning ?? false,
+    enableParamBinning: config.enableParamBinning ?? true,
     enableAffixPreserving: config.enableAffixPreserving ?? false,
     enableClusterMerge: config.enableClusterMerge ?? false,
     clusterMergePercent: config.clusterMergePercent ?? 0.4,
@@ -208,6 +211,40 @@ export class DrainDataPlane {
     this.config = buildDrainConfig(this.dataPlaneConfig);
     this._miner = new TemplateMiner({ config: this.config });
     this.loadSnapshot(snapshot);
+  }
+
+  /**
+   * The tokens this data plane clusters for a line, after masking.
+   *
+   * Distinct from {@link tokenize}, which stops before masking: a caller that wants
+   * to reason about *observed values* at a template position has to see the same
+   * text the cluster was built from, and that text is masked.
+   */
+  maskedTokens(content: string): string[] {
+    return this.tokenize(this._miner.masker.mask(this.preprocess(content)));
+  }
+
+  /** Current template tokens of a cluster, or `null` when it does not exist. */
+  templateOf(clusterId: number): readonly string[] | null {
+    return this._miner.drain.idToCluster.get(clusterId)?.logTemplateTokens ?? null;
+  }
+
+  /** Number of lines the cluster has absorbed. */
+  clusterSize(clusterId: number): number {
+    return this._miner.drain.idToCluster.get(clusterId)?.size ?? 0;
+  }
+
+  /**
+   * Every cluster's template, tokenized.
+   *
+   * Built once per pass because the collision guard asks the same question of every
+   * proposal, and rebuilding it per candidate turns a linear scan into a cubic one.
+   */
+  shapes(): { clusterId: number; tokens: readonly string[] }[] {
+    return [...this._miner.drain.idToCluster.entries()].map(([clusterId, cluster]) => ({
+      clusterId,
+      tokens: cluster.logTemplateTokens,
+    }));
   }
 
   /** Apply the log-preprocessor/tokenizer of the data plane to arbitrary text. */

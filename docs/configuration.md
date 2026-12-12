@@ -22,42 +22,44 @@ const pipeline = new LogParserPipeline({
 
 ## Data plane (`drain`)
 
-| Option                  |   Default | What it does                                                                     |
-| ----------------------- | --------: | -------------------------------------------------------------------------------- |
-| `engine`                | `'Drain'` | Clustering algorithm.                                                            |
-| `simTh`                 |     `0.7` | Similarity needed to join an existing cluster. Higher = fewer merges.            |
-| `depth`                 |       `4` | Prefix-tree depth (minimum 3).                                                   |
-| `maxChildren`           |     `100` | Fan-out per level.                                                               |
-| `maxClusters`           |    `null` | LRU ceiling on clusters; `null` = unlimited.                                     |
-| `extendedMasking`       |    `true` | The measured chain (see below). On by default: worth 23.6pp of macro FTA over 16 corpora against the basic chain. |
-| `disableMasking`        |   `false` | Turns all masking off. Almost always wrong: it costs parsing accuracy.           |
-| `maskingInstructions`   |         — | Your own ordered chain, applied instead of either preset. `[]` means no masking. |
-| `enableAELSimilarity`   |   `false` | Cluster merging by aggregate similarity.                                         |
-| `maxDiffRatio`          |         — | How much two members may differ before a merge is refused.                       |
-| `enableAdjacentFusion`  |   `false` | Fuse adjacent placeholders.                                                      |
-| `enableParamBinning`    |   `false` | Bin numeric parameters into ranges.                                              |
-| `enableAffixPreserving` |   `false` | Keep affixes attached to placeholders (`core.<NUM>`).                            |
-| `enableClusterMerge`    |   `false` | Enable the AEL merge pass.                                                       |
-| `clusterMergePercent`   |         — | Share of clusters the merge pass may touch.                                      |
-| `drainExtraDelimiters`  |         — | Additional delimiters, for formats with unusual punctuation.                     |
+| Option                                        |   Default | What it does                                                                                                      |
+| --------------------------------------------- | --------: | ----------------------------------------------------------------------------------------------------------------- |
+| `engine`                                      | `'Drain'` | Clustering algorithm.                                                                                             |
+| `simTh`                                       |     `0.7` | Similarity needed to join an existing cluster. Higher = fewer merges.                                             |
+| `depth`                                       |       `4` | Prefix-tree depth (minimum 3).                                                                                    |
+| `maxChildren`                                 |     `100` | Fan-out per level.                                                                                                |
+| `maxClusters`                                 |    `null` | LRU ceiling on clusters; `null` = unlimited.                                                                      |
+| `extendedMasking`                             |    `true` | The measured chain (see below). On by default: worth 23.6pp of macro FTA over 16 corpora against the basic chain. |
+| `disableMasking`                              |   `false` | Turns all masking off. Almost always wrong: it costs parsing accuracy.                                            |
+| `maskingInstructions`                         |         — | Your own ordered chain, applied instead of either preset. `[]` means no masking.                                  |
+| `enableAELSimilarity`                         |   `false` | Cluster merging by aggregate similarity.                                                                          |
+| `maxDiffRatio`                                |         — | How much two members may differ before a merge is refused.                                                        |
+| `enableAdjacentFusion`                        |   `false` | Fuse adjacent placeholders.                                                                                       |
+| `enableParamBinning`                          |    `true` | Bin the prefix tree's root layer by parameter count. Worth +0.7pp macro FTA (Proxifier +7.4, OpenStack −0.9).     |
+| `enableAffixPreserving`                       |   `false` | Keep affixes attached to placeholders (`core.<NUM>`).                                                             |
+| `enableClusterMerge`                          |   `false` | Enable the AEL merge pass.                                                                                        |
+| `clusterMergePercent`                         |         — | Share of clusters the merge pass may touch.                                                                       |
+| `drainExtraDelimiters`                        |         — | Additional delimiters, for formats with unusual punctuation.                                                      |
+| `layers.dataPlane.templateEnrichment.enabled` |    `true` | Keep the literal frame a wildcard would discard (see below). Deterministic, zero tokens.                          |
 
-> Masking is the largest deterministic lever: removing the whole chain costs 47.9pp of macro
-> FTA over 16 Loghub-2.0 corpora (67.5% → 19.6%), and the basic preset instead of the enhanced
-> one costs 23.6pp (67.5% → 43.9%). Every rule is justified by a per-rule ablation
+> Masking is the largest deterministic lever: removing the whole chain costs 49.2pp of macro
+> FTA over 16 Loghub-2.0 corpora (68.8% → 19.6%), and the least valuable rule still in the chain
+> (`BRACKET_ID`) is worth 0.1pp of the mean while being worth 6.2pp on the two corpora that use
+> it. Every rule is justified by a per-rule ablation
 > (`benchmark/masking-ablation.ts`), which is why `SYSLOG_NUM` is no longer there — it only ever
 > cost accuracy. Pass `maskingInstructions` to replace the chain wholesale; `extendedMasking` and
 > `disableMasking` are then ignored.
 >
 > **Order is part of the policy.** The chain runs
-> `PATH → IP → BLOCK_ID → UUID → EMAIL → HEX → HOSTNAME → DECIMAL → NUM`, and `PATH` must stay
+> `PATH → IP → BLOCK_ID → BRACKET_ID → UUID → EMAIL → HEX → HOSTNAME → DECIMAL → NUM`, and `PATH` must stay
 > ahead of `IP`: a token that begins with `/` is a path, and letting `IP` claim the address first
 > leaves a dangling `/` in `src: /<IP>:<NUM>`, which no oracle template contains. Moving `PATH`
 > back after `IP` costs 3.3pp of macro FTA in the ablation harness and 4.2pp in the benchmark
 > harness, almost all of it on HDFS and Zookeeper.
 >
 > `DECIMAL` must run before `NUM` and after `IP`: `3.14` is one value, and an integer rule that
-> fires first turns it into `<NUM>.<NUM>` — three tokens for one event. It is worth 2.7pp of
-> macro FTA (64.8% → 67.5%), with Android (−1.4pp) and Windows (−2.0pp) losing because their
+> fires first turns it into `<NUM>.<NUM>` — three tokens for one event. It was worth 2.7pp of
+> macro FTA when it was added (64.8% → 67.5%), with Android (−1.4pp) and Windows (−2.0pp) losing because their
 > annotations treat the point as literal text.
 >
 > If a corpus parses badly, run `npx tsx benchmark/pa-diagnosis.ts --datasets <name>` before
@@ -71,6 +73,35 @@ const pipeline = new LogParserPipeline({
 > 0.8 measures highest and is deliberately not the default: OpenSSH holds 60.0% up to 0.80 and
 > collapses to 21.8% at 0.85, so the peak sits on a cliff. If your logs have many short messages
 > that differ in one word, raise it — and check the cluster count, because that cliff is real.
+
+### Frame completion (`layers.dataPlane.templateEnrichment`)
+
+When a token position varies, Drain replaces the whole token with `<*>`. That is right for a bare
+value and wrong for one that carries fixed text:
+
+```text
+observed   rhost=10.1.2.3            rhost=intranet.example.com
+template   <*>                        ← the `rhost=` frame is gone
+expected   rhost=<*>
+```
+
+Frame completion puts it back — but only from `key=` frames and from a single-value skeleton that
+every recorded observation agrees on, because a frame the evidence does not support is not a frame:
+
+| Observations                     | Result                                          |
+| -------------------------------- | ----------------------------------------------- |
+| `rhost=<IP>`, `rhost=<HOSTNAME>` | `rhost=<*>`                                     |
+| `<IP>,`, `<HOSTNAME>,`           | `<*>,`                                          |
+| `(<IP>)`, `(<HOSTNAME>)`         | `(<*>)`                                         |
+| `<NUM>:<NUM>`                    | `<*>` — a shape, not a frame                    |
+| `msgid=<<NUM>.x@y>,`             | `<*>` — the masking did not close on a boundary |
+| `rhost=<IP>`, `user=<HOSTNAME>`  | `<*>` — the keys disagree                       |
+
+It is deterministic and free (zero tokens). Measured over 16 corpora: PA 63.8% → 67.4%, FTA
+68.1% → 68.2%, grouping unchanged. Every proposal is verified against the cluster's own members
+and against sibling events before it is written, and the counters are in `pipeline.stats`
+(`frameEnriched`, `frameRefused`). It runs at the end of `parseBatch()`; `parse()` alone has no
+membership to reason from and leaves templates as Drain built them.
 
 ## Control plane (`layers.controlPlane`)
 
@@ -106,10 +137,10 @@ what it costs. `maxClusters × ceil(maxClustersPerCall⁻¹)` round-trips is the
 
 ## Tokenization
 
-| Option                           | Default | What it does                                                     |
-| -------------------------------- | ------- | ---------------------------------------------------------------- |
-| `tokenization.languageDetection` | `false` | Build the language-aware tokenizer and detect per line.          |
-| `tokenization.fallbackLanguage`  | `'en'`  | Language assumed when detection is off or inconclusive.          |
+| Option                           | Default | What it does                                            |
+| -------------------------------- | ------- | ------------------------------------------------------- |
+| `tokenization.languageDetection` | `false` | Build the language-aware tokenizer and detect per line. |
+| `tokenization.fallbackLanguage`  | `'en'`  | Language assumed when detection is off or inconclusive. |
 
 Both are opt-in. Detection costs a `franc-min` pass per line, and every published number is
 a whitespace-split run, so the engine does not pay for it unless asked. An injected
@@ -129,9 +160,9 @@ unchanged by their existence:
 
 ```ts
 const pipeline = new LogParserPipeline({
-  adapter: new AutoDetectAdapter(),          // JSON / syslog / Apache → payload only
-  tokenizer: new MultiLangTokenizer(),       // segments text that has no spaces
-  classifier: new VariableTypeClassifier(),  // types each extracted parameter
+  adapter: new AutoDetectAdapter(), // JSON / syslog / Apache → payload only
+  tokenizer: new MultiLangTokenizer(), // segments text that has no spaces
+  classifier: new VariableTypeClassifier(), // types each extracted parameter
   drain: { preprocessor: (line) => line.replace(/^\[[0-9]+\]\s*/, '') },
 });
 ```

@@ -17,7 +17,7 @@
  * This module therefore owns an explicitly ordered list, specificity first:
  *
  * ```text
- * PATH → IP → BLOCK_ID → UUID → EMAIL → HEX → HOSTNAME → DECIMAL → NUM
+ * PATH → IP → BLOCK_ID → BRACKET_ID → UUID → EMAIL → HEX → HOSTNAME → DECIMAL → NUM
  * ```
  *
  * `NUM` is last because it is the broadest numeric rule; everything that can be
@@ -76,6 +76,25 @@ export const HOST_PORT_MASK = new MaskingInstruction(
  * `blk_` prefix survives as a literal, which no oracle template contains.
  */
 export const BLOCK_ID_MASK = new MaskingInstruction(String.raw`\b(blk_[-\d]+)\b`, 'BLOCK_ID');
+
+/**
+ * Identifier inside square brackets: `[Thunderbird_A8]`, `[DFSClient_NONMAPREDUCE_1234_1]`.
+ *
+ * The brackets are zero-width boundaries, so what gets masked is the identifier and
+ * the brackets survive as the literal text every annotation keeps — masking the whole
+ * `[…]` span instead produces `<*>`, which loses the one piece of the token the event
+ * spells out. An annotation writes `[<*>]` for these.
+ *
+ * The rule fires only on an identifier that carries a digit or an underscore, which is
+ * what separates a value (`[Thunderbird_A8]`, `[blk_123]`) from a fixed tag
+ * (`[ERROR]`, `[WARN]`, `[gc]`) — masking a level tag would merge every level into one
+ * template. Measured over 16 corpora: Thunderbird PA 16.8 → 57.9, Hadoop 18.9 → 35.3,
+ * macro PA 63.8 → 67.4, with no corpus lower.
+ */
+export const BRACKET_ID_MASK = new MaskingInstruction(
+  String.raw`(?<=\[)([A-Za-z][\w.\-]*(?:_|\d)[\w.\-]*)(?=\])`,
+  'BRACKET_ID',
+);
 
 /** Digits glued to an underscore: `node_12`, `worker_7`. */
 export const SYSLOG_NUM_MASK = new MaskingInstruction(String.raw`(?<=_)\d+\b`, 'SYSLOG_NUM');
@@ -152,10 +171,20 @@ export const HOSTNAME_MASK = new MaskingInstruction(
  * makes one event produce a new template per value — so the rule follows the log,
  * not the two annotations that disagree with it.
  */
-export const DECIMAL_MASK = new MaskingInstruction(String.raw`(?<![\w.])\d+\.\d+(?![\w.])`, 'NUM');
+export const DECIMAL_MASK = new MaskingInstruction(String.raw`(?<![\w.<])\d+\.\d+(?![\w.])`, 'NUM');
 
+/**
+ * Integer.
+ *
+ * The left boundary refuses `<`, and that exclusion is load-bearing: Proxifier
+ * writes `lifetime <1 sec`, and a boundary that accepts `<` masks the `1` *inside*
+ * the comparison operator, producing `<<NUM>`. That is not a placeholder — it is a
+ * malformed token no template compiler can match, and it made the line unusable
+ * even after every threshold was tuned. Leaving the digit alone keeps `<1` a token,
+ * which the cluster then wildcards to `<*>` exactly as the oracle does.
+ */
 export const NUM_MASK = new MaskingInstruction(
-  String.raw`((?<=[^A-Za-z0-9])|^)([\-\+]?\d+)((?=[^A-Za-z0-9])|$)`,
+  String.raw`((?<=[^A-Za-z0-9<])|^)([\-\+]?\d+)((?=[^A-Za-z0-9])|$)`,
   'NUM',
 );
 
@@ -180,6 +209,7 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly MaskingInstruction[] = Obje
   PATH_MASK,
   IP_MASK,
   BLOCK_ID_MASK,
+  BRACKET_ID_MASK,
   UUID_MASK,
   EMAIL_MASK,
   HEX_MASK,

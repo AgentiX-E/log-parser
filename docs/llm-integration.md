@@ -128,9 +128,9 @@ A partition is a group of misses that looked similar to a clustering heuristic â
 claim that they are the same event. The model answers once per partition, and the pipeline
 then decides **per cluster** whether that answer applies:
 
-| Cluster | Adopted when | Otherwise |
-| ------- | ------------ | --------- |
-| any | every recorded member of the cluster matches the answer | the cluster keeps its Drain template and its own identity |
+| Cluster | Adopted when                                            | Otherwise                                                 |
+| ------- | ------------------------------------------------------- | --------------------------------------------------------- |
+| any     | every recorded member of the cluster matches the answer | the cluster keeps its Drain template and its own identity |
 
 Two consequences worth knowing before you tune anything:
 
@@ -163,16 +163,16 @@ Nothing in those lines varies, so no frequency heuristic can tell that `checkout
 value. A model that knows service names can. The pipeline therefore sends review requests
 with the current template attached, and judges the answer like this:
 
-| Check        | Rejected when                                                             |
-| ------------ | ------------------------------------------------------------------------- |
-| empty        | the answer carries no template                                            |
-| restructured | the token count changed (would move the cluster in the prefix tree)       |
-| unchanged    | the answer equals the current template                                    |
-| confidence   | `confidence < minConfidence`                                              |
-| coverage     | the answer explains < `minCoverage` of the cluster's own sampled members  |
-| narrowing    | the answer has **fewer** placeholders than the current template           |
-| unsupported  | the answer no longer matches **every recorded member** of the cluster     |
-| collision    | the answer also matches a **different** cluster's event                   |
+| Check        | Rejected when                                                            |
+| ------------ | ------------------------------------------------------------------------ |
+| empty        | the answer carries no template                                           |
+| restructured | the token count changed (would move the cluster in the prefix tree)      |
+| unchanged    | the answer equals the current template                                   |
+| confidence   | `confidence < minConfidence`                                             |
+| coverage     | the answer explains < `minCoverage` of the cluster's own sampled members |
+| narrowing    | the answer has **fewer** placeholders than the current template          |
+| unsupported  | the answer no longer matches **every recorded member** of the cluster    |
+| collision    | the answer also matches a **different** cluster's event                  |
 
 The narrowing rule is what makes review safe: it may generalise a template, never
 specialise it. A pass can therefore leave accuracy unchanged, but it cannot lower it â€”

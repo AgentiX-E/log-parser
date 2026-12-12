@@ -101,22 +101,22 @@ column of the _same row_, so line _i_ is always annotated by oracle _i_.
 Comparing to the literature only works on the same corpora and the same scale. These are the
 numbers this project compares itself to, and the reason each one is admissible:
 
-| System | Venue | Scale | GA | PA | FTA | Source |
-| --- | --- | --- | --- | --- | --- | --- |
-| AEL | ICSE'08 | Loghub-2k | 85.6% | 44.2% | 25.2% | LILAC Table 3 |
-| Drain | ICSE'17 | Loghub-2k | 84.3% | 46.8% | 28.2% | LILAC Table 3 |
-| UniParser | WWW'22 | Loghub-2k | 71.6% | 73.0% | 31.7% | LILAC Table 3 |
-| LogPPT | ICSE'23 | Loghub-2k | 61.2% | 73.6% | 47.8% | LILAC Table 3 |
-| LILAC | FSE'24 | Loghub-2k | 92.7% | 84.2% | 81.0% | LILAC Table 3 |
-| **log-parser (deterministic)** | — | 14 corpora | 82.0% | 64.2% | **67.1%** | this harness, 0 tokens |
-| **log-parser (deterministic)** | — | 16 corpora | 81.7% | 63.3% | **67.4%** | this harness, 0 tokens |
+| System                         | Venue   | Scale      | GA    | PA    | FTA       | Source                 |
+| ------------------------------ | ------- | ---------- | ----- | ----- | --------- | ---------------------- |
+| AEL                            | ICSE'08 | Loghub-2k  | 85.6% | 44.2% | 25.2%     | LILAC Table 3          |
+| Drain                          | ICSE'17 | Loghub-2k  | 84.3% | 46.8% | 28.2%     | LILAC Table 3          |
+| UniParser                      | WWW'22  | Loghub-2k  | 71.6% | 73.0% | 31.7%     | LILAC Table 3          |
+| LogPPT                         | ICSE'23 | Loghub-2k  | 61.2% | 73.6% | 47.8%     | LILAC Table 3          |
+| LILAC                          | FSE'24  | Loghub-2k  | 92.7% | 84.2% | 81.0%     | LILAC Table 3          |
+| **log-parser (deterministic)** | —       | 14 corpora | 82.5% | 73.9% | **68.7%** | this harness, 0 tokens |
+| **log-parser (deterministic)** | —       | 16 corpora | 82.1% | 72.4% | **68.8%** | this harness, 0 tokens |
 
-> **Why the deterministic baseline moved by 0.1pp.** Abstraction used to rewrite *any*
+> **Why the deterministic baseline moved by 0.1pp.** Abstraction used to rewrite _any_
 > angle-bracketed token to `<*>`, so a literal `<ok>` became a wildcard on both sides of the
 > comparison. HPC's annotation keeps `<ok>` literal in some positions and calls it `<*>` in
 > others; collapsing both sides made our template look like a match there. Abstraction now
 > collapses only names the masking chain actually emits, HPC scores honestly (−2.1pp on that
-> corpus), and macro FTA reads 67.4% instead of 67.5%. The alternative — keeping the collapse
+> corpus), and macro FTA read 67.4% instead of 67.5% at that baseline. The alternative — keeping the collapse
 > for scoring — was rejected: it turns a real template mismatch into a match, which is the one
 > thing a benchmark must not do.
 
@@ -164,6 +164,41 @@ turns the deltas into a verdict:
 Only `removable` authorises deletion. That rule is not decoration: a regex-based refinement
 stage measured exactly zero on all 16 corpora (its guard turned it into a no-op; without the
 guard it cost 6.8pp of macro PA), and it was removed rather than documented as a feature.
+
+### What the parsing-accuracy taxonomy bought
+
+`benchmark/pa-diagnosis.ts` explains every line whose template is wrong, and the explanation is
+actionable rather than descriptive:
+
+| Kind         | Wrong lines, before | after | Reading                                                       |
+| ------------ | ------------------: | ----: | ------------------------------------------------------------- |
+| `shape`      |               3,180 | 3,180 | the value spans several whitespace tokens; no threshold helps |
+| `over-mask`  |               5,300 | 2,373 | a literal the event keeps was replaced by a wildcard          |
+| `under-mask` |               1,043 | 1,044 | a value was kept as a literal                                 |
+| `literal`    |               2,216 | 2,224 | two aligned literals disagree                                 |
+| **total**    |              11,739 | 8,821 | out of 32,000 scored lines                                    |
+
+Two mechanisms produced that, both deterministic and both measured one at a time:
+
+| Mechanism                                            | What it does                                                                                                                                                                            | Δ macro                                          |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| **Frame completion** (`templating/TemplateFrame.ts`) | when a token position is wildcarded, keep the literal frame every observation shares — `rhost=<IP>` + `rhost=<HOSTNAME>` → `rhost=<*>`, `<IP>,` → `<*>,`, `(<IP>)` → `(<*>)`            | PA 63.8 → 67.4, FTA 68.1 → 68.2, GA flat         |
+| **`BRACKET_ID` mask**                                | mask the identifier _inside_ square brackets with zero-width boundaries, so `[Thunderbird_A8]` becomes `[<BRACKET_ID>]` and reads as `[<*>]` — the brackets survive, the value does not | PA 67.4 → 72.4, FTA 68.2 → 68.8, no corpus lower |
+| **Param binning**                                    | drain-ts's root-layer param-count binning, off by default upstream                                                                                                                      | FTA +0.7 (Proxifier +7.4, OpenStack −0.9)        |
+
+Two candidates were measured and rejected, and the numbers are kept so they are not retried:
+
+- **Punctuation-only skeletons** (`<*>:<*>` from `lifetime 00:02`): +28.3pp PA on Thunderbird,
+  but −1.5pp FTA on Proxifier, because `<*>:<*>` describes the _shape_ of a value rather than
+  text the event spells out. The rule now requires exactly one placeholder, which keeps the
+  first and refuses the second.
+- **Hyphenated lowercase hostnames** (`msra-sa-41` → `<HOSTNAME>`): −6.2pp macro FTA. Firing on
+  every `a-b` token destroys Proxifier (44.4 → 22.6) and OpenStack (67.5 → 25.8).
+
+The remaining `shape` bucket is the next target and it is a single cause: the oracle collapses a
+value that spans several whitespace tokens (an HTTP request line, a syslog date) into one `<*>`,
+while a whitespace tokenizer cannot. Masking rules can close part of it; the rest needs a
+multi-token variable, which is a modelling change rather than a threshold.
 
 ## Reproducing a published number
 
