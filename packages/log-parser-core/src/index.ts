@@ -91,19 +91,64 @@ export { ModelRouter } from './control/ModelRouter.js';
 export { PostProcessor } from './control/PostProcessor.js';
 export { SynLogTemplateRefiner } from './control/SynLogTemplateRefiner.js';
 export type { RefinementInput, RefinementResult } from './control/SynLogTemplateRefiner.js';
+export { BatchLLMParser, packGroups, estimateTokens } from './control/BatchLLMParser.js';
+export type {
+  BatchLLMParserConfig,
+  GroupParseOutcome,
+  SampleGroup,
+} from './control/BatchLLMParser.js';
+export { EntropyDppSampler, informationScores } from './control/EntropyDppSampler.js';
+export type { SampledIndex, SamplingStrategy } from './control/EntropyDppSampler.js';
+export { BudgetGuard, DEFAULT_MODEL_PRICING, TokenLedger } from './control/TokenLedger.js';
+export type {
+  BudgetDecision,
+  LlmCallInput,
+  LlmCallRecord,
+  LlmCallTier,
+  ModelPricing,
+  TokenBudget,
+  TokenLedgerTotals,
+} from './control/TokenLedger.js';
+
+// ── Template memory & matching ──
+export { TemplateRegistry } from './cache/TemplateRegistry.js';
+export type {
+  RefineDecision,
+  RegisteredTemplate,
+  TemplateRegistryOptions,
+} from './cache/TemplateRegistry.js';
+export { TemplateRegex, escapeRegExp } from './templating/TemplateRegex.js';
+export type { MatchTier, PlaceholderCategory } from './templating/TemplateRegex.js';
+export {
+  isPlaceholder,
+  isWildcard,
+  normalizeTemplateWhitespace,
+  templateIdentity,
+  toAbstractTemplate,
+  tokenizeTemplate,
+} from './templating/TemplateCanonicalizer.js';
 
 // ── Granularity ──
 export { GranularityDistance, GranularityCalibrator } from './granularity/index.js';
 export type { GranularityPreference, GranularityConfig } from './granularity/index.js';
 
 // ── Evaluation ──
-export { Evaluator, BenchmarkRunner, DatasetLoader, DATASET_NAMES } from './evaluation/index.js';
+export {
+  Evaluator,
+  BenchmarkRunner,
+  DatasetLoader,
+  DATASET_NAMES,
+  computeTemplateMetrics,
+  macroAverage,
+  TemplateMetricsInputError,
+} from './evaluation/index.js';
 export type {
   ParsedLogEntry,
   GroundTruthEntry,
   ParsingEvaluationResult,
   BenchmarkDataset,
   DatasetName,
+  TemplateMetrics,
 } from './evaluation/index.js';
 
 // ── Optimization ──

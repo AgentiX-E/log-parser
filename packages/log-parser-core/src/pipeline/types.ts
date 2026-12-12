@@ -34,18 +34,62 @@ export interface LogTemplate {
   readonly tokens: readonly string[];
 }
 
-/** Source of a parsed log result. */
+/**
+ * How a log line was matched.
+ *
+ * - `drain-strict` — the prefix tree matched an existing cluster.
+ * - `drain-loose` — a new cluster was created and the line is queued for semantic
+ *   confirmation; the template shown is the provisional one.
+ * - `drain-synlog` — the template came from SynLog-style refinement.
+ * - `cache-hit` — an existing LLM-derived template matched structurally, so no
+ *   LLM call was needed.
+ * - `llm-extracted` — the template was produced by the LLM control plane.
+ * - `template-loose` — structure matched an existing template but a placeholder
+ *   type did not; adopted per `looseMatchPolicy`.
+ */
 export type ParseSource =
-  'drain-strict' | 'drain-loose' | 'drain-synlog' | 'cache-hit' | 'llm-extracted';
+  | 'drain-strict'
+  | 'drain-loose'
+  | 'drain-synlog'
+  | 'cache-hit'
+  | 'template-loose'
+  | 'llm-extracted';
 
 /** Final parsed log result returned to consumers. */
 export interface LogParseResult {
   readonly logId: string;
+  /** Template as produced by the engine; may contain typed placeholders (`<IP>`). */
   readonly template: string;
+  /** Cluster / event identifier. Stable for the lifetime of the pipeline. */
   readonly templateId: number;
+  /**
+   * Abstract `<*>` form of {@link template}, i.e. every placeholder collapsed to
+   * the wildcard. Use this for cross-tool comparison, Loghub scoring and
+   * aggregation identities; use `template` when the placeholder type matters.
+   */
+  readonly abstractTemplate?: string;
   readonly parameters: readonly ExtractedParam[];
   readonly source: ParseSource;
   readonly confidence?: number;
+}
+
+/** How to partition cache misses before batching. */
+export type PartitioningMethod = 'dbscan' | 'hierarchical' | 'single';
+
+/** How to pick representative samples inside a partition. */
+export type SamplingMethod = 'entropy-dpp' | 'dpp' | 'similar' | 'random';
+
+/** What to do when a log structurally matches a known template but breaks a type. */
+export type LooseMatchPolicy = 'adopt' | 'llm';
+
+/** Hard LLM budget. Enforced before every round-trip. */
+export interface PipelineBudget {
+  /** Maximum cumulative tokens over the pipeline lifetime. */
+  readonly maxTotalTokens?: number;
+  /** Maximum number of LLM round-trips. */
+  readonly maxCalls?: number;
+  /** Maximum tokens per 1,000 processed lines. */
+  readonly maxTokensPerThousandLines?: number;
 }
 
 /** Pipeline-layer configuration switches and hyperparameters. */
@@ -62,26 +106,37 @@ export interface PipelineLayerConfig {
     };
   };
   readonly controlPlane: {
+    /** Master switch. When false the control plane never calls an LLM. */
     readonly enabled: boolean;
     readonly batch: {
       readonly maxSize: number;
       readonly maxWaitMs: number;
+      /** Maximum partitions packed into one LLM round-trip. */
+      readonly maxClustersPerCall: number;
+      /** Maximum estimated prompt tokens per round-trip. */
+      readonly maxEstimatedTokensPerCall: number;
     };
     readonly partitioning: {
-      readonly method: 'dbscan' | 'meanshift' | 'hierarchical';
-      readonly dbscan?: {
+      readonly method: PartitioningMethod;
+      readonly dbscan: {
         readonly epsilon: number;
         readonly minPoints: number;
       };
+      /** Keep singleton (noise) points as their own group instead of dropping them. */
+      readonly keepNoiseAsSingletons: boolean;
     };
     readonly sampling: {
-      readonly method: 'dpp' | 'similar' | 'random';
+      readonly method: SamplingMethod;
       readonly samplesPerBatch: number;
     };
     readonly selfReflection: {
       readonly enabled: boolean;
       readonly maxIterations: number;
     };
+    /** Behaviour when only the loose tier matches. Default `adopt`. */
+    readonly looseMatchPolicy: LooseMatchPolicy;
+    /** Optional hard budget for LLM spend. */
+    readonly budget?: PipelineBudget;
   };
   readonly tokenization: {
     readonly languageDetection: boolean;
@@ -95,11 +150,21 @@ export interface PipelineStats {
   readonly drainHits: number;
   readonly drainMisses: number;
   readonly cacheHits: number;
+  /** Lines adopted through the loose tier (structure matched, type did not). */
+  readonly looseMatches: number;
   readonly llmCalls: number;
   readonly llmTokensConsumed: number;
   readonly templateCount: number;
   readonly cacheHitRate: number;
-  /** Per-model statistics when ModelRouter is configured. */
+  /** Tokens consumed per 1,000 processed lines. */
+  readonly tokensPerThousandLines: number;
+  /** Estimated USD cost per 1,000 processed lines, or null when unpriced. */
+  readonly costPerThousandLinesUsd: number | null;
+  /** LLM batches processed. */
+  readonly batches: number;
+  /** Number of LLM attempts suppressed by the budget guard. */
+  readonly budgetExhausted: number;
+  /** Per-model statistics when a router or several models are in play. */
   readonly modelStats?: ReadonlyMap<string, { calls: number; tokens: number }>;
 }
 
@@ -118,14 +183,23 @@ export function defaultPipelineConfig(): PipelineLayerConfig {
       },
     },
     controlPlane: {
-      enabled: false,
-      batch: { maxSize: 50, maxWaitMs: 5000 },
+      // Enabled by default only has an effect when an LLM provider is injected;
+      // without one there is nothing to call, and the pipeline stays at zero cost.
+      enabled: true,
+      batch: {
+        maxSize: 50,
+        maxWaitMs: 5000,
+        maxClustersPerCall: 8,
+        maxEstimatedTokensPerCall: 6000,
+      },
       partitioning: {
         method: 'dbscan',
         dbscan: { epsilon: 0.5, minPoints: 3 },
+        keepNoiseAsSingletons: true,
       },
-      sampling: { method: 'dpp', samplesPerBatch: 5 },
+      sampling: { method: 'entropy-dpp', samplesPerBatch: 5 },
       selfReflection: { enabled: true, maxIterations: 3 },
+      looseMatchPolicy: 'adopt',
     },
     tokenization: { languageDetection: true, fallbackLanguage: 'en' },
   };

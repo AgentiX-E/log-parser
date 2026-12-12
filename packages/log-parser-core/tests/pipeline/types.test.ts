@@ -7,9 +7,9 @@ describe('defaultPipelineConfig', () => {
     expect(config.dataPlane.enabled).toBe(true);
   });
 
-  it('returns controlPlane disabled by default', () => {
+  it('enables the control plane by default but makes it inert without a provider', () => {
     const config = defaultPipelineConfig();
-    expect(config.controlPlane.enabled).toBe(false);
+    expect(config.controlPlane.enabled).toBe(true);
   });
 
   it('has sensible drain defaults', () => {
@@ -35,7 +35,7 @@ describe('defaultPipelineConfig', () => {
 
   it('has sensible sampling defaults', () => {
     const config = defaultPipelineConfig();
-    expect(config.controlPlane.sampling.method).toBe('dpp');
+    expect(config.controlPlane.sampling.method).toBe('entropy-dpp');
     expect(config.controlPlane.sampling.samplesPerBatch).toBe(5);
   });
 

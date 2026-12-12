@@ -143,24 +143,66 @@ function buildDrainConfig(config: DrainDataPlaneConfig): TemplateMinerConfig {
  * - Param-count binning
  */
 export class DrainDataPlane {
-  readonly miner: TemplateMiner;
+  private _miner: TemplateMiner;
   private config: TemplateMinerConfig;
+  private dataPlaneConfig: DrainDataPlaneConfig;
 
   constructor(config: DrainDataPlaneConfig = {}) {
+    this.dataPlaneConfig = config;
     this.config = buildDrainConfig(config);
-    this.miner = new TemplateMiner({ config: this.config });
+    this._miner = new TemplateMiner({ config: this.config });
+  }
+
+  /** The underlying drain-ts template miner. */
+  get miner(): TemplateMiner {
+    return this._miner;
   }
 
   /**
    * Update the active Drain configuration.
    *
-   * Rebuilds the internal TemplateMiner with new parameters.
-   * Existing clusters are preserved via snapshot export/import.
+   * The previous implementation rebuilt the config object but never handed it to
+   * the miner, so `updateConfig()` was a no-op — a fact that silently invalidated
+   * every "runtime retuning" claim. The miner is now recreated with the *merged*
+   * configuration and the existing clusters are replayed into it, so partial
+   * updates do not reset unspecified fields to library defaults.
    */
   updateConfig(update: DrainDataPlaneConfig): void {
     const snapshot = this.saveSnapshot();
-    this.config = buildDrainConfig(update);
+    this.dataPlaneConfig = { ...this.dataPlaneConfig, ...update };
+    this.config = buildDrainConfig(this.dataPlaneConfig);
+    this._miner = new TemplateMiner({ config: this.config });
     this.loadSnapshot(snapshot);
+  }
+
+  /** Apply the log-preprocessor/tokenizer of the data plane to arbitrary text. */
+  tokenize(content: string): string[] {
+    return this._miner.drain.getContentAsTokens(content);
+  }
+
+  /**
+   * Replace the template of an existing cluster in place.
+   *
+   * Used by the control plane after the LLM (or a refiner) improves a cluster's
+   * template: keeping the cluster id means aggregation identities stay stable
+   * and the prefix tree does not accumulate near-duplicate clusters.
+   *
+   * @returns false when the token count changed, which would break the tree's
+   *   token-count layer; callers must then register a new cluster instead.
+   */
+  retemplate(clusterId: number, templateTokens: readonly string[]): boolean {
+    const cluster = this._miner.drain.idToCluster.get(clusterId);
+    if (!cluster) return false;
+    if (cluster.logTemplateTokens.length !== templateTokens.length) return false;
+
+    cluster.logTemplateTokens = [...templateTokens];
+    this._miner.drain.addSeqToPrefixTree(this._miner.drain.rootNode, cluster);
+    return true;
+  }
+
+  /** True when a cluster with this id exists. */
+  hasCluster(clusterId: number): boolean {
+    return this._miner.drain.idToCluster.has(clusterId);
   }
 
   /**

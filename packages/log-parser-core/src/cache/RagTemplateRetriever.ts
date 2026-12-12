@@ -26,6 +26,26 @@ export class RagTemplateRetriever {
     }
   }
 
+  /**
+   * Remove a template from every index.
+   *
+   * Registries replace a template when its cluster is refined; without removal
+   * the retriever would keep scoring stale near-duplicates and slowly leak.
+   */
+  removeTemplate(id: string): boolean {
+    const template = this.templates.get(id);
+    if (!template) return false;
+    this.templates.delete(id);
+    this.templateList = this.templateList.filter((entry) => entry.id !== id);
+    for (const token of template.tokens) {
+      const ids = this.tokenIndex.get(token);
+      if (!ids) continue;
+      ids.delete(id);
+      if (ids.size === 0) this.tokenIndex.delete(token);
+    }
+    return true;
+  }
+
   findSimilar(logTokens: readonly string[], threshold: number = 0.5): LogTemplate | null {
     let bestScore = 0;
     let bestTemplate: LogTemplate | null = null;
@@ -42,11 +62,53 @@ export class RagTemplateRetriever {
   }
 
   findTopK(logTokens: readonly string[], k: number): LogTemplate[] {
+    return this.rankBy(logTokens, k, false);
+  }
+
+  /**
+   * Rank candidates by overlap of **literal** tokens only.
+   *
+   * Placeholders are shared by almost every template, so including them in the
+   * similarity makes unrelated templates look 80% alike. For deciding whether
+   * two templates describe the same event, only static text carries signal.
+   */
+  findTopKLiteral(logTokens: readonly string[], k: number): LogTemplate[] {
+    return this.rankBy(logTokens, k, true);
+  }
+
+  private rankBy(logTokens: readonly string[], k: number, literalOnly: boolean): LogTemplate[] {
     const scored = this.templateList
-      .map((t) => ({ template: t, score: this.jaccardSimilarity(logTokens, t.tokens) }))
+      .map((t) => ({
+        template: t,
+        score: literalOnly
+          ? this.literalJaccard(logTokens, t.tokens)
+          : this.jaccardSimilarity(logTokens, t.tokens),
+      }))
       .sort((a, b) => b.score - a.score)
       .slice(0, k);
     return scored.map((s) => s.template);
+  }
+
+  /** Jaccard over non-placeholder tokens. */
+  literalJaccard(a: readonly string[], b: readonly string[]): number {
+    const literals = (tokens: readonly string[]): Set<string> => {
+      const set = new Set<string>();
+      for (const token of tokens) {
+        const isPlaceholder = token.length > 2 && token.startsWith('<') && token.endsWith('>');
+        if (!isPlaceholder) set.add(token);
+      }
+      return set;
+    };
+
+    const setA = literals(a);
+    const setB = literals(b);
+    if (setA.size === 0 && setB.size === 0) return 1;
+    let intersection = 0;
+    for (const token of setA) {
+      if (setB.has(token)) intersection++;
+    }
+    const union = setA.size + setB.size - intersection;
+    return union === 0 ? 1 : intersection / union;
   }
 
   get templateCount(): number {

@@ -1,0 +1,206 @@
+{
+  "source": "Loghub-2k Zookeeper (logpai/logparser)",
+  "license": "Loghub dataset (research use)",
+  "lines": [
+    {
+      "content": "Notification time out: 3200",
+      "template": "Notification time out: <*>"
+    },
+    {
+      "content": "Received connection request /10.10.34.11:45307",
+      "template": "Received connection request /<*>:<*>"
+    },
+    {
+      "content": "Send worker leaving thread",
+      "template": "Send worker leaving thread"
+    },
+    {
+      "content": "Interrupted while waiting for message on queue",
+      "template": "Interrupted while waiting for message on queue"
+    },
+    {
+      "content": "Send worker leaving thread",
+      "template": "Send worker leaving thread"
+    },
+    {
+      "content": "Connection broken for id 188978561024, my id = 1, error =",
+      "template": "Connection broken for id <*>, my id = <*>, error ="
+    },
+    {
+      "content": "Received connection request /10.10.34.13:57707",
+      "template": "Received connection request /<*>:<*>"
+    },
+    {
+      "content": "Connection broken for id 188978561024, my id = 1, error =",
+      "template": "Connection broken for id <*>, my id = <*>, error ="
+    },
+    {
+      "content": "Interrupted while waiting for message on queue",
+      "template": "Interrupted while waiting for message on queue"
+    },
+    {
+      "content": "Send worker leaving thread",
+      "template": "Send worker leaving thread"
+    },
+    {
+      "content": "Send worker leaving thread",
+      "template": "Send worker leaving thread"
+    },
+    {
+      "content": "Connection broken for id 188978561024, my id = 1, error =",
+      "template": "Connection broken for id <*>, my id = <*>, error ="
+    },
+    {
+      "content": "Received connection request /10.10.34.11:45382",
+      "template": "Received connection request /<*>:<*>"
+    },
+    {
+      "content": "Connection broken for id 188978561024, my id = 1, error =",
+      "template": "Connection broken for id <*>, my id = <*>, error ="
+    },
+    {
+      "content": "Interrupted while waiting for message on queue",
+      "template": "Interrupted while waiting for message on queue"
+    },
+    {
+      "content": "Interrupting SendWorker",
+      "template": "Interrupting SendWorker"
+    },
+    {
+      "content": "Send worker leaving thread",
+      "template": "Send worker leaving thread"
+    },
+    {
+      "content": "Interrupting SendWorker",
+      "template": "Interrupting SendWorker"
+    },
+    {
+      "content": "Interrupted while waiting for message on queue",
+      "template": "Interrupted while waiting for message on queue"
+    },
+    {
+      "content": "Received connection request /10.10.34.11:45440",
+      "template": "Received connection request /<*>:<*>"
+    },
+    {
+      "content": "Sending DIFF",
+      "template": "Sending DIFF"
+    },
+    {
+      "content": "autopurge.snapRetainCount set to 3",
+      "template": "autopurge.snapRetainCount set to <*>"
+    },
+    {
+      "content": "Snapshotting: 0x300000dcd to /var/lib/zookeeper/version-2/snapshot.300000dcd",
+      "template": "Snapshotting: <*> to <*>"
+    },
+    {
+      "content": "Revalidating client: 0x14f05578bd80018",
+      "template": "Revalidating client: <*>"
+    },
+    {
+      "content": "Getting a snapshot from leader",
+      "template": "Getting a snapshot from leader"
+    },
+    {
+      "content": "FOLLOWING",
+      "template": "FOLLOWING"
+    },
+    {
+      "content": "FOLLOWING - LEADER ELECTION TOOK - 49",
+      "template": "FOLLOWING - LEADER ELECTION TOOK - <*>"
+    },
+    {
+      "content": "maxSessionTimeout set to -1",
+      "template": "maxSessionTimeout set to <*>"
+    },
+    {
+      "content": "Client attempting to renew session 0x24ed93119420016 at /10.10.34.13:37115",
+      "template": "Client attempting to renew session <*> at /<*>:<*>"
+    },
+    {
+      "content": "Notification: 3 (n.leader), 0xb0000007b (n.zxid), 0x2 (n.round), LOOKING (n.state), 3 (n.sid), 0xb (n.peerEPoch), FOLLOWING (my state)",
+      "template": "Notification: <*> (n.leader), <*> (n.zxid), <*> (n.round), LOOKING (n.state), <*> (n.sid), <*> (n.peerEPoch), FOLLOWING (my state)"
+    },
+    {
+      "content": "Notification: 3 (n.leader), 0x700000197 (n.zxid), 0x1 (n.round), LEADING (n.state), 3 (n.sid), 0x7 (n.peerEPoch), LOOKING (my state)",
+      "template": "Notification: <*> (n.leader), <*> (n.zxid), <*> (n.round), LEADING (n.state), <*> (n.sid), <*> (n.peerEPoch), LOOKING (my state)"
+    },
+    {
+      "content": "tickTime set to 2000",
+      "template": "tickTime set to <*>"
+    },
+    {
+      "content": "Have quorum of supporters; starting up and setting last processed zxid: 0xb00000000",
+      "template": "Have quorum of supporters; starting up and setting last processed zxid: <*>"
+    },
+    {
+      "content": "Notification: 2 (n.leader), 0xa0000009a (n.zxid), 0x1 (n.round), FOLLOWING (n.state), 1 (n.sid), 0xa (n.peerEPoch), LEADING (my state)",
+      "template": "Notification: <*> (n.leader), <*> (n.zxid), <*> (n.round), FOLLOWING (n.state), <*> (n.sid), <*> (n.peerEPoch), LEADING (my state)"
+    },
+    {
+      "content": "Follower sid: 3 : info : org.apache.zookeeper.server.quorum.QuorumPeer$QuorumServer@33557fe4",
+      "template": "Follower sid: <*> : info : org.apache.zookeeper.server.quorum.QuorumPeer$QuorumServer@<*>"
+    },
+    {
+      "content": "Notification: 2 (n.leader), 0xb00000084 (n.zxid), 0x2 (n.round), LOOKING (n.state), 1 (n.sid), 0xb (n.peerEPoch), LOOKING (my state)",
+      "template": "Notification: <*> (n.leader), <*> (n.zxid), <*> (n.round), LOOKING (n.state), <*> (n.sid), <*> (n.peerEPoch), LOOKING (my state)"
+    },
+    {
+      "content": "shutdown of request processor complete",
+      "template": "shutdown of request processor complete"
+    },
+    {
+      "content": "Reading snapshot /var/lib/zookeeper/version-2/snapshot.b00000084",
+      "template": "Reading snapshot <*>"
+    },
+    {
+      "content": "Follower sid: 3 : info : org.apache.zookeeper.server.quorum.QuorumPeer$QuorumServer@33557fe4",
+      "template": "Follower sid: <*> : info : org.apache.zookeeper.server.quorum.QuorumPeer$QuorumServer@<*>"
+    },
+    {
+      "content": "maxSessionTimeout set to -1",
+      "template": "maxSessionTimeout set to <*>"
+    },
+    {
+      "content": "Have quorum of supporters; starting up and setting last processed zxid: 0xb00000000",
+      "template": "Have quorum of supporters; starting up and setting last processed zxid: <*>"
+    },
+    {
+      "content": "Notification: 2 (n.leader), 0xa0000009a (n.zxid), 0x1 (n.round), FOLLOWING (n.state), 1 (n.sid), 0xa (n.peerEPoch), LEADING (my state)",
+      "template": "Notification: <*> (n.leader), <*> (n.zxid), <*> (n.round), FOLLOWING (n.state), <*> (n.sid), <*> (n.peerEPoch), LEADING (my state)"
+    },
+    {
+      "content": "shutdown of request processor complete",
+      "template": "shutdown of request processor complete"
+    },
+    {
+      "content": "First is 0x0",
+      "template": "First is <*>"
+    },
+    {
+      "content": "Reading snapshot /var/lib/zookeeper/version-2/snapshot.b00000084",
+      "template": "Reading snapshot <*>"
+    },
+    {
+      "content": "Sending DIFF",
+      "template": "Sending DIFF"
+    },
+    {
+      "content": "Notification: 3 (n.leader), 0x100001564 (n.zxid), 0x3 (n.round), FOLLOWING (n.state), 3 (n.sid), 0x2 (n.peerEPoch), FOLLOWING (my state)",
+      "template": "Notification: <*> (n.leader), <*> (n.zxid), <*> (n.round), FOLLOWING (n.state), <*> (n.sid), <*> (n.peerEPoch), FOLLOWING (my state)"
+    },
+    {
+      "content": "FOLLOWING",
+      "template": "FOLLOWING"
+    },
+    {
+      "content": "FOLLOWING - LEADER ELECTION TOOK - 49",
+      "template": "FOLLOWING - LEADER ELECTION TOOK - <*>"
+    },
+    {
+      "content": "Snapshotting: 0x300000dcd to /var/lib/zookeeper/version-2/snapshot.300000dcd",
+      "template": "Snapshotting: <*> to <*>"
+    }
+  ]
+}

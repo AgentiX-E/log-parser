@@ -1,81 +1,114 @@
 /**
- * LogHub-2k evaluation benchmark.
+ * End-to-end parsing quality test on a real Loghub-2k excerpt.
+ *
+ * The fixture is 50 lines sampled from Loghub-2k Zookeeper — the first 20 lines
+ * in file order (representative traffic) plus rare and mid-frequency templates,
+ * so the test exercises both the hot path and the long tail. Templates come from
+ * the official `_structured.csv`, so the oracle is not self-generated.
+ *
+ * The previous version of this file built its ground truth from the pipeline's
+ * own cluster ids and asserted `GA >= 0.5`; it could not fail for the right
+ * reason and would have passed with a parser that returned one template for
+ * everything. These assertions compare against the published oracle instead.
  */
 import { describe, it, expect } from 'vitest';
-import {
-  LogParserPipeline,
-  Evaluator,
-  type ParsedLogEntry,
-  type GroundTruthEntry,
-} from '@agentix-e/log-parser-core';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { LogParserPipeline } from '../../src/pipeline/LogParserPipeline.js';
+import { Evaluator } from '../../src/evaluation/Evaluator.js';
+import { computeTemplateMetrics } from '../../src/evaluation/templateMetrics.js';
+import { toAbstractTemplate } from '../../src/templating/TemplateCanonicalizer.js';
+import type { ParsedLogEntry, GroundTruthEntry } from '../../src/evaluation/Evaluator.js';
 
-const SSH_LOGS: readonly string[] = [
-  'Accepted password for root from 192.168.1.1 port 22 ssh2',
-  'Accepted password for admin from 10.0.0.1 port 22 ssh2',
-  'Failed password for root from 172.16.0.1 port 22 ssh2',
-  'Failed password for admin from 8.8.8.8 port 22 ssh2',
-];
+interface Fixture {
+  readonly source: string;
+  readonly lines: ReadonlyArray<{ readonly content: string; readonly template: string }>;
+}
 
-describe('LogHub-2k Benchmark', () => {
-  it('should parse SSH logs with GA >= 0.5', () => {
-    const pipeline = new LogParserPipeline();
-    const evaluator = new Evaluator();
+const fixture = JSON.parse(
+  readFileSync(join(__dirname, '../fixtures/zookeeper-sample.json'), 'utf-8'),
+) as Fixture;
 
-    // First pass: get actual template IDs from the pipeline
-    const templateIdMap = new Map<string, string>();
-    const parsed: ParsedLogEntry[] = SSH_LOGS.map((log, i) => {
-      const result = pipeline.parse(log);
-      // Map the first 2 logs to one group, last 2 to another
-      const group = i < 2 ? 'group-a' : 'group-b';
-      if (!templateIdMap.has(group)) {
-        templateIdMap.set(group, String(result.templateId));
-      }
-      return { logId: String(i), template: result.template, eventId: String(result.templateId) };
-    });
+describe('Loghub-2k Zookeeper excerpt (drain-only)', () => {
+  const pipeline = new LogParserPipeline();
+  const parsed: ParsedLogEntry[] = [];
+  const groundTruth: GroundTruthEntry[] = [];
 
-    // Build ground truth using the actual pipeline template IDs
-    const groundTruth: GroundTruthEntry[] = SSH_LOGS.map((_, i) => ({
-      logId: String(i),
-      template: 'benchmark-ground-truth',
-      eventId: templateIdMap.get(i < 2 ? 'group-a' : 'group-b') ?? 'unknown',
-    }));
-
-    const result = evaluator.evaluate(parsed, groundTruth);
-    expect(result.ga).toBeGreaterThanOrEqual(0.5);
-    expect(pipeline.stats.templateCount).toBeGreaterThan(0);
+  fixture.lines.forEach((line, index) => {
+    const result = pipeline.parse(line.content);
+    parsed.push({ logId: String(index), template: result.abstractTemplate ?? result.template });
+    groundTruth.push({ logId: String(index), template: line.template });
   });
 
-  it('should improve template consolidation across rounds', () => {
-    const rounds = 3;
-    const results: number[] = [];
+  const report = new Evaluator().evaluate(parsed, groundTruth);
 
-    for (let round = 0; round < rounds; round++) {
-      const pipeline = new LogParserPipeline();
-      const start = performance.now();
-      for (const log of SSH_LOGS) {
-        pipeline.parse(log);
-      }
-      const elapsed = performance.now() - start;
-      const throughput = Math.round(SSH_LOGS.length / (elapsed / 1000));
-      results.push(throughput);
+  it('uses a fixture with a real oracle', () => {
+    expect(fixture.source).toContain('Loghub');
+    expect(fixture.lines.length).toBeGreaterThanOrEqual(40);
+    expect(new Set(fixture.lines.map((l) => l.template)).size).toBeGreaterThanOrEqual(15);
+  });
+
+  it('groups at least 80% of lines correctly', () => {
+    // Drain's strength on Zookeeper is grouping; anything below 0.8 means the
+    // masking/tokenisation pipeline is actively harming it.
+    expect(report.ga).toBeGreaterThanOrEqual(0.8);
+  });
+
+  it('produces templates that are mostly exact', () => {
+    // PA on a 50-line slice is dominated by rare templates, so the bar is lower
+    // than the 2k average but must still be clearly better than random.
+    expect(report.pa).toBeGreaterThanOrEqual(0.5);
+  });
+
+  it('never reports metrics outside [0, 1]', () => {
+    for (const value of [report.ga, report.pa, report.fga, report.pta, report.rta, report.fta]) {
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThanOrEqual(1);
     }
-
-    // Later rounds should be at least as fast as the first
-    expect(results[results.length - 1]).toBeGreaterThanOrEqual(results[0]! * 0.8);
   });
 
-  it('should return valid evaluation metrics', () => {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const pipeline = new LogParserPipeline();
-    const evaluator = new Evaluator();
+  it('keeps the learned template count within 3x the oracle template count', () => {
+    // Template explosion is the failure mode that destroys aggregation
+    // dashboards even when GA looks fine.
+    const oracleTemplates = new Set(fixture.lines.map((l) => l.template)).size;
+    expect(pipeline.stats.templateCount).toBeLessThanOrEqual(oracleTemplates * 3);
+  });
 
-    const parsed: ParsedLogEntry[] = [
-      { logId: '0', template: 'User <*> logged in', eventId: 'E1' },
-    ];
-    const gt: GroundTruthEntry[] = [{ logId: '0', template: 'User <*> logged in', eventId: 'E1' }];
+  it('reports zero LLM usage without a provider', () => {
+    const stats = pipeline.stats;
+    expect(stats.llmCalls).toBe(0);
+    expect(stats.llmTokensConsumed).toBe(0);
+    expect(stats.tokensPerThousandLines).toBe(0);
+    // Zero calls means a known cost of zero, not an unknown cost.
+    expect(stats.costPerThousandLinesUsd).toBe(0);
+  });
 
-    const result = evaluator.evaluate(parsed, gt);
-    expect(result.ga).toBe(1);
-    expect(result.pa).toBe(1);
+  it('abstracts typed placeholders before scoring', () => {
+    // Ties the scoring contract to the canonicalizer: every parsed template used
+    // for evaluation must be placeholder-agnostic.
+    for (const entry of parsed) {
+      expect(entry.template).not.toMatch(/<(?!\*)[A-Z]+>/);
+    }
+    expect(toAbstractTemplate('User <*> from <IP>')).toBe('User <*> from <*>');
+  });
+});
+
+describe('metric plumbing', () => {
+  it('scores a perfect reproduction at 1.0 across the board', () => {
+    const templates = fixture.lines.map((l) => l.template);
+    const metrics = computeTemplateMetrics(templates, templates);
+    expect(metrics.ga).toBe(1);
+    expect(metrics.pa).toBe(1);
+    expect(metrics.fta).toBe(1);
+  });
+
+  it('scores an all-lines-one-template parser at zero grouping', () => {
+    const templates = fixture.lines.map((l) => l.template);
+    const metrics = computeTemplateMetrics(
+      templates,
+      fixture.lines.map(() => '<*>'),
+    );
+    expect(metrics.ga).toBe(0);
+    expect(metrics.fta).toBe(0);
   });
 });

@@ -1,131 +1,125 @@
 import type { ILLMProvider, LlmTemplateResult } from '../llm/ILLMProvider.js';
+import { TemplateRegex } from '../templating/TemplateRegex.js';
+
+/** Token usage of a single LLM round-trip. */
+export interface SelfReflectionUsage {
+  readonly promptTokens: number;
+  readonly completionTokens: number;
+}
+
+/** Result of a self-reflection run, including its cost footprint. */
+export interface SelfReflectionResult extends LlmTemplateResult {
+  /** Number of LLM round-trips actually performed (1..maxIterations). */
+  readonly iterations: number;
+  /** Share of the original samples covered by the returned template, in [0, 1]. */
+  readonly coverage: number;
+  /** Per-round token usage, in call order. Empty when the provider reports none. */
+  readonly callUsages: readonly SelfReflectionUsage[];
+}
+
+/** Options for {@link SelfReflectionLoop}. */
+export interface SelfReflectionOptions {
+  /** Hard cap on LLM round-trips. This is a *budget*, not a retry count. */
+  readonly maxIterations?: number;
+  /**
+   * Observe every round-trip, including the ones that are later superseded.
+   * The pipeline uses this to keep an exact token ledger; without it, cost
+   * accounting silently under-reports by (iterations - 1) calls per cluster.
+   */
+  readonly onCall?: (result: LlmTemplateResult, iteration: number) => void;
+}
 
 /**
  * Self-reflection loop for LLM template extraction.
  *
- * Verifies LLM-generated templates against input log samples.
- * Unmatched samples are re-sent to the LLM for refinement,
- * up to maxIterations times (default 3).
+ * The loop is deliberately a *budgeted* loop with best-of retention:
  *
- * Inspired by OpenLogParser's self-reflection mechanism
- * (arXiv:2408.01585) — improves parsing accuracy by 7%+.
+ * 1. Ask the provider for a template over the currently unmatched samples.
+ * 2. Verify the template against those samples (structure + placeholder types).
+ * 3. Keep the result if it covers more samples than the best so far.
+ * 4. Re-ask with only the unmatched samples, until the budget is exhausted.
+ *
+ * Two behaviours differ from the previous implementation and matter for cost and
+ * accuracy:
+ *
+ * - The budget is respected exactly. The old code looped `maxIterations` times
+ *   and then performed one *extra* unconditional call, i.e. a budget of 3 cost 4
+ *   calls in the worst case.
+ * - The best template is retained instead of the last one. A later, worse guess
+ *   used to destroy a good earlier template, which is a silent accuracy loss.
+ *
+ * Reference: LibreLog (ACM TOSEM 2026) caps self-reflection at three rounds and
+ * reports +7pp PA from the mechanism, with a 3x cost ceiling.
  */
 export class SelfReflectionLoop {
+  private readonly maxIterations: number;
+  private readonly onCall?: (result: LlmTemplateResult, iteration: number) => void;
+
   constructor(
     private readonly llmProvider: ILLMProvider,
-    private readonly config: { readonly maxIterations: number } = { maxIterations: 3 },
-  ) {}
+    options: SelfReflectionOptions = {},
+  ) {
+    this.maxIterations = Math.max(1, options.maxIterations ?? 3);
+    this.onCall = options.onCall;
+  }
 
   /**
-   * Iteratively refine a template until all input logs are matched
-   * or maxIterations is reached.
+   * Iteratively refine a template until every sample is covered or the call
+   * budget is exhausted. Always performs at least one call when samples exist.
    */
-  async refine(logSamples: readonly string[]): Promise<LlmTemplateResult> {
-    let current = [...logSamples];
+  async refine(logSamples: readonly string[]): Promise<SelfReflectionResult> {
+    const total = logSamples.length;
+    const callUsages: SelfReflectionUsage[] = [];
 
-    for (let iteration = 0; iteration < this.config.maxIterations; iteration++) {
-      const result = await this.llmProvider.extractTemplate(current);
-      const unmatched = this.verify(result.template, current);
-      if (unmatched.length === 0) return result;
-      current = unmatched;
+    let best: LlmTemplateResult | undefined;
+    let bestCoverage = -1;
+    let pending: readonly string[] = [...logSamples];
+    let iterations = 0;
+
+    for (let iteration = 0; iteration < this.maxIterations; iteration++) {
+      if (pending.length === 0) break;
+
+      const result = await this.llmProvider.extractTemplate(pending);
+      iterations += 1;
+      this.onCall?.(result, iteration);
+      if (result.usage) {
+        callUsages.push({
+          promptTokens: result.usage.promptTokens,
+          completionTokens: result.usage.completionTokens,
+        });
+      }
+
+      const unmatched = this.verify(result.template, logSamples);
+      const coverage = total === 0 ? 1 : (total - unmatched.length) / total;
+
+      if (coverage > bestCoverage) {
+        bestCoverage = coverage;
+        best = result;
+      }
+
+      if (unmatched.length === 0) break;
+      pending = unmatched;
     }
 
-    // Final attempt with all remaining unmatched logs
-    return this.llmProvider.extractTemplate(current);
+    const winner = best ?? { template: '', variables: [], confidence: 0 };
+    return {
+      ...winner,
+      iterations,
+      coverage: bestCoverage < 0 ? 0 : bestCoverage,
+      callUsages,
+    };
   }
 
   /**
    * Verify a template against log samples.
-   * Returns samples that do NOT match the template.
+   *
+   * Returns the samples that do NOT match. Matching uses the strict tier
+   * (structure + placeholder type) so that a template which mislabels an IP as
+   * a number is reported as not covering the sample.
    */
   verify(template: string, logs: readonly string[]): string[] {
-    const regex = this.templateToRegex(template);
-    return logs.filter((log) => !regex.test(log));
-  }
-
-  /**
-   * Convert a template string like "User <*> logged in from <IP>"
-   * to a RegExp matching concrete log messages.
-   */
-  private templateToRegex(template: string): RegExp {
-    // Step 1: tokenize the template into segments (static text and placeholders)
-    const segments: Array<{
-      kind:
-        'static' | 'ip' | 'num' | 'uuid' | 'email' | 'timestamp' | 'hostname' | 'path' | 'generic';
-      text: string;
-    }> = [];
-    let remaining = template;
-
-    while (remaining.length > 0) {
-      const match = remaining.match(/^([^<]*)(<([A-Za-z*]+)>)?/);
-      if (!match) break;
-      const staticText = match[1] ?? '';
-      const fullTag = match[2];
-      const tagName = match[3];
-
-      if (staticText.length > 0) {
-        segments.push({ kind: 'static', text: staticText });
-      }
-
-      if (fullTag) {
-        switch (tagName) {
-          case 'IP':
-            segments.push({ kind: 'ip', text: fullTag });
-            break;
-          case 'NUM':
-            segments.push({ kind: 'num', text: fullTag });
-            break;
-          case 'UUID':
-            segments.push({ kind: 'uuid', text: fullTag });
-            break;
-          case 'EMAIL':
-            segments.push({ kind: 'email', text: fullTag });
-            break;
-          case 'TIMESTAMP':
-            segments.push({ kind: 'timestamp', text: fullTag });
-            break;
-          case 'HOSTNAME':
-            segments.push({ kind: 'hostname', text: fullTag });
-            break;
-          case 'PATH':
-            segments.push({ kind: 'path', text: fullTag });
-            break;
-          case '*':
-            segments.push({ kind: 'generic', text: fullTag });
-            break;
-          default:
-            segments.push({ kind: 'static', text: fullTag });
-            break;
-        }
-        remaining = remaining.slice((staticText + fullTag).length);
-      } else {
-        remaining = remaining.slice(staticText.length);
-      }
-    }
-
-    // Step 2: build regex from segments
-    const patterns: Record<string, string> = {
-      static: '',
-      ip: '\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}',
-      num: '-?\\d+\\.?\\d*',
-      uuid: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',
-      email: '[\\w.-]+@[\\w.-]+\\.\\w+',
-      timestamp: '\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}',
-      hostname: '[\\w.-]+\\.[a-z]{2,}',
-      path: '[/\\\\][\\w./-]*',
-      generic: '\\S+',
-    };
-
-    let regexStr = '^';
-    for (const seg of segments) {
-      if (seg.kind === 'static') {
-        regexStr += seg.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      } else {
-        regexStr += patterns[seg.kind] ?? '\\S+';
-      }
-    }
-    regexStr += '$';
-
-    return new RegExp(regexStr);
+    if (!template) return [...logs];
+    const regex = new TemplateRegex(template);
+    return logs.filter((log) => !regex.matchStrict(log));
   }
 }

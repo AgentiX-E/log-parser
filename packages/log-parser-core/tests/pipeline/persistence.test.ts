@@ -59,10 +59,11 @@ describe('LogParserPipeline Persistence', () => {
     pipeline.parseBatch(LOGS.slice(0, 5));
     const state = pipeline.exportState();
 
-    expect(state.version).toBe('1.0.0');
+    expect(state.version).toBe('2.0.0');
     expect(state.drainSnapshot).toBeDefined();
-    expect(typeof state.totalProcessed).toBe('number');
-    expect(state.totalProcessed).toBe(5);
+    expect(Array.isArray(state.registry)).toBe(true);
+    const totals = state.totals as { totalProcessed: number };
+    expect(totals.totalProcessed).toBe(5);
   });
 
   it('deserialize with empty JSON creates fresh pipeline', () => {

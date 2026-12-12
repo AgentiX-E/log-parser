@@ -5,15 +5,23 @@ import type { MultiLangTokenizer } from '../preprocessing/MultiLangTokenizer.js'
 import type { LogInputAdapter } from '../preprocessing/adapters/LogInputAdapter.js';
 import type { VariableTypeClassifier } from '../classifier/VariableTypeClassifier.js';
 import { PartitioningEngine, type MissEvent } from '../control/PartitioningEngine.js';
-import { DppSampler } from '../control/DppSampler.js';
 import { MissAccumulator } from '../control/MissAccumulator.js';
-import { SelfReflectionLoop } from '../control/SelfReflectionLoop.js';
 import { ModelRouter } from '../control/ModelRouter.js';
+import {
+  BatchLLMParser,
+  type GroupParseOutcome,
+  type SampleGroup,
+} from '../control/BatchLLMParser.js';
+import { EntropyDppSampler } from '../control/EntropyDppSampler.js';
+import { PostProcessor } from '../control/PostProcessor.js';
+import { BudgetGuard, TokenLedger, type ModelPricing } from '../control/TokenLedger.js';
 import { AdaptiveTemplateCache } from '../cache/AdaptiveTemplateCache.js';
+import { TemplateRegistry } from '../cache/TemplateRegistry.js';
 import { GranularityCalibrator } from '../granularity/GranularityCalibrator.js';
 import type { GranularityConfig } from '../granularity/GranularityDistance.js';
 import { SynLogTemplateRefiner } from '../control/SynLogTemplateRefiner.js';
 import type { RefinementInput } from '../control/SynLogTemplateRefiner.js';
+import { toAbstractTemplate } from '../templating/TemplateCanonicalizer.js';
 import type { LogParseResult, PipelineLayerConfig, PipelineStats } from './types.js';
 import { defaultPipelineConfig } from './types.js';
 
@@ -43,13 +51,49 @@ export interface LogParserPipelineConfig {
   readonly adapter?: LogInputAdapter;
   /** Pre-configured variable type classifier (optional). */
   readonly classifier?: VariableTypeClassifier;
-  /**
-   * Drain engine configuration (drain-ts v1.1.0+).
-   *
-   * Controls engine selection (Drain vs JaccardDrain), extended masking,
-   * AEL similarity merging, adjacent fusion, and other low-level parameters.
-   */
+  /** Drain engine configuration (drain-ts v1.1+). */
   readonly drain?: DrainDataPlaneConfig;
+  /** Price table used for cost estimation in stats. Merged over the defaults. */
+  readonly pricing?: Readonly<Record<string, ModelPricing>>;
+  /** Detailed ledger capacity (ring buffer). Default 1000. */
+  readonly ledgerCapacity?: number;
+}
+
+/**
+ * Deep-merge layer config so that a partial `layers` object cannot drop nested
+ * defaults such as `batch.maxWaitMs` when the caller only overrides `maxSize`.
+ */
+function mergeLayerConfig(partial: Partial<PipelineLayerConfig>): PipelineLayerConfig {
+  const base = defaultPipelineConfig();
+  return {
+    dataPlane: {
+      ...base.dataPlane,
+      ...partial.dataPlane,
+      drain: partial.dataPlane?.drain
+        ? { ...base.dataPlane.drain, ...partial.dataPlane.drain }
+        : base.dataPlane.drain,
+    },
+    controlPlane: {
+      ...base.controlPlane,
+      ...partial.controlPlane,
+      batch: { ...base.controlPlane.batch, ...partial.controlPlane?.batch },
+      partitioning: {
+        ...base.controlPlane.partitioning,
+        ...partial.controlPlane?.partitioning,
+        dbscan: {
+          ...base.controlPlane.partitioning.dbscan,
+          ...partial.controlPlane?.partitioning?.dbscan,
+        },
+      },
+      sampling: { ...base.controlPlane.sampling, ...partial.controlPlane?.sampling },
+      selfReflection: {
+        ...base.controlPlane.selfReflection,
+        ...partial.controlPlane?.selfReflection,
+      },
+      budget: partial.controlPlane?.budget ?? base.controlPlane.budget,
+    },
+    tokenization: { ...base.tokenization, ...partial.tokenization },
+  };
 }
 
 /**
@@ -58,16 +102,15 @@ export interface LogParserPipelineConfig {
  * Composes the data plane (drain-ts), optional control plane (LLM),
  * and optional embedding layer into a single entry point.
  *
- * **Control plane wiring (I3)**:
- * When an llmProvider is injected, miss events from the data plane
- * are queued into a {@link MissAccumulator}. Batches flow through:
- *   MissAccumulator → PartitioningEngine → DppSampler → SelfReflectionLoop → Cache
- *
- * **DI-driven architecture**:
- * - ILLMProvider injected → LLM-enhanced mode
- * - ILLMProvider undefined → pure drain-ts mode (always available)
- * - IEmbeddingProvider injected → semantic embeddings in partitioning
- * - IEmbeddingProvider undefined → built-in TF-IDF (always available)
+ * **Cost model** (in order of impact):
+ * 1. The Drain prefix tree absorbs every line it already knows: zero LLM.
+ * 2. A learned template that matches loosely (structure identical, placeholder
+ *    type different) is adopted instead of being sent to the LLM.
+ * 3. Remaining misses are partitioned, sampled for information, and packed into
+ *    as few LLM round-trips as possible.
+ * 4. Only partitions whose template fails deterministic verification are
+ *    self-reflected, and never beyond `selfReflection.maxIterations`.
+ * 5. A budget guard can stop all of the above once a spend ceiling is reached.
  *
  * @example Pure drain-ts (zero LLM, zero network)
  * ```typescript
@@ -87,14 +130,25 @@ export class LogParserPipeline {
   private readonly classifier: VariableTypeClassifier | undefined;
   private readonly modelRouter?: ModelRouter;
 
-  // Control plane (wired when llmProvider is present)
+  // Control plane (wired when an LLM provider is present and enabled)
   private readonly accumulator?: MissAccumulator;
   private readonly partitioner?: PartitioningEngine;
-  private readonly sampler = new DppSampler();
+  private readonly batcher?: BatchLLMParser;
+  private readonly sampler = new EntropyDppSampler();
+
+  // Template memory and cost accounting
+  /** Registry is the single authority for learned templates. */
+  readonly registry = new TemplateRegistry();
+  /** Trie cache kept for exact-token lookups and backwards compatibility. */
   private readonly cache = new AdaptiveTemplateCache();
+  /** Exact per-call cost accounting. */
+  readonly ledger: TokenLedger;
+  private readonly budgetGuard: BudgetGuard;
 
   // SynLog refinement: track logs per drain cluster for refinement
   private readonly clusterLogs = new Map<number, string[]>();
+  /** Canonical cluster id per aliased cluster id. */
+  private readonly clusterAlias = new Map<number, number>();
 
   // Concurrency safety: serialize parse() calls through a promise chain
   private parseQueue: Promise<void> = Promise.resolve();
@@ -104,26 +158,22 @@ export class LogParserPipeline {
   private drainHits = 0;
   private drainMisses = 0;
   private cacheHits = 0;
-  private llmCalls = 0;
-  private llmTokensConsumed = 0;
-  private modelStats = new Map<string, { calls: number; tokens: number }>();
+  private looseMatches = 0;
+  private batches = 0;
+  private budgetExhausted = 0;
 
   // Granularity calibration (HITL)
   private readonly calibrator = new GranularityCalibrator();
 
-  // SynLogPlus-inspired template refiner (I1: wired into pipeline)
+  // SynLogPlus-inspired template refiner (optional post-pass)
   private readonly synLogRefiner = new SynLogTemplateRefiner();
 
   private nextLogId = 0;
 
   constructor(pipelineConfig: LogParserPipelineConfig = {}) {
-    // Resolve LLM provider: explicit provider > modelRouter > local/remote pair > none
     this.llmProvider = pipelineConfig.llmProvider ?? pipelineConfig.localLlmProvider ?? undefined;
-
     this.embeddingProvider = pipelineConfig.embeddingProvider;
 
-    // Auto-create ModelRouter when local + remote providers are given
-    // and no explicit modelRouter was provided.
     if (pipelineConfig.modelRouter) {
       this.modelRouter = pipelineConfig.modelRouter;
     } else if (pipelineConfig.localLlmProvider && pipelineConfig.remoteLlmProvider) {
@@ -134,15 +184,44 @@ export class LogParserPipeline {
     }
 
     this.classifier = pipelineConfig.classifier;
-    this.config = {
-      ...defaultPipelineConfig(),
-      ...pipelineConfig.layers,
-    };
-    this.drain = new DrainDataPlane(pipelineConfig.drain ?? {});
+    this.config = mergeLayerConfig(pipelineConfig.layers ?? {});
 
-    // Wire control plane when LLM provider is injected
-    if (this.llmProvider) {
-      this.partitioner = new PartitioningEngine(this.embeddingProvider);
+    // Explicit `drain` config wins; otherwise the layer config is the source of
+    // truth, so `layers.dataPlane.drain` is not a dead knob.
+    const drainConfig: DrainDataPlaneConfig =
+      pipelineConfig.drain ??
+      (this.config.dataPlane.drain
+        ? {
+            engine: this.config.dataPlane.drain.engine as DrainDataPlaneConfig['engine'],
+            simTh: this.config.dataPlane.drain.simTh,
+            depth: this.config.dataPlane.drain.depth,
+            maxChildren: this.config.dataPlane.drain.maxChildren,
+            maxClusters: this.config.dataPlane.drain.maxClusters,
+            extendedMasking: this.config.dataPlane.drain.extendedMasking,
+          }
+        : {});
+    this.drain = new DrainDataPlane(drainConfig);
+
+    this.ledger = new TokenLedger(pipelineConfig.ledgerCapacity ?? 1000, pipelineConfig.pricing);
+    this.budgetGuard = new BudgetGuard(this.config.controlPlane.budget ?? {}, this.ledger);
+
+    const controlPlaneActive =
+      this.llmProvider !== undefined && this.config.controlPlane.enabled === true;
+
+    if (controlPlaneActive) {
+      const partitioning = this.config.controlPlane.partitioning;
+      this.partitioner = new PartitioningEngine(this.embeddingProvider, {
+        method: partitioning.method,
+        epsilon: partitioning.dbscan.epsilon,
+        minPoints: partitioning.dbscan.minPoints,
+        keepNoiseAsSingletons: partitioning.keepNoiseAsSingletons,
+      });
+      this.batcher = new BatchLLMParser(this.llmProvider, this.ledger, {
+        maxGroupsPerCall: this.config.controlPlane.batch.maxClustersPerCall,
+        maxEstimatedTokensPerCall: this.config.controlPlane.batch.maxEstimatedTokensPerCall,
+        selfReflectionIterations: this.config.controlPlane.selfReflection.maxIterations,
+        disableSelfReflection: !this.config.controlPlane.selfReflection.enabled,
+      });
       this.accumulator = new MissAccumulator(
         {
           maxSize: this.config.controlPlane.batch.maxSize,
@@ -153,18 +232,12 @@ export class LogParserPipeline {
     }
   }
 
-  /**
-   * Parse a single log message. Synchronous for single-threaded use.
-   * For concurrent access, use {@link parseAsync}.
-   */
+  /** Parse a single log message. Synchronous for single-threaded use. */
   parse(logMessage: string): LogParseResult {
     return this.parseSync(logMessage);
   }
 
-  /**
-   * Concurrency-safe parse via internal serialization promise chain.
-   * Use when calling parse() from multiple concurrent contexts.
-   */
+  /** Concurrency-safe parse via internal serialization promise chain. */
   async parseAsync(logMessage: string): Promise<LogParseResult> {
     return new Promise((resolve) => {
       this.parseQueue = this.parseQueue.then(() => {
@@ -173,27 +246,63 @@ export class LogParserPipeline {
     });
   }
 
-  /**
-   * Synchronous parse implementation (internal use only).
-   */
+  /** Resolve a possibly aliased cluster id to its canonical form. */
+  private canonicalId(clusterId: number): number {
+    return this.clusterAlias.get(clusterId) ?? clusterId;
+  }
+
   private parseSync(logMessage: string): LogParseResult {
     this.totalProcessed++;
     const logId = String(this.nextLogId++);
 
+    // ── Data plane disabled: template memory is the only matcher ──
+    if (!this.config.dataPlane.enabled) {
+      const strict = this.registry.matchStrict(logMessage);
+      if (strict) {
+        this.cacheHits++;
+        return {
+          logId,
+          template: strict.typedTemplate,
+          abstractTemplate: strict.abstractTemplate,
+          templateId: strict.clusterId,
+          parameters: [],
+          source: 'cache-hit',
+        };
+      }
+      this.drainMisses++;
+      if (this.accumulator && this.budgetGuard.check(this.totalProcessed).allowed) {
+        this.accumulator.push({
+          logMessage,
+          tokens: this.drain.tokenize(logMessage),
+          timestamp: Date.now(),
+        });
+      }
+      return {
+        logId,
+        template: toAbstractTemplate(logMessage),
+        abstractTemplate: toAbstractTemplate(logMessage),
+        templateId: -1,
+        parameters: [],
+        source: 'drain-loose',
+      };
+    }
+
     const result = this.drain.train(logMessage);
 
     // Track log message for SynLog refinement per cluster
-    if (!this.clusterLogs.has(result.templateId)) {
-      this.clusterLogs.set(result.templateId, []);
-    }
-    this.clusterLogs.get(result.templateId)!.push(logMessage);
+    const logs = this.clusterLogs.get(result.templateId);
+    if (logs) logs.push(logMessage);
+    else this.clusterLogs.set(result.templateId, [logMessage]);
 
     if (result.kind === 'match') {
       this.drainHits++;
+      const canonical = this.canonicalId(result.templateId);
+      const known = this.registry.getByClusterId(canonical);
       return {
         logId,
-        template: result.template,
-        templateId: result.templateId,
+        template: known?.typedTemplate ?? result.template,
+        abstractTemplate: toAbstractTemplate(known?.typedTemplate ?? result.template),
+        templateId: canonical,
         parameters: result.parameters,
         source: 'drain-strict',
       };
@@ -201,40 +310,72 @@ export class LogParserPipeline {
 
     this.drainMisses++;
 
+    // Loose tier: identical structure, different placeholder type. Adopting the
+    // known template is cheaper than an LLM call and keeps the event identity.
+    const adoptLoose = this.config.controlPlane.looseMatchPolicy === 'adopt';
+    if (adoptLoose) {
+      const loose = this.registry.matchLoose(logMessage);
+      if (loose) {
+        this.looseMatches++;
+        this.clusterAlias.set(result.templateId, loose.clusterId);
+        return {
+          logId,
+          template: loose.typedTemplate,
+          abstractTemplate: loose.abstractTemplate,
+          templateId: loose.clusterId,
+          parameters: result.parameters,
+          source: 'template-loose',
+          confidence: 0.8,
+        };
+      }
+    }
+
     if (this.accumulator) {
       this.accumulator.push({
         logMessage,
         tokens: result.tokens,
         timestamp: Date.now(),
+        clusterId: result.templateId,
       });
     }
 
     return {
       logId,
       template: result.template,
+      abstractTemplate: toAbstractTemplate(result.template),
       templateId: result.templateId,
       parameters: result.parameters,
       source: 'drain-loose',
     };
   }
 
-  /**
-   * Parse a batch of log messages efficiently. Synchronous — uses internal serialization.
-   */
+  /** Parse a batch of log messages efficiently. Synchronous — uses internal serialization. */
   parseBatch(logs: readonly string[]): LogParseResult[] {
     return logs.map((log) => this.parseSync(log));
   }
 
-  /**
-   * Inference mode: classify logs without modifying state.
-   */
+  /** Inference mode: classify logs without modifying state. */
   match(logMessage: string): LogParseResult | null {
+    const strict = this.registry.matchStrict(logMessage);
+    if (strict) {
+      return {
+        logId: String(this.nextLogId++),
+        template: strict.typedTemplate,
+        abstractTemplate: strict.abstractTemplate,
+        templateId: strict.clusterId,
+        parameters: [],
+        source: 'cache-hit',
+      };
+    }
+
     const match = this.drain.match(logMessage);
     if (!match) return null;
+    const canonical = this.canonicalId(match.templateId);
     return {
       logId: String(this.nextLogId++),
       template: match.template,
-      templateId: match.templateId,
+      abstractTemplate: toAbstractTemplate(match.template),
+      templateId: canonical,
       parameters: [],
       source: 'drain-strict',
     };
@@ -243,86 +384,147 @@ export class LogParserPipeline {
   /**
    * Process a batch of miss events through the full control plane.
    *
-   * Pipeline: Cache check → Partition → DPP sample → LLM extract → Register
+   * Pipeline: strict-memory check → partition → information-aware sampling →
+   * packed batch extraction → deterministic post-processing → write-through to
+   * Drain + registry.
    */
   private async processControlBatch(batch: readonly MissEvent[]): Promise<void> {
-    if (!this.llmProvider || !this.partitioner) return;
+    if (!this.llmProvider || !this.partitioner || !this.batcher) return;
+    this.batches++;
 
-    // Step 1: Check adaptive cache for each miss event
+    const decision = this.budgetGuard.check(this.totalProcessed);
+    if (!decision.allowed) {
+      this.budgetExhausted++;
+      return;
+    }
+
+    // Step 1: templates learned since the line was queued may already cover it.
     const cacheMisses: MissEvent[] = [];
     for (const event of batch) {
-      const cached = this.cache.get(event.tokens);
-      if (cached) {
+      if (this.registry.matchStrict(event.logMessage)) {
         this.cacheHits++;
-      } else {
-        cacheMisses.push(event);
+        continue;
       }
+      if (this.cache.get(event.tokens)) {
+        this.cacheHits++;
+        continue;
+      }
+      cacheMisses.push(event);
     }
 
     if (cacheMisses.length === 0) return;
 
-    // Step 2: Partition cache misses into clusters
-    const clusters = await this.partitioner.partition(cacheMisses);
+    // Step 2: partition cache misses into clusters
+    const partitions = await this.partitioner.partition(cacheMisses);
+    if (partitions.length === 0) return;
 
-    // Step 3: For each cluster, sample representative logs and extract template
-    for (const cluster of clusters) {
-      const logMessages = cluster.map((e) => e.logMessage);
-      const sampleCount = this.config.controlPlane.sampling.samplesPerBatch;
+    // Step 3: information-aware sampling per partition
+    const sampleCount = this.config.controlPlane.sampling.samplesPerBatch;
+    const groups: SampleGroup[] = [];
+    const samplesByPartition = new Map<number, readonly string[]>();
 
-      // Select diverse representatives via DPP
-      let selected: readonly string[];
-      if (this.embeddingProvider && logMessages.length > sampleCount) {
-        const vecResult = await this.embeddingProvider.embed(logMessages);
-        const indices = this.sampler.sample(
-          vecResult.vectors.map((v) => Array.from(v)),
-          sampleCount,
-        );
-        selected = indices.map((i) => logMessages[i]!);
-      } else {
-        selected = logMessages.slice(0, sampleCount);
-      }
-
-      // Step 4: Self-reflection loop for template extraction (routed through ModelRouter)
-      const activeProvider = this.modelRouter?.select(selected) ?? this.llmProvider;
-      const modelId = activeProvider.modelId;
-
-      const reflector = new SelfReflectionLoop(
-        activeProvider,
-        this.config.controlPlane.selfReflection.enabled
-          ? { maxIterations: this.config.controlPlane.selfReflection.maxIterations }
-          : { maxIterations: 1 },
+    for (let index = 0; index < partitions.length; index++) {
+      const partition = partitions[index]!;
+      const messages = partition.map((event) => event.logMessage);
+      const vectors = this.embeddingProvider
+        ? (await this.embeddingProvider.embed(messages)).vectors.map((v) => Array.from(v))
+        : undefined;
+      const picks = this.sampler.select(
+        messages,
+        Math.min(sampleCount, messages.length),
+        vectors,
+        this.config.controlPlane.sampling.method,
       );
-      const result = await reflector.refine(selected);
+      const samples = picks.map((pick) => messages[pick.index]!);
+      samplesByPartition.set(index, samples);
+      groups.push({ partitionId: index, samples });
+    }
 
-      this.llmCalls++;
-      const existing = this.modelStats.get(modelId) ?? { calls: 0, tokens: 0 };
-      existing.calls++;
-      if (result.usage) {
-        const tokens = result.usage.promptTokens + result.usage.completionTokens;
-        this.llmTokensConsumed += tokens;
-        existing.tokens += tokens;
-      }
-      this.modelStats.set(modelId, existing);
+    // Step 4: route to a model, then extract templates in as few calls as possible
+    const allSamples = groups.flatMap((group) => group.samples);
+    const provider = this.modelRouter?.select(allSamples) ?? this.llmProvider;
+    const batcher =
+      provider === this.llmProvider
+        ? this.batcher
+        : new BatchLLMParser(provider, this.ledger, {
+            maxGroupsPerCall: this.config.controlPlane.batch.maxClustersPerCall,
+            maxEstimatedTokensPerCall: this.config.controlPlane.batch.maxEstimatedTokensPerCall,
+            selfReflectionIterations: this.config.controlPlane.selfReflection.maxIterations,
+            disableSelfReflection: !this.config.controlPlane.selfReflection.enabled,
+          });
 
-      // Step 5: Cache the extracted template AND register it back to drain-ts.
-      // Registering back to drain-ts is critical: subsequent logs matching
-      // this template hit drain directly, avoiding redundant LLM calls.
-      // Without this, every occurrence of the same pattern triggers a new
-      // LLM invocation.
-      const templateTokens = result.template.split(/\s+/).filter(Boolean);
-      this.cache.put({
-        id: `llm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        template: result.template,
-        tokens: templateTokens,
-      });
-      this.drain.registerTemplate(templateTokens);
+    const outcomes = await batcher.parseGroups(groups, {
+      batchId: `batch-${this.batches}`,
+      modelId: provider.modelId,
+    });
+
+    // Step 5: deterministic correction, then write-through to Drain and memory
+    for (let index = 0; index < outcomes.length; index++) {
+      const outcome = outcomes[index]!;
+      if (!outcome.template) continue;
+      this.applyOutcome(outcome, samplesByPartition.get(index) ?? [], partitions[index]!);
     }
   }
 
-  /**
-   * Flush any pending miss events in the accumulator.
-   * Call before shutting down to ensure all events are processed.
-   */
+  /** Correct, canonicalise and persist one extracted template. */
+  private applyOutcome(
+    outcome: GroupParseOutcome,
+    samples: readonly string[],
+    partition: readonly MissEvent[],
+  ): void {
+    const corrected = PostProcessor.correct(outcome.template, samples);
+    if (!corrected.template) return;
+
+    const tokens = this.drain.tokenize(corrected.template);
+    if (tokens.length === 0) return;
+
+    const decision = this.registry.decide(corrected.template);
+    let canonicalClusterId: number;
+
+    if (decision.action === 'merge') {
+      canonicalClusterId = decision.target.clusterId;
+      const mergedTokens = this.drain.tokenize(decision.merged);
+      this.drain.retemplate(canonicalClusterId, mergedTokens);
+      this.registry.register({
+        clusterId: canonicalClusterId,
+        typedTemplate: decision.merged,
+        id: decision.target.id,
+      });
+    } else {
+      const representative = partition[0]!;
+      const clusterId = representative.clusterId ?? -1;
+      const retemplated = clusterId >= 0 ? this.drain.retemplate(clusterId, tokens) : false;
+
+      if (retemplated) {
+        canonicalClusterId = clusterId;
+      } else {
+        canonicalClusterId = this.drain.registerTemplate(tokens);
+      }
+
+      this.registry.register({
+        clusterId: canonicalClusterId,
+        typedTemplate: corrected.template,
+      });
+    }
+
+    const registered = this.registry.getByClusterId(canonicalClusterId);
+    this.cache.put({
+      id: `llm-${canonicalClusterId}`,
+      template: registered?.abstractTemplate ?? toAbstractTemplate(corrected.template),
+      tokens,
+    });
+
+    // Every cluster that produced this partition converges onto one event id so
+    // that aggregation does not see one event split across several clusters.
+    for (const event of partition) {
+      const clusterId = event.clusterId;
+      if (clusterId === undefined) continue;
+      if (clusterId !== canonicalClusterId) this.clusterAlias.set(clusterId, canonicalClusterId);
+      if (clusterId !== canonicalClusterId) this.drain.retemplate(clusterId, tokens);
+    }
+  }
+
+  /** Flush any pending miss events in the accumulator. */
   async flush(): Promise<void> {
     await this.accumulator?.flush();
   }
@@ -332,23 +534,20 @@ export class LogParserPipeline {
    *
    * Applies the two-phase template refinement pipeline (regex anonymization
    * + cross-group constant verification) to every cluster with ≥4 samples.
-   * Refined templates are registered back to drain for subsequent parsing.
+   * Refined templates are written through to Drain and the registry.
    *
    * @returns Number of templates changed by refinement.
    */
   refineTemplates(): number {
     const refinementInputs: RefinementInput[] = [];
+    const clusterIds: number[] = [];
 
     for (const [clusterId, logs] of this.clusterLogs) {
-      if (logs.length < 4) continue; // Need enough samples per SynLogPlus algorithm
-      // Get current drain template for this cluster
+      if (logs.length < 4) continue;
       const drainTemplate = this.resolveClusterTemplate(clusterId);
       if (!drainTemplate) continue;
-
-      refinementInputs.push({
-        logs,
-        drainTemplate,
-      });
+      refinementInputs.push({ logs, drainTemplate });
+      clusterIds.push(clusterId);
     }
 
     if (refinementInputs.length === 0) return 0;
@@ -356,42 +555,33 @@ export class LogParserPipeline {
     const results = this.synLogRefiner.refine(refinementInputs);
     let changedCount = 0;
 
-    // Walk back: match refined results to cluster IDs via original refinementInputs order
-    let idx = 0;
-    for (const [, logs] of this.clusterLogs) {
-      if (logs.length < 4) continue;
-      const result = results[idx++];
-      if (!result || !result.changed) continue;
+    for (let index = 0; index < results.length; index++) {
+      const result = results[index];
+      const clusterId = clusterIds[index];
+      if (!result || !result.changed || clusterId === undefined) continue;
 
-      // Register refined template back to drain for future parsing
-      const refinedTokens = result.refinedTemplate.split(/\s+/).filter(Boolean);
-      this.drain.registerTemplate(refinedTokens);
-      changedCount++;
+      const tokens = this.drain.tokenize(result.refinedTemplate);
+      if (tokens.length === 0) continue;
+      if (this.drain.retemplate(clusterId, tokens)) {
+        this.registry.register({
+          clusterId,
+          typedTemplate: result.refinedTemplate,
+        });
+        changedCount++;
+      }
     }
 
     return changedCount;
   }
 
-  /**
-   * Resolve the current template string for a drain cluster ID.
-   * Falls back to token reconstruction from the drain state.
-   */
+  /** Resolve the current template string for a drain cluster ID. */
   private resolveClusterTemplate(clusterId: number): string | null {
-    // DrainDataPlane does not expose getTemplate(clusterId) directly.
-    // We reconstruct by matching: the drain.train() result gives us
-    // templateId → template mapping at parse time. Use the last logged
-    // template for this cluster from the tracking map.
-    // This is sufficient for SynLog refinement which only needs the
-    // original drain template as a baseline for comparison.
+    const cluster = this.drain.miner.drain.idToCluster.get(clusterId);
+    if (cluster) return cluster.getTemplate();
     const logs = this.clusterLogs.get(clusterId);
     if (!logs || logs.length === 0) return null;
-
-    // Re-run the first log through train() to get its template
-    // Actually, avoid side-effect — just use the train result from matching.
-    // We don't have the original template stored. Use drain.match() instead.
     const match = this.drain.match(logs[0]!);
-    if (!match) return null;
-    return match.template;
+    return match?.template ?? null;
   }
 
   /** The configured LLM provider, if any. */
@@ -414,9 +604,6 @@ export class LogParserPipeline {
   /**
    * Calibrate granularity preference using Human-in-the-Loop samples.
    *
-   * After collecting 32 samples, the calibrator automatically learns
-   * whether the user prefers coarse, balanced, or fine variable boundaries.
-   *
    * @param samples - Array of { log, expectedTemplate } pairs.
    */
   calibrateGranularity(
@@ -434,16 +621,22 @@ export class LogParserPipeline {
 
   /** Runtime statistics including per-model breakdown if ModelRouter is wired. */
   get stats(): PipelineStats {
+    const totals = this.ledger.totals;
     return {
       totalProcessed: this.totalProcessed,
       drainHits: this.drainHits,
       drainMisses: this.drainMisses,
       cacheHits: this.cacheHits,
-      llmCalls: this.llmCalls,
-      llmTokensConsumed: this.llmTokensConsumed,
-      templateCount: this.drain.templateCount,
-      cacheHitRate: this.cache.size > 0 ? this.cache.hitRate : 0,
-      modelStats: this.modelStats.size > 0 ? new Map(this.modelStats) : undefined,
+      looseMatches: this.looseMatches,
+      llmCalls: totals.calls,
+      llmTokensConsumed: totals.totalTokens,
+      templateCount: this.registry.size > 0 ? this.registry.size : this.drain.templateCount,
+      cacheHitRate: this.registry.size > 0 ? this.registry.hitRate : this.cache.hitRate,
+      tokensPerThousandLines: this.ledger.tokensPerThousandLines(this.totalProcessed),
+      costPerThousandLinesUsd: this.ledger.costPerThousandLines(this.totalProcessed),
+      batches: this.batches,
+      budgetExhausted: this.budgetExhausted,
+      modelStats: totals.byModel.size > 0 ? new Map(totals.byModel) : undefined,
     };
   }
 
@@ -454,16 +647,25 @@ export class LogParserPipeline {
   /** Serialize full pipeline state for persistence. */
   exportState(): Record<string, unknown> {
     return {
-      version: '1.0.0',
+      version: '2.0.0',
       drainSnapshot: Array.from(this.drain.saveSnapshot()),
-      totalProcessed: this.totalProcessed,
-      drainHits: this.drainHits,
-      drainMisses: this.drainMisses,
-      cacheHits: this.cacheHits,
-      llmCalls: this.llmCalls,
-      llmTokensConsumed: this.llmTokensConsumed,
+      registry: this.registry.templates.map((entry) => ({
+        id: entry.id,
+        clusterId: entry.clusterId,
+        typedTemplate: entry.typedTemplate,
+      })),
+      ledger: this.ledger.toJSON(),
+      totals: {
+        totalProcessed: this.totalProcessed,
+        drainHits: this.drainHits,
+        drainMisses: this.drainMisses,
+        cacheHits: this.cacheHits,
+        looseMatches: this.looseMatches,
+        batches: this.batches,
+        budgetExhausted: this.budgetExhausted,
+      },
+      clusterAlias: [...this.clusterAlias.entries()],
       nextLogId: this.nextLogId,
-      clusterLogsCount: this.clusterLogs.size,
     };
   }
 
@@ -477,18 +679,47 @@ export class LogParserPipeline {
    * Platform-agnostic — works in Node.js and Browser.
    */
   importState(json: string): void {
-    const state = JSON.parse(json);
-    if (state.drainSnapshot && Array.isArray(state.drainSnapshot)) {
-      this.drain.loadSnapshot(new Uint8Array(state.drainSnapshot));
+    const state = JSON.parse(json) as Record<string, unknown>;
+    if (Array.isArray(state.drainSnapshot)) {
+      this.drain.loadSnapshot(new Uint8Array(state.drainSnapshot as number[]));
     }
-    if (typeof state.totalProcessed === 'number') this.totalProcessed = state.totalProcessed;
+
+    const registry = state.registry as
+      Array<{ id: string; clusterId: number; typedTemplate: string }> | undefined;
+    if (Array.isArray(registry)) {
+      for (const entry of registry) {
+        this.registry.register({
+          clusterId: entry.clusterId,
+          typedTemplate: entry.typedTemplate,
+          id: entry.id,
+        });
+      }
+    }
+
+    if (state.ledger && typeof state.ledger === 'object') {
+      this.ledger.restore(state.ledger as Record<string, unknown>);
+    }
+
+    const totals = state.totals as Record<string, number> | undefined;
+    if (totals) {
+      this.totalProcessed = totals.totalProcessed ?? this.totalProcessed;
+      this.drainHits = totals.drainHits ?? this.drainHits;
+      this.drainMisses = totals.drainMisses ?? this.drainMisses;
+      this.cacheHits = totals.cacheHits ?? this.cacheHits;
+      this.looseMatches = totals.looseMatches ?? this.looseMatches;
+      this.batches = totals.batches ?? this.batches;
+      this.budgetExhausted = totals.budgetExhausted ?? this.budgetExhausted;
+    }
+
+    const alias = state.clusterAlias as Array<[number, number]> | undefined;
+    if (Array.isArray(alias)) {
+      for (const [from, to] of alias) this.clusterAlias.set(from, to);
+    }
+
     if (typeof state.nextLogId === 'number') this.nextLogId = state.nextLogId;
   }
 
-  /**
-   * Create a new pipeline from a serialized state string.
-   * Platform-agnostic — works in Node.js and Browser.
-   */
+  /** Create a new pipeline from a serialized state string. */
   static deserialize(json: string, config?: LogParserPipelineConfig): LogParserPipeline {
     const pipeline = new LogParserPipeline(config);
     pipeline.importState(json);

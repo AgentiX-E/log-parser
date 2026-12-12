@@ -1,0 +1,273 @@
+/**
+ * Template memory: the authoritative store of templates the engine has learned.
+ *
+ * Three data structures used to compete for this job: the Drain prefix tree, the
+ * trie-based `AdaptiveTemplateCache`, and an unused `RagTemplateRetriever`. The
+ * pipeline now has exactly one authority — this registry — and the Drain tree is
+ * kept as a fast grouping index that is *written through* on every new template.
+ *
+ * Why a registry on top of Drain rather than instead of it:
+ *
+ * - Drain's match requires an exact token-shape match after masking, so a log
+ *   whose only difference is a placeholder *type* creates a brand-new cluster
+ *   (template explosion on rare events). The registry can recognise that case
+ *   through its loose tier and avoid a pointless LLM call.
+ * - LILAC's central insight is that templates must be *refinable*: when a new
+ *   group is highly similar to a known template, the right move is to generalise
+ *   the existing template instead of inserting a near-duplicate. A prefix tree
+ *   cannot express that.
+ * - Aggregation needs a stable identity per event type. `abstractTemplate` gives
+ *   one that survives placeholder-type refinements.
+ *
+ * Lookup is bucketed by token count and first literal token, so the loose tier
+ * costs O(candidates in bucket) rather than O(all templates).
+ */
+
+import { TemplateRegex } from '../templating/TemplateRegex.js';
+import {
+  toAbstractTemplate,
+  tokenizeTemplate,
+  isPlaceholder,
+} from '../templating/TemplateCanonicalizer.js';
+import { RagTemplateRetriever } from '../cache/RagTemplateRetriever.js';
+
+/** A template known to the engine. */
+export interface RegisteredTemplate {
+  /** Registry-internal id (stable, monotonically assigned). */
+  readonly id: string;
+  /** Drain cluster id the template is written through to. */
+  readonly clusterId: number;
+  /** Typed template as produced by the LLM or refiner. */
+  readonly typedTemplate: string;
+  /** Abstract `<*>` template used for identity and scoring. */
+  readonly abstractTemplate: string;
+  /** Token count of the abstract template. */
+  readonly tokenCount: number;
+  /** Number of times the template was matched. */
+  hits: number;
+}
+
+/** Outcome of a LILAC-style refine decision. */
+export type RefineDecision =
+  | { readonly action: 'insert' }
+  | { readonly action: 'merge'; readonly target: RegisteredTemplate; readonly merged: string };
+
+/** Options for {@link TemplateRegistry}. */
+export interface TemplateRegistryOptions {
+  /** Jaccard threshold above which a candidate is merged into a known template. */
+  readonly mergeThreshold?: number;
+  /** Maximum candidates inspected per bucket during lookup. */
+  readonly maxCandidates?: number;
+}
+
+/**
+ * Index key: token count plus the first literal token when the template starts
+ * with one. Templates starting with a placeholder are indexed under `*`.
+ */
+function bucketKey(tokens: readonly string[]): string {
+  const first = tokens[0];
+  const head = first !== undefined && !isPlaceholder(first) ? first : '*';
+  return `${tokens.length}|${head}`;
+}
+
+/** Registry of learned templates with three-tier lookup and refine support. */
+export class TemplateRegistry {
+  private readonly byId = new Map<string, RegisteredTemplate>();
+  private readonly byClusterId = new Map<number, RegisteredTemplate>();
+  private readonly buckets = new Map<string, Set<string>>();
+  private readonly regexCache = new Map<string, TemplateRegex>();
+  private readonly retriever = new RagTemplateRetriever();
+  private readonly mergeThreshold: number;
+  private readonly maxCandidates: number;
+  private nextId = 1;
+  private hits = 0;
+  private lookups = 0;
+
+  constructor(options: TemplateRegistryOptions = {}) {
+    this.mergeThreshold = options.mergeThreshold ?? 0.75;
+    this.maxCandidates = options.maxCandidates ?? 256;
+  }
+
+  /** Number of distinct templates. */
+  get size(): number {
+    return this.byId.size;
+  }
+
+  /** Share of lookups that ended in a match, in [0, 1]. */
+  get hitRate(): number {
+    return this.lookups === 0 ? 0 : this.hits / this.lookups;
+  }
+
+  /** All registered templates. */
+  get templates(): readonly RegisteredTemplate[] {
+    return [...this.byId.values()];
+  }
+
+  /**
+   * Register a template, replacing any existing entry for the same cluster.
+   *
+   * @returns The stored entry.
+   */
+  register(input: {
+    readonly clusterId: number;
+    readonly typedTemplate: string;
+    readonly id?: string;
+  }): RegisteredTemplate {
+    const abstractTemplate = toAbstractTemplate(input.typedTemplate);
+    const tokens = tokenizeTemplate(abstractTemplate);
+    const id = input.id ?? `tpl-${this.nextId++}`;
+
+    const existing = this.byClusterId.get(input.clusterId);
+    if (existing) this.removeEntry(existing);
+
+    const entry: RegisteredTemplate = {
+      id,
+      clusterId: input.clusterId,
+      typedTemplate: input.typedTemplate.trim().replace(/\s+/g, ' '),
+      abstractTemplate,
+      tokenCount: tokens.length,
+      hits: 0,
+    };
+
+    this.byId.set(entry.id, entry);
+    this.byClusterId.set(entry.clusterId, entry);
+    const key = bucketKey(tokens);
+    let bucket = this.buckets.get(key);
+    if (!bucket) {
+      bucket = new Set();
+      this.buckets.set(key, bucket);
+    }
+    bucket.add(entry.id);
+
+    this.retriever.addTemplate({
+      id: entry.id,
+      template: entry.abstractTemplate,
+      tokens,
+    });
+    this.regexCache.set(entry.abstractTemplate, new TemplateRegex(entry.abstractTemplate));
+
+    return entry;
+  }
+
+  /** Look up a template by cluster id. */
+  getByClusterId(clusterId: number): RegisteredTemplate | undefined {
+    return this.byClusterId.get(clusterId);
+  }
+
+  /**
+   * Strict-tier lookup: structure and placeholder types both match.
+   * Returns null when the registry is empty or no template matches.
+   */
+  matchStrict(log: string): RegisteredTemplate | null {
+    return this.match(log, 'strict');
+  }
+
+  /**
+   * Loose-tier lookup: structure matches, at least one placeholder type does not.
+   * Only consulted when the strict tier failed.
+   */
+  matchLoose(log: string): RegisteredTemplate | null {
+    return this.match(log, 'loose');
+  }
+
+  private match(log: string, tier: 'strict' | 'loose'): RegisteredTemplate | null {
+    this.lookups += 1;
+    const tokenCount = log.trim().split(/\s+/).length;
+    const candidates = this.candidatesFor(tokenCount, log);
+
+    for (const candidate of candidates) {
+      const regex = this.regexCache.get(candidate.abstractTemplate)!;
+      const isStrict = regex.matchStrict(log);
+      const isMatch = tier === 'strict' ? isStrict : regex.matchLoose(log) && !isStrict;
+      if (isMatch) {
+        candidate.hits += 1;
+        this.hits += 1;
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Candidate templates for a log, most likely first.
+   *
+   * Exact bucket (token count + first literal) is tried first; the wildcard
+   * bucket for the same token count second. Both are bounded.
+   */
+  private candidatesFor(tokenCount: number, log: string): RegisteredTemplate[] {
+    const firstToken = log.trim().split(/\s+/)[0] ?? '';
+    const exact = this.buckets.get(`${tokenCount}|${firstToken}`);
+    const wildcard = this.buckets.get(`${tokenCount}|*`);
+    const ids: string[] = [];
+    if (exact) ids.push(...exact);
+    if (wildcard) ids.push(...wildcard);
+    if (ids.length === 0) return [];
+
+    const out: RegisteredTemplate[] = [];
+    for (const id of ids.slice(0, this.maxCandidates)) {
+      const entry = this.byId.get(id);
+      if (entry) out.push(entry);
+    }
+    return out;
+  }
+
+  /**
+   * LILAC-style decision: merge a candidate into a near-duplicate template, or
+   * insert it as a new one.
+   *
+   * Merging is deliberately conservative: it requires equal token counts and a
+   * Jaccard similarity at or above the threshold. Divergent positions become
+   * `<*>`; positions where either side already is a placeholder become `<*>`.
+   * Two genuinely different events that share most static text therefore stay
+   * separate unless their difference is confined to variable positions.
+   */
+  decide(candidateTemplate: string): RefineDecision {
+    const candidateAbstract = toAbstractTemplate(candidateTemplate);
+    const candidateTokens = tokenizeTemplate(candidateAbstract);
+    if (candidateTokens.length === 0 || this.byId.size === 0) return { action: 'insert' };
+
+    const similar = this.retriever.findTopKLiteral(candidateTokens, 3);
+    for (const match of similar) {
+      if (!match) continue;
+      const target = this.byId.get(match.id);
+      if (!target) continue;
+
+      const targetTokens = tokenizeTemplate(target.abstractTemplate);
+      if (targetTokens.length !== candidateTokens.length) continue;
+
+      const similarity = this.retriever.literalJaccard(candidateTokens, targetTokens);
+      if (similarity < this.mergeThreshold) continue;
+
+      const mergedTokens = targetTokens.map((token, index) => {
+        const other = candidateTokens[index]!;
+        if (token === other) return token;
+        return '<*>';
+      });
+      const merged = mergedTokens.join(' ');
+      if (merged === target.abstractTemplate) continue;
+      return { action: 'merge', target, merged };
+    }
+
+    return { action: 'insert' };
+  }
+
+  /** Remove every template (used by state reset and tests). */
+  clear(): void {
+    this.byId.clear();
+    this.byClusterId.clear();
+    this.buckets.clear();
+    this.regexCache.clear();
+    this.hits = 0;
+    this.lookups = 0;
+  }
+
+  private removeEntry(entry: RegisteredTemplate): void {
+    this.byId.delete(entry.id);
+    this.byClusterId.delete(entry.clusterId);
+    const tokens = tokenizeTemplate(entry.abstractTemplate);
+    const key = bucketKey(tokens);
+    this.buckets.get(key)?.delete(entry.id);
+    this.regexCache.delete(entry.abstractTemplate);
+    this.retriever.removeTemplate(entry.id);
+  }
+}

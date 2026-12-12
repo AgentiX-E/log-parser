@@ -64,3 +64,41 @@ export interface ILLMProvider {
    */
   extractTemplate(logSamples: readonly string[]): Promise<LlmTemplateResult>;
 }
+
+/** Result of a multi-group batch extraction. */
+export interface LlmBatchExtractionResult {
+  /** One entry per input group, in the same order. */
+  readonly templates: readonly LlmTemplateResult[];
+  /** Token usage of the single round-trip that produced all templates. */
+  readonly usage?: {
+    readonly promptTokens: number;
+    readonly completionTokens: number;
+  };
+}
+
+/**
+ * Optional provider capability: extract templates for several *independent*
+ * groups in one round-trip.
+ *
+ * Batching across groups is the largest single cost lever available to a
+ * parser: it amortises the system prompt, the instructions and the JSON schema
+ * over N groups instead of paying for them N times. LogBatcher's central claim
+ * is exactly this (one call per partition, demonstration-free).
+ *
+ * Providers are not required to implement it — {@link LogParserPipeline} falls
+ * back to per-group calls when the capability is absent, so a custom provider
+ * written against `ILLMProvider` alone keeps working.
+ */
+export interface IBatchLLMProvider extends ILLMProvider {
+  /** Marker so callers can narrow without instanceof checks across packages. */
+  readonly supportsBatching: true;
+  extractTemplateBatches(groups: readonly (readonly string[])[]): Promise<LlmBatchExtractionResult>;
+}
+
+/** Narrow an {@link ILLMProvider} to the batch capability when present. */
+export function supportsBatching(provider: ILLMProvider): provider is IBatchLLMProvider {
+  return (
+    (provider as Partial<IBatchLLMProvider>).supportsBatching === true &&
+    typeof (provider as Partial<IBatchLLMProvider>).extractTemplateBatches === 'function'
+  );
+}
