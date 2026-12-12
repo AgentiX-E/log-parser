@@ -23,7 +23,7 @@ export type DrainEngineType = 'Drain' | 'JaccardDrain';
 export interface DrainDataPlaneConfig {
   /** Drain algorithm engine. Default: "Drain". */
   readonly engine?: DrainEngineType;
-  /** Similarity threshold. Default: 0.4. */
+  /** Similarity threshold. Default: 0.7 (measured; see `defaultPipelineConfig`). */
   readonly simTh?: number;
   /** Parse tree depth (minimum 3). Default: 4. */
   readonly depth?: number;
@@ -78,11 +78,16 @@ export interface DrainDataPlaneConfig {
    */
   readonly enableAffixPreserving?: boolean;
   /**
-   * Enable post-training cluster merge. Default: false.
+   * Configure the post-training cluster merge pipeline. Default: false.
+   *
+   * Configuring it does not merge anything by itself: drain-ts applies the merge
+   * when {@link DrainDataPlane.mergeClusters} is called, and this pipeline never
+   * calls it on its own. Measured over all 16 corpora the merge lowers FTA at
+   * every threshold that merges anything, so the default path leaves it alone.
    */
   readonly enableClusterMerge?: boolean;
   /**
-   * Cluster merge percent threshold (0-1). Default: 0.4.
+   * Cluster merge tolerance (0-1), used only by {@link mergeClusters}. Default: 0.4.
    */
   readonly clusterMergePercent?: number;
   /**
@@ -123,7 +128,7 @@ function buildDrainConfig(config: DrainDataPlaneConfig): TemplateMinerConfig {
           : DEFAULT_MASKING_INSTRUCTIONS;
 
   return TemplateMinerConfig.from({
-    simTh: config.simTh ?? 0.4,
+    simTh: config.simTh ?? 0.7,
     depth: config.depth ?? 4,
     maxChildren: config.maxChildren ?? 100,
     maxClusters: config.maxClusters ?? null,
@@ -259,8 +264,13 @@ export class DrainDataPlane {
   /**
    * Merge similar clusters after training completes.
    *
-   * Uses AEL-style cluster reconciliation when enableClusterMerge is true,
-   * or AEL diff-ratio similarity when enableAELSimilarity is true.
+   * AEL calls this `reconcile`; drain-ts exposes it as an explicit step, so
+   * `enableClusterMerge` alone is inert — nothing merges until this is called.
+   * Nothing in this pipeline calls it: measured on all 16 Loghub-2.0 corpora at
+   * `simTh` 0.8, macro FTA falls from 61.0 (no merge) to 60.3 / 58.9 / 56.7 / 50.0
+   * at tolerance 0.1 / 0.2 / 0.3 / 0.5. It buys grouping (GA 80.6 → 84.6 at 0.1)
+   * with a merge decision the evidence does not support, which is the same trade
+   * that made whole-partition adoption lose accuracy.
    *
    * @returns Number of clusters merged.
    */

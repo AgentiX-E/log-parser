@@ -14,7 +14,7 @@ describe('defaultPipelineConfig', () => {
 
   it('has sensible drain defaults', () => {
     const config = defaultPipelineConfig();
-    expect(config.dataPlane.drain?.simTh).toBe(0.4);
+    expect(config.dataPlane.drain?.simTh).toBe(0.7);
     expect(config.dataPlane.drain?.depth).toBe(4);
     expect(config.dataPlane.drain?.maxChildren).toBe(100);
     expect(config.dataPlane.drain?.maxClusters).toBeNull();
@@ -57,6 +57,6 @@ describe('defaultPipelineConfig', () => {
     expect(config1).toEqual(config2);
     // Ensure no shared mutable references
     config1.dataPlane.drain!.simTh = 0.99;
-    expect(config2.dataPlane.drain!.simTh).toBe(0.4);
+    expect(config2.dataPlane.drain!.simTh).toBe(0.7);
   });
 });

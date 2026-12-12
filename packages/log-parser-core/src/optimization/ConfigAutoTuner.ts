@@ -85,7 +85,7 @@ export class ConfigAutoTuner {
   ) {
     this.defaultConfig = defaultConfig ?? {
       extendedMasking: true,
-      simTh: 0.4,
+      simTh: 0.7,
       depth: 4,
       maxChildren: 100,
     };

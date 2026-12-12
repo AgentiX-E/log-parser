@@ -202,7 +202,11 @@ export function defaultPipelineConfig(): PipelineLayerConfig {
       enabled: true,
       drain: {
         engine: 'Drain',
-        simTh: 0.4,
+        // Measured over all 16 Loghub-2.0 corpora (macro FTA): 0.4 → 57.8,
+        // 0.5 → 57.8, 0.6 → 59.0, 0.7 → 60.6, 0.8 → 61.0, 0.85 → 58.8.
+        // 0.8 is a knife edge — OpenSSH collapses from 60.0 to 21.8 at 0.85 —
+        // so the default takes the broad gain at 0.7 and leaves the peak alone.
+        simTh: 0.7,
         depth: 4,
         maxChildren: 100,
         maxClusters: null,

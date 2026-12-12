@@ -202,7 +202,7 @@ describe('state restore', () => {
 describe('layer configuration', () => {
   it('keeps default drain parameters when only the data plane switch is overridden', () => {
     const pipeline = new LogParserPipeline({ layers: { dataPlane: { enabled: false } } });
-    expect(pipeline.layerConfig.dataPlane.drain.simTh).toBe(0.4);
+    expect(pipeline.layerConfig.dataPlane.drain.simTh).toBe(0.7);
     expect(pipeline.layerConfig.dataPlane.enabled).toBe(false);
   });
 });
