@@ -157,7 +157,7 @@ published Loghub-2.0 oracle. 16 corpora, 32,000 lines.
 | **log-parser** (tuned data plane) | **83.5%** | **79.8%** | **71.3%** |         0 |   $0 |
 | drain-ts (library defaults)       |     56.3% |     41.2% |     42.9% |         0 |   $0 |
 
-16 of 16 corpora improve on the library defaults at equal cost, by **+28.4pp of macro FTA**.
+16 of 16 corpora improve on the library defaults at equal cost, by **+28.5pp of macro FTA**.
 The gains are concentrated where the defaults fail outright — HDFS 0.0% → 93.3%, OpenStack
 4.3% → 92.0%, Proxifier 0.0% → 44.4%, Hadoop 35.1% → 37.0%.
 
@@ -170,7 +170,7 @@ The gains are concentrated where the defaults fail outright — HDFS 0.0% → 93
 
 Both figures compare against LILAC's 14-corpus macro; this table is a 16-corpus macro that also
 covers Android and Windows, which Loghub-2.0 does not annotate. Against the best published syntax
-parser (Drain, FTA 28.2%) this is +42.9pp at zero tokens, and against the best published semantic
+parser (Drain, FTA 28.2%) this is +43.1pp at zero tokens, and against the best published semantic
 one (LogPPT, 47.8%) +23.5pp.
 
 The hybrid stage (LLM on misses, then template review) exists for the second row. It is opt-in and
