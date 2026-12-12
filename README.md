@@ -33,7 +33,8 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 - **Granularity Distance + HITL** — Needleman-Wunsch alignment distinguishes granularity preferences from parsing errors
 - **ConfigAutoTuner** — staged grid search optimizing 9 hyperparameters; WeeklyReplay pipeline for offline-to-production config optimization
 - **Real WebLLM** — browser-local LLM inference via `@mlc-ai/web-llm` with WebGPU acceleration; zero data egress
-- **Verified benchmarks** — 16/16 LogHub-2k datasets, GA 0.991, PTA 0.842 (LLM-enhanced), results [published live](https://agentix-e.github.io/log-parser/)
+- **Any repeated line, not only logs** — `adapter` → `tokenizer` → `preprocessor` decide what the text is, and the placeholder vocabulary comes from the masking chain, so a custom `<ORDER_ID>` needs no code change; `<init>` and `<ok>` stay literal
+- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 81.7% / PA 63.3% / FTA 67.4% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
 
 ## Documentation
 
@@ -140,7 +141,7 @@ published Loghub-2.0 oracle. 16 corpora, 32,000 lines.
 
 | System                            |        GA |        PA |       FTA | tokens/1k | $/1k |
 | --------------------------------- | --------: | --------: | --------: | --------: | ---: |
-| **log-parser** (tuned data plane) | **81.7%** | **63.3%** | **67.5%** |         0 |   $0 |
+| **log-parser** (tuned data plane) | **81.7%** | **63.3%** | **67.4%** |         0 |   $0 |
 | drain-ts (library defaults)       |     56.3% |     41.2% |     43.0% |         0 |   $0 |
 
 15 of 16 corpora improve on the library defaults at equal cost, by **+24.5pp of macro FTA**.
@@ -161,7 +162,7 @@ parser (Drain, FTA 28.2%) this is +39.3pp at zero tokens, and against the best p
 one (LogPPT, 47.8%) +19.7pp.
 
 The hybrid stage (LLM on misses, then template review) exists for the second row. It is opt-in and
-**currently behind the deterministic engine** — 61.3% FTA at 15,748 tokens/1k against 67.5% at zero —
+**currently behind the deterministic engine** — 61.3% FTA at 15,748 tokens/1k against 67.4% at zero —
 so the numbers above are the ones the package ships with. Token cost and every ablation are
 published with each run rather than asserted here.
 

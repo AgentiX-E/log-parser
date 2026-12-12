@@ -197,6 +197,13 @@ Both refusals cost nothing but the tokens already spent: the cluster keeps the t
 Drain built, which is the measured baseline. `pipeline.stats.reviewUnsupported` and
 `reviewCollisions` count them separately, so a run tells you which gate fired.
 
+They compile the template with the **data plane's own vocabulary**. A chain that emits
+`<BLOCK_ID>` or `<HEX>`, or a placeholder written inside a token (`id[<HEX>]`), is read the
+way the chain meant it; `at Thread.run(<init>)` stays a literal. Get this wrong and the gate
+refuses work it should accept — silently, because a refused answer looks exactly like a
+model that answered badly. `pipeline.placeholderLexicon` exposes the vocabulary if you
+implement a gate of your own.
+
 Cost control for review:
 
 ```ts

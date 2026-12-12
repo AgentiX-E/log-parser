@@ -10,6 +10,9 @@ think in terms of planes.
 const pipeline = new LogParserPipeline({
   llmProvider,          // optional: no provider = no network, no cost
   embeddingProvider,    // optional: defaults to built-in TF-IDF
+  adapter,              // optional: extract the payload from a structured line
+  tokenizer,            // optional: segment text that has no spaces
+  classifier,           // optional: attach a type to each extracted parameter
   drain: { ... },       // data-plane tuning
   layers: { ... },      // plane-level configuration
   ledgerCapacity: 1000, // how many call records the token ledger keeps
@@ -103,15 +106,72 @@ what it costs. `maxClusters × ceil(maxClustersPerCall⁻¹)` round-trips is the
 
 ## Tokenization
 
-| Option                           | Default | What it does                                            |
-| -------------------------------- | ------- | ------------------------------------------------------- |
-| `tokenization.languageDetection` | `true`  | Detect the language with `franc-min` before tokenizing. |
-| `tokenization.fallbackLanguage`  | `'en'`  | Language assumed when detection is inconclusive.        |
+| Option                           | Default | What it does                                                     |
+| -------------------------------- | ------- | ---------------------------------------------------------------- |
+| `tokenization.languageDetection` | `false` | Build the language-aware tokenizer and detect per line.          |
+| `tokenization.fallbackLanguage`  | `'en'`  | Language assumed when detection is off or inconclusive.          |
+
+Both are opt-in. Detection costs a `franc-min` pass per line, and every published number is
+a whitespace-split run, so the engine does not pay for it unless asked. An injected
+`tokenizer` wins over the layer.
 
 Chinese segmentation uses `nodejieba` when your host has a working binding, and a
 whitespace split otherwise; `ChineseTokenizer.getBackend()` tells you which. The native
 addon is deliberately not a dependency — it needs a compiled binary, and a package that
 hard-depends on one fails to install on hosts without a toolchain.
+
+## Mining text that is not a log
+
+The engine is a template miner for **repeated line-level text**; a log file is the case it is
+tuned for, not the only one it accepts. Three injected collaborators decide what "the text"
+is, and each is the identity when you omit it — which is why every published number is
+unchanged by their existence:
+
+```ts
+const pipeline = new LogParserPipeline({
+  adapter: new AutoDetectAdapter(),          // JSON / syslog / Apache → payload only
+  tokenizer: new MultiLangTokenizer(),       // segments text that has no spaces
+  classifier: new VariableTypeClassifier(),  // types each extracted parameter
+  drain: { preprocessor: (line) => line.replace(/^\[[0-9]+\]\s*/, '') },
+});
+```
+
+The chain runs **adapter → tokenizer → preprocessor → masking**. Anything appended to it is
+also what template memory compares against, so a `preprocessor` that strips a request id does
+not leave the cache looking at text the templates were never built from.
+
+### Placeholders come from the masking chain
+
+A typed placeholder exists because the chain emitted it: `IP`, `BLOCK_ID`, `HEX`,
+`HOSTNAME`, `NUM`, `PATH`, `UUID`, `EMAIL`. That vocabulary is the authority for three things
+at once — how a template is abstracted for scoring, how it is compiled into a matcher, and
+whether a model answer may be written into a cluster. A custom chain therefore needs no code
+change:
+
+```ts
+import { MaskingInstruction } from '@agentix-e/drain-ts';
+
+const pipeline = new LogParserPipeline({
+  drain: {
+    maskingInstructions: [new MaskingInstruction(String.raw`ord_[0-9a-f]{8}`, 'ORDER_ID')],
+  },
+});
+pipeline.placeholderLexicon.has('ORDER_ID'); // true
+```
+
+Anything that is **not** in the vocabulary is literal text, including angle brackets that
+belong to the data: `at Thread.run(<init>)`, `node-160 <ok>`, `<BODY>`. Treating those as
+wildcards would merge two stack frames into one event, so the rule is: a placeholder is a
+name the system knows, never a shape that looks like one. A model answer that invents
+`<TICKET_KEY>` is normalised to `<*>` before it is installed — the monotone direction, since a
+wildcard covers whatever the invented name covered.
+
+> The old split: the compiler that guarded writes knew seven names and required a placeholder
+> to be a whole token, while the compiler that matched templates accepted any name and any
+> position. On the 14 public Loghub-2.0 corpora, **27.2% of clusters produced a template their
+> own write gate refused** (HDFS: 16 of 16) — clusters no model answer could ever repair. One
+> vocabulary and one compiler fixed 12.8pp of them; the rest are templates that keep a literal
+> from their first line, which is a clustering property, not a grammar one.
 
 ## Pricing and cost
 

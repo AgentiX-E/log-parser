@@ -108,8 +108,17 @@ numbers this project compares itself to, and the reason each one is admissible:
 | UniParser | WWW'22 | Loghub-2k | 71.6% | 73.0% | 31.7% | LILAC Table 3 |
 | LogPPT | ICSE'23 | Loghub-2k | 61.2% | 73.6% | 47.8% | LILAC Table 3 |
 | LILAC | FSE'24 | Loghub-2k | 92.7% | 84.2% | 81.0% | LILAC Table 3 |
-| **log-parser (deterministic)** | — | 14 corpora | 82.0% | 64.2% | **67.3%** | this harness, 0 tokens |
-| **log-parser (deterministic)** | — | 16 corpora | 81.7% | 63.3% | **67.5%** | this harness, 0 tokens |
+| **log-parser (deterministic)** | — | 14 corpora | 82.0% | 64.2% | **67.1%** | this harness, 0 tokens |
+| **log-parser (deterministic)** | — | 16 corpora | 81.7% | 63.3% | **67.4%** | this harness, 0 tokens |
+
+> **Why the deterministic baseline moved by 0.1pp.** Abstraction used to rewrite *any*
+> angle-bracketed token to `<*>`, so a literal `<ok>` became a wildcard on both sides of the
+> comparison. HPC's annotation keeps `<ok>` literal in some positions and calls it `<*>` in
+> others; collapsing both sides made our template look like a match there. Abstraction now
+> collapses only names the masking chain actually emits, HPC scores honestly (−2.1pp on that
+> corpus), and macro FTA reads 67.4% instead of 67.5%. The alternative — keeping the collapse
+> for scoring — was rejected: it turns a real template mismatch into a match, which is the one
+> thing a benchmark must not do.
 
 Scale is the detail that decides whether a comparison is legitimate. LILAC reports on the
 **Loghub-2k** files — 2,000 lines per corpus — and its baseline columns reproduce loghub-2.0's

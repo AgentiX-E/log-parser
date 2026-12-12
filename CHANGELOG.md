@@ -2,6 +2,46 @@
 
 ## [Unreleased]
 
+### Added
+
+- **One placeholder vocabulary, derived from the masking chain.** `PlaceholderLexicon` names every
+  placeholder the system can emit (`NUM`, `IP`, `BLOCK_ID`, `HEX`, `HOSTNAME`, `PATH`, `UUID`,
+  `EMAIL`, `HOST_PORT`, `SYSLOG_NUM`, `TIMESTAMP`, `URL`, `*`) and is the single source of truth for
+  abstraction, compilation and the write gates. A custom chain extends it without code changes:
+  `new MaskingInstruction(..., 'ORDER_ID')` is enough. Anything outside the vocabulary is literal
+  text, so `at Thread.run(<init>)` and `node-160 <ok>` keep their identity.
+- **One template compiler.** `TemplateRegex` is now the only template→regex compiler;
+  `PostProcessor.compile` delegates to it. `TemplateRegex` gained an optional `TemplateRegexOptions`
+  with the lexicon, `toAbstractTemplate` gained `AbstractTemplateOptions`, `PostProcessor.correct`
+  gained `PostProcessorOptions` (`lexicon`, `variableStrings`), and `TemplateRegistry` accepts
+  `lexicon` / `tokenize` / `normalize`.
+- **`pipeline.placeholderLexicon`**, so callers that implement their own gate compare templates the
+  way the pipeline does.
+
+### Fixed
+
+- **A cluster could refuse its own template.** The write gates compiled templates with a seven-name
+  vocabulary that omitted `BLOCK_ID` and `HEX`, required a placeholder to be a whole token, and
+  anchored on single spaces. A template the engine produced therefore failed
+  `selectAdoptionTargets` for 27.2% of clusters on the 14 public Loghub-2.0 corpora — HDFS 16 of 16 —
+  and every model answer for those clusters was discarded by the same gate. With one vocabulary and
+  one compiler the rate is 14.6%, 148 clusters recovered, and the remainder are templates that kept
+  a literal from their first line (a clustering property, not a grammar one).
+- **Template memory compared text the templates were never built from.** `TemplateRegistry` matched
+  raw lines while templates live in masked, preprocessed space, and keyed its buckets by a
+  whitespace token count. With a `preprocessor` or `drainExtraDelimiters` every lookup missed, so
+  the cache was a cache in name only. The registry now takes the data plane's `normalize` and
+  `tokenize`, and the pipeline passes both.
+- **Three injected collaborators did nothing.** `adapter`, `tokenizer` and `classifier` were
+  accepted by the constructor and never read; `tokenization.languageDetection` was documented as on
+  while no code consulted it. They now form an explicit chain (`adapter → tokenizer → preprocessor`
+  → masking), parameters carry a `type` when a classifier is present, and the tokenization layer
+  builds the language-aware tokenizer. Defaults are unchanged, so published numbers are unchanged.
+- **Abstraction no longer rewrites literals.** `toAbstractTemplate` collapsed *any* `<Name>` to
+  `<*>`, turning `at Thread.run(<init>)` into `at Thread.run(<*>)` and merging two stack frames into
+  one event. It now collapses only known names. HPC scores honestly as a result: macro FTA 67.5% →
+  **67.4%**, all of it on one corpus, because a literal `<ok>` no longer masks a real mismatch.
+
 ### Fixed
 
 - **`PATH` runs before `IP`, so a slashed address stays one token.** `PATH` is the only rule
