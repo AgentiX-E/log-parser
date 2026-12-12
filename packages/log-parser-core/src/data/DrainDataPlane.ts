@@ -5,7 +5,7 @@ import {
   JaccardDrain,
   DEFAULT_MASKING_INSTRUCTIONS,
   type ExtractedParameter,
-  type MaskingInstruction,
+  type AbstractMaskingInstruction,
 } from '@agentix-e/drain-ts';
 import { ENHANCED_MASKING_INSTRUCTIONS } from '../masking/EnhancedMasking.js';
 import type { DrainResult, DrainMatch } from '../pipeline/types.js';
@@ -57,8 +57,14 @@ export interface DrainDataPlaneConfig {
    * provided, `extendedMasking` and `disableMasking` are ignored — there is
    * exactly one chain, and this is it. An empty array means "no masking" without
    * having to assert intent twice.
+   *
+   * The type is the abstract instruction, not the regex one, because drain-ts
+   * supports masking strategies that are not regexes at all (a dictionary, a
+   * lookup service, a model). Each instruction's `maskName` becomes part of the
+   * placeholder vocabulary, so a custom strategy is recognisable downstream
+   * without telling the compiler about it.
    */
-  readonly maskingInstructions?: readonly MaskingInstruction[];
+  readonly maskingInstructions?: readonly AbstractMaskingInstruction[];
   /**
    * Enable AEL-style diff-ratio similarity for post-training cluster merge.
    * Default: false.

@@ -159,6 +159,10 @@ const pipeline = new LogParserPipeline({
 pipeline.placeholderLexicon.has('ORDER_ID'); // true
 ```
 
+`maskingInstructions` takes drain-ts's **abstract** instruction, not only the regex one, so a
+dictionary, a lookup service or a model can mask and the pipeline will recognise whatever name it
+declares.
+
 Anything that is **not** in the vocabulary is literal text, including angle brackets that
 belong to the data: `at Thread.run(<init>)`, `node-160 <ok>`, `<BODY>`. Treating those as
 wildcards would merge two stack frames into one event, so the rule is: a placeholder is a

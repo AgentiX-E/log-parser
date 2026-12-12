@@ -18,7 +18,7 @@
  *   `adapter` or a `tokenizer` that changes nothing is worse than no option.
  */
 import { describe, it, expect } from 'vitest';
-import { MaskingInstruction } from '@agentix-e/drain-ts';
+import { AbstractMaskingInstruction, MaskingInstruction } from '@agentix-e/drain-ts';
 import { LogParserPipeline } from '../../src/pipeline/LogParserPipeline.js';
 import { selectAdoptionTargets } from '../../src/control/ClusterAdoption.js';
 import { DrainDataPlane } from '../../src/data/DrainDataPlane.js';
@@ -264,6 +264,49 @@ describe('generic text: a custom masking chain is a first-class extension', () =
     // `<TICKET_KEY>` is not in the vocabulary; installing it verbatim would fail
     // every gate silently, so it degrades to the wildcard it stands for.
     expect(pipeline.stats.adoptedClusters).toBeGreaterThan(0);
+  });
+});
+
+/** A masking strategy that is not a regex: a dictionary of known service names. */
+class DictionaryMasker extends AbstractMaskingInstruction {
+  constructor(private readonly words: ReadonlySet<string>) {
+    super('SERVICE');
+  }
+
+  mask(content: string, prefix: string, suffix: string): string {
+    const placeholder = `${prefix}${this.maskName}${suffix}`;
+    return content.replace(/\b\w+\b/g, (word) => (this.words.has(word) ? placeholder : word));
+  }
+}
+
+describe('generic text: a masking strategy need not be a regex', () => {
+  it('mines a placeholder produced by an abstract instruction and licenses it', () => {
+    // drain-ts accepts any AbstractMaskingInstruction, so masking can be a
+    // dictionary, a lookup or a model. The instruction names its own placeholder and
+    // the vocabulary follows, with no edit to the compiler or the gates.
+    const pipeline = new LogParserPipeline({
+      drain: {
+        maskingInstructions: [new DictionaryMasker(new Set(['billing', 'auth']))],
+        extendedMasking: false,
+        simTh: 0.7,
+        depth: 4,
+        maxChildren: 100,
+      },
+    });
+    const lines = ['service billing started', 'service auth started'];
+    const clusters = clustersOf(pipeline, lines);
+    const [clusterId, cluster] = [...clusters.entries()][0]!;
+
+    expect(clusters.size).toBe(1);
+    expect(cluster.template).toBe('service <SERVICE> started');
+    expect(pipeline.placeholderLexicon.has('SERVICE')).toBe(true);
+    expect(
+      selectAdoptionTargets(
+        cluster.template,
+        [{ clusterId, members: cluster.lines }],
+        pipeline.placeholderLexicon,
+      ),
+    ).toContain(clusterId);
   });
 });
 
