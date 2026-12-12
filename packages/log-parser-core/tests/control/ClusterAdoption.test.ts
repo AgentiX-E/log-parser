@@ -77,8 +77,24 @@ describe('collidesWithEvent', () => {
     expect(collidesWithEvent('received block <*> of size <*>', tokenize, shapes, 1)).toBe(false);
   });
 
-  it('does not report a collision with an identical shape', () => {
-    expect(collidesWithEvent('received packet <*> of size <*>', tokenize, shapes, 9)).toBe(false);
+  it("reports a collision when the answer is already another cluster's template", () => {
+    // The strongest collision, and the one that was missing. Review writes a
+    // template *into* cluster 9 without aliasing it, so adopting cluster 2's exact
+    // template leaves two clusters with one template: aggregation cannot tell the
+    // two events apart and loses both. The old rule required the shapes to differ,
+    // on the reasoning that "adopting a template that already exists changes
+    // nothing" — true for a global registry, false for a per-cluster write.
+    expect(collidesWithEvent('received packet <*> of size <*>', tokenize, shapes, 9)).toBe(true);
+  });
+
+  it('treats a typed placeholder and a bare one at the same position as a collision', () => {
+    // `size <*>` matches everything `size <NUM>` matches, so it swallows that
+    // event whatever the two placeholders are called.
+    const typed = [
+      { clusterId: 1, tokens: ['size', '<*>'] },
+      { clusterId: 2, tokens: ['size', '<NUM>'] },
+    ];
+    expect(collidesWithEvent('size <*>', tokenize, typed, 9)).toBe(true);
   });
 
   it('does not report a collision when the literals disagree', () => {

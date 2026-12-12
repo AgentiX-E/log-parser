@@ -70,7 +70,7 @@ export interface EventShape {
 }
 
 /** A token that stands for a variable. */
-function isPlaceholder(token: string): boolean {
+export function isPlaceholder(token: string): boolean {
   return token.length > 2 && token.startsWith('<') && token.endsWith('>');
 }
 
@@ -92,8 +92,13 @@ function isPlaceholder(token: string): boolean {
  *
  * The check is deliberately structural rather than statistical: it asks whether the
  * proposed shape is compatible, position by position, with a shape another cluster
- * actually owns, and whether the two differ at all. Identical shapes are not a
- * collision — adopting a template that already exists changes nothing.
+ * actually owns. "Compatible" includes "identical", because the write is per
+ * cluster: review installs the answer into one cluster without aliasing it, so
+ * giving cluster A the exact template cluster B already has leaves two clusters
+ * sharing one template, and aggregation then cannot tell the two events apart. The
+ * earlier rule required the shapes to differ, on the reasoning that adopting a
+ * template that already exists changes nothing — true of a global registry, false
+ * of a per-cluster write.
  *
  * @param template - Proposed template.
  * @param tokenize - Data-plane tokenizer, so shapes are compared the way Drain sees them.
@@ -113,21 +118,19 @@ export function collidesWithEvent(
     if (shape.clusterId === selfId) continue;
     if (shape.tokens.length !== proposed.length) continue;
 
+    // Compatible means: at every position the two agree, or the proposal is a
+    // placeholder and therefore matches whatever the sibling holds there.
     let compatible = true;
-    let different = false;
-
     for (let index = 0; index < proposed.length; index++) {
       const mine = proposed[index]!;
-      const theirs = shape.tokens[index]!;
-      if (mine === theirs) continue;
-      different = true;
+      if (mine === shape.tokens[index]) continue;
       if (!isPlaceholder(mine)) {
         compatible = false;
         break;
       }
     }
 
-    if (compatible && different) return true;
+    if (compatible) return true;
   }
 
   return false;

@@ -13,6 +13,7 @@ import { PartitioningEngine, type MissEvent } from '../control/PartitioningEngin
 import { MissAccumulator } from '../control/MissAccumulator.js';
 import {
   collidesWithEvent,
+  isPlaceholder,
   selectAdoptionTargets,
   type ClusterEvidence,
   type EventShape,
@@ -28,7 +29,7 @@ import { PostProcessor } from '../control/PostProcessor.js';
 import { TemplateReviewer, type ReviewCandidate } from '../control/TemplateReviewer.js';
 import { BudgetGuard, TokenLedger, type ModelPricing } from '../control/TokenLedger.js';
 import { AdaptiveTemplateCache } from '../cache/AdaptiveTemplateCache.js';
-import { TemplateRegistry } from '../cache/TemplateRegistry.js';
+import { TemplateRegistry, type RegisteredTemplate } from '../cache/TemplateRegistry.js';
 import { GranularityCalibrator } from '../granularity/GranularityCalibrator.js';
 import type { GranularityConfig } from '../granularity/GranularityDistance.js';
 import { toAbstractTemplate } from '../templating/TemplateCanonicalizer.js';
@@ -204,6 +205,7 @@ export class LogParserPipeline {
   private adoptedClusters = 0;
   private refusedClusters = 0;
   private reviewCollisions = 0;
+  private reviewUnsupported = 0;
 
   /** Review judge, bound to the data plane's own tokenizer. */
   private readonly reviewer: TemplateReviewer;
@@ -565,47 +567,65 @@ export class LogParserPipeline {
     // that can answer the question: does the answer account for this cluster's
     // lines?
     const evidence = this.adoptionEvidence(partition);
-    const targets = selectAdoptionTargets(corrected.template, evidence);
+
+    // An answer can be installed two ways: it describes clusters it can prove it
+    // covers (insert), or it belongs to an event the registry already holds
+    // (merge). Both write a template the evidence supports. A merge writes the
+    // *registered* template, never a widened blend of the two: the union of a
+    // verified template and a candidate can only match more, and a template that
+    // matches more is indistinguishable from the events it now also matches.
+    const decision = this.registry.decide(corrected.template);
+    const merge = decision.action === 'merge' ? decision.target : undefined;
+    const widening =
+      merge === undefined ? undefined : this.widenOntoEvent(merge, corrected.template, evidence);
+    // A merge the evidence does not license is not a merge. Leaving the partition
+    // exactly as Drain built it is the measured baseline; installing a template
+    // that does not describe these lines is worse than installing nothing.
+    if (merge !== undefined && widening === undefined) return;
+    const template = widening?.template ?? corrected.template;
+
     // With no cluster identity at all (memory-only mode, no data plane) the
     // partition itself is the event: there is nothing to collapse and no evidence
     // to check, so the answer is adopted as a new template.
+    const targets =
+      widening !== undefined
+        ? widening.targets
+        : evidence.length === 0
+          ? []
+          : selectAdoptionTargets(template, evidence);
     const adopted = evidence.length === 0 ? 1 : targets.length;
-    const refused = evidence.length === 0 ? 0 : evidence.length - targets.length;
-    this.refusedClusters += refused;
+    this.refusedClusters += evidence.length === 0 ? 0 : evidence.length - targets.length;
+    // Nothing here can receive this template. For a merge that is the honest
+    // reading: the registry's event does not describe this partition, so the
+    // similarity gate found a neighbour that is not the same event.
     if (adopted === 0) return;
     this.adoptedClusters += adopted;
 
-    // `tokenize` is total on non-empty input, so no further empty guard is needed.
-    const tokens = this.drain.tokenize(corrected.template);
-
-    const decision = this.registry.decide(corrected.template);
+    const tokens = this.drain.tokenize(template);
     let canonicalClusterId: number;
-    let typedTemplate: string;
 
-    if (decision.action === 'merge') {
-      // The extracted template refines a known event rather than creating a
-      // second one: widen the existing template and reuse its event id.
-      canonicalClusterId = decision.target.clusterId;
-      typedTemplate = decision.merged;
-      this.registry.register({
-        clusterId: canonicalClusterId,
-        typedTemplate,
-        id: decision.target.id,
-      });
+    if (merge !== undefined) {
+      canonicalClusterId = merge.clusterId;
+      if (template !== merge.typedTemplate) {
+        this.registry.register({
+          clusterId: merge.clusterId,
+          typedTemplate: template,
+          id: merge.id,
+        });
+      }
     } else {
-      typedTemplate = corrected.template;
       const preferred = partition[0]?.clusterId ?? -1;
       const primary = targets.includes(preferred) ? preferred : (targets[0] ?? -1);
       const retemplated = primary >= 0 ? this.drain.retemplate(primary, tokens) : false;
 
       canonicalClusterId = retemplated ? primary : this.drain.registerTemplate(tokens);
-      this.registry.register({ clusterId: canonicalClusterId, typedTemplate });
+      this.registry.register({ clusterId: canonicalClusterId, typedTemplate: template });
     }
 
     // Every adopted cluster converges onto one event id so that aggregation does
     // not see one event split across several clusters. Clusters the answer does
     // not describe are left exactly as Drain built them.
-    const canonicalTokens = this.drain.tokenize(typedTemplate);
+    const canonicalTokens = this.drain.tokenize(template);
     this.drain.retemplate(canonicalClusterId, canonicalTokens);
     for (const clusterId of targets) {
       if (clusterId === canonicalClusterId) continue;
@@ -615,9 +635,68 @@ export class LogParserPipeline {
 
     this.cache.put({
       id: `llm-${canonicalClusterId}`,
-      template: toAbstractTemplate(typedTemplate),
+      template: toAbstractTemplate(template),
       tokens: canonicalTokens,
     });
+  }
+
+  /**
+   * Widen a registered template onto a candidate, but only with evidence.
+   *
+   * A model answer that generalises a literal into a placeholder (`user root` →
+   * `user <*>`) is the reason a hybrid exists, and installing it means rewriting a
+   * template that the data plane had already committed to. That is only safe when
+   * the rewrite is *licensed twice*:
+   *
+   * 1. the widened template still accounts for every cluster it is written into,
+   *    checked against recorded members rather than against the model's opinion;
+   * 2. it does not become compatible with an event outside the merge — otherwise
+   *    two events collapse into one and both lose their identity.
+   *
+   * Without gate 1 the rewrite can force lines under a template that does not
+   * describe them; without gate 2 it can swallow a sibling. Measured over 16
+   * corpora, installing the union with neither gate cost 28.8pp of FTA on HDFS,
+   * where near-neighbour templates make the 0.75 Jaccard gate fire often.
+   *
+   * @returns The template to install and the clusters it was verified for, or
+   * `undefined` when either gate refuses.
+   */
+  private widenOntoEvent(
+    target: RegisteredTemplate,
+    candidate: string,
+    evidence: readonly ClusterEvidence[],
+  ): { template: string; targets: number[] } | undefined {
+    const targetTokens = this.drain.tokenize(target.typedTemplate);
+    const candidateTokens = this.drain.tokenize(candidate);
+    if (targetTokens.length !== candidateTokens.length) return undefined;
+
+    // Keep the more specific placeholder: `<NUM>` and `85` reconcile to `<NUM>`,
+    // which covers the literal without matching the text `<NUM>` cannot. Only a
+    // literal meeting a placeholder genuinely widens the match set.
+    const mergedTokens = targetTokens.map((token, index) => {
+      const other = candidateTokens[index]!;
+      if (token === other) return token;
+      if (isPlaceholder(token)) return token;
+      if (isPlaceholder(other)) return other;
+      return '<*>';
+    });
+    // No early return when the union equals the registered template. "Nothing
+    // widened" reads like a no-op, but the write still happens: the candidate's
+    // clusters are re-pointed at this template, so a sibling event that the
+    // template happens to match is swallowed exactly as if the text had widened.
+    const template = mergedTokens.join(' ');
+    const targets = selectAdoptionTargets(template, evidence);
+    if (evidence.length > 0 && targets.length === 0) return undefined;
+
+    const inside = new Set<number>([target.clusterId, ...targets]);
+    const outside: EventShape[] = [...this.drain.miner.drain.idToCluster.entries()]
+      .filter(([clusterId]) => !inside.has(clusterId))
+      .map(([clusterId, cluster]) => ({ clusterId, tokens: cluster.logTemplateTokens }));
+    if (collidesWithEvent(template, (text) => this.drain.tokenize(text), outside, -1)) {
+      return undefined;
+    }
+
+    return { template, targets };
   }
 
   /**
@@ -822,6 +901,19 @@ export class LogParserPipeline {
       const decision = this.reviewer.decide(candidate, answer);
       if (decision.reason !== 'accepted') continue;
 
+      // First gate, the same one the batch path applies: the answer must account
+      // for the lines this cluster actually holds. Review is the path where the
+      // model sees the current template, so a "correction" that no longer matches
+      // the cluster's own members is a rewrite of the event, not a refinement of it
+      // — writing it would orphan every line the template stops matching.
+      const supported = selectAdoptionTargets(decision.template, [
+        { clusterId: candidate.clusterId, members: candidate.logs },
+      ]);
+      if (!supported.includes(candidate.clusterId)) {
+        this.reviewUnsupported++;
+        continue;
+      }
+
       if (
         collidesWithEvent(
           decision.template,
@@ -907,6 +999,7 @@ export class LogParserPipeline {
       adoptedClusters: this.adoptedClusters,
       refusedClusters: this.refusedClusters,
       reviewCollisions: this.reviewCollisions,
+      reviewUnsupported: this.reviewUnsupported,
       modelStats: totals.byModel.size > 0 ? new Map(totals.byModel) : undefined,
     };
   }
@@ -939,6 +1032,7 @@ export class LogParserPipeline {
         adoptedClusters: this.adoptedClusters,
         refusedClusters: this.refusedClusters,
         reviewCollisions: this.reviewCollisions,
+        reviewUnsupported: this.reviewUnsupported,
       },
       clusterAlias: [...this.clusterAlias.entries()],
       nextLogId: this.nextLogId,
@@ -990,6 +1084,7 @@ export class LogParserPipeline {
       this.adoptedClusters = totals.adoptedClusters ?? this.adoptedClusters;
       this.refusedClusters = totals.refusedClusters ?? this.refusedClusters;
       this.reviewCollisions = totals.reviewCollisions ?? this.reviewCollisions;
+      this.reviewUnsupported = totals.reviewUnsupported ?? this.reviewUnsupported;
     }
 
     const alias = state.clusterAlias as Array<[number, number]> | undefined;

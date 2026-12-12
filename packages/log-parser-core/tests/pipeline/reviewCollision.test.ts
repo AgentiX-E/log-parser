@@ -69,12 +69,12 @@ class FailFirstProvider implements ILLMProvider, IBatchLLMProvider {
   }
 }
 
-function buildPipeline(answer: string): LogParserPipeline {
+function buildPipeline(answer: string, minCoverage = 0.9, simTh = 0.9): LogParserPipeline {
   return new LogParserPipeline({
     llmProvider: new FailFirstProvider(answer),
     // Two shapes that only differ in the device: close enough for a partitioner to
     // merge, far enough that they are distinct events.
-    drain: { simTh: 0.9, depth: 4, maxChildren: 100 },
+    drain: { simTh, depth: 4, maxChildren: 100 },
     layers: {
       controlPlane: {
         enabled: true,
@@ -87,7 +87,7 @@ function buildPipeline(answer: string): LogParserPipeline {
           maxClusters: 32,
           samplesPerCluster: 3,
           minConfidence: 0.1,
-          minCoverage: 0.9,
+          minCoverage,
         },
         selfReflection: { enabled: false, maxIterations: 3 },
       },
@@ -109,6 +109,22 @@ describe('LogParserPipeline — review collisions', () => {
     expect(pipeline.match('disk read 3 bytes from sdb')?.abstractTemplate).toBe(
       'disk read <*> bytes from sdb',
     );
+  });
+
+  it('refuses an answer that no longer accounts for the cluster it reviews', async () => {
+    // `low-coverage` already rejects an answer that explains too few of the
+    // *sampled* lines. This is the stricter check behind it: every recorded member,
+    // matched as a whole template. Here the seventh line carries a trailing word, so
+    // the sampled three can all agree while the cluster as a whole does not — and
+    // installing the answer would orphan that line.
+    // `simTh` is low on purpose: the seventh line has to land in the same cluster
+    // for the gate to see it at all, and it differs only in the device.
+    const pipeline = buildPipeline('disk read <*> <*> from sda', 0.1, 0.5);
+    pipeline.parseBatch([...A_LINES, 'disk read 7 bytes from sdb']);
+    await pipeline.flush();
+
+    expect(pipeline.stats.reviewUnsupported).toBe(1);
+    expect(pipeline.stats.reviewAccepted).toBe(0);
   });
 
   it('installs a widening that leaves the sibling untouched', async () => {

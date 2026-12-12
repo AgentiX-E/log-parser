@@ -193,6 +193,8 @@ export interface PipelineStats {
   readonly refusedClusters: number;
   /** Review answers refused because they would have merged a sibling cluster. */
   readonly reviewCollisions: number;
+  /** Review answers refused because they did not account for their own cluster's lines. */
+  readonly reviewUnsupported: number;
   /** Per-model statistics when a router or several models are in play. */
   readonly modelStats?: ReadonlyMap<string, { calls: number; tokens: number }>;
 }

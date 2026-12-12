@@ -49,8 +49,7 @@ export interface RegisteredTemplate {
 
 /** Outcome of a LILAC-style refine decision. */
 export type RefineDecision =
-  | { readonly action: 'insert' }
-  | { readonly action: 'merge'; readonly target: RegisteredTemplate; readonly merged: string };
+  { readonly action: 'insert' } | { readonly action: 'merge'; readonly target: RegisteredTemplate };
 
 /** Options for {@link TemplateRegistry}. */
 export interface TemplateRegistryOptions {
@@ -230,14 +229,30 @@ export class TemplateRegistry {
   }
 
   /**
-   * LILAC-style decision: merge a candidate into a near-duplicate template, or
-   * insert it as a new one.
+   * LILAC-style decision: does this candidate belong to a known event, or is it a
+   * new one?
    *
-   * Merging is deliberately conservative: it requires equal token counts and a
-   * Jaccard similarity at or above the threshold. Divergent positions become
-   * `<*>`; positions where either side already is a placeholder become `<*>`.
-   * Two genuinely different events that share most static text therefore stay
-   * separate unless their difference is confined to variable positions.
+   * The answer is *membership*, not replacement text. A `merge` says the candidate
+   * describes the same event as a registered template, so the caller aliases the
+   * candidate onto that event id and installs **that event's existing template**.
+   * It does not propose a new template, because the obvious one — the pointwise
+   * union, with every disagreeing position widened to `<*>` — destroys the
+   * evidence it claims to generalise:
+   *
+   * ```text
+   * registered   Node <*> reported disk usage 85 pct    ← verified by the data plane
+   * candidate    Node <*> reported disk usage <*> pct
+   * union        Node <*> reported disk usage <*> pct    ← installed, now matches 90 pct
+   * ```
+   *
+   * A union can only widen, and a wider template is indistinguishable from the
+   * events it now also matches. Measured over 16 corpora, installing the union
+   * cost 28.8pp of FTA on HDFS, where templates are near neighbours by
+   * construction and the 0.75 Jaccard gate fires often.
+   *
+   * Membership is still decided conservatively — equal token counts and Jaccard at
+   * or above the threshold — because a wrong merge aliases two events onto one id,
+   * which is a smaller loss than rewriting a template but still a loss.
    */
   decide(candidateTemplate: string): RefineDecision {
     const candidateAbstract = toAbstractTemplate(candidateTemplate);
@@ -256,14 +271,7 @@ export class TemplateRegistry {
       const similarity = this.retriever.literalJaccard(candidateTokens, targetTokens);
       if (similarity < this.mergeThreshold) continue;
 
-      const mergedTokens = targetTokens.map((token, index) => {
-        const other = candidateTokens[index]!;
-        if (token === other) return token;
-        return '<*>';
-      });
-      const merged = mergedTokens.join(' ');
-      if (merged === target.abstractTemplate) continue;
-      return { action: 'merge', target, merged };
+      return { action: 'merge', target };
     }
 
     return { action: 'insert' };

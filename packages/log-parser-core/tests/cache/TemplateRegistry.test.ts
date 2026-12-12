@@ -135,7 +135,28 @@ describe('TemplateRegistry', () => {
       expect(decision.action).toBe('merge');
       if (decision.action !== 'merge') throw new Error('unreachable');
       expect(decision.target.clusterId).toBe(1);
-      expect(decision.merged).toBe('Node <*> reported disk usage <*> pct');
+    });
+
+    it('leaves the merged-into template exactly as it was', () => {
+      // The decision used to carry a widened `merged` template — every position
+      // where the two disagreed collapsed to `<*>` — and the pipeline wrote it over
+      // the registered one. That replaces a verified template with a broader one:
+      // the pair was indistinguishable afterwards, and so was every other event the
+      // broader template happened to match. On HDFS, where templates are near
+      // neighbours by construction, that is where 28.8pp of FTA went.
+      //
+      // A merge means "this candidate belongs to that event", not "rewrite that
+      // event". The registered template is evidence the data plane already
+      // committed to; a later answer may join it, never loosen it.
+      const registry = new TemplateRegistry({ mergeThreshold: 0.5 });
+      registry.register({ clusterId: 1, typedTemplate: 'Node <*> reported disk usage 85 pct' });
+
+      expect(registry.decide('Node <*> reported disk usage <*> pct').action).toBe('merge');
+
+      // Still the same template, still the same match set: the literal survives.
+      expect(registry.getByClusterId(1)?.typedTemplate).toBe('Node <*> reported disk usage 85 pct');
+      expect(registry.matchStrict('Node a reported disk usage 85 pct')).not.toBeNull();
+      expect(registry.matchStrict('Node a reported disk usage 90 pct')).toBeNull();
     });
 
     it('never merges templates of different token counts', () => {
@@ -144,18 +165,22 @@ describe('TemplateRegistry', () => {
       expect(registry.decide('a b c d').action).toBe('insert');
     });
 
-    it('does not merge when the merge would be a no-op', () => {
+    it('joins the event an identical candidate names', () => {
+      // There used to be a `merged === target` guard that returned `insert` here,
+      // because a merge that changed nothing looked pointless. It is the opposite:
+      // an identical candidate is the one case where membership needs no inference,
+      // and `insert` would register a second template for one event.
       const registry = new TemplateRegistry({ mergeThreshold: 0.9 });
       registry.register({ clusterId: 1, typedTemplate: 'same <*> text' });
-      expect(registry.decide('same <*> text').action).toBe('insert');
+      expect(registry.decide('same <*> text').action).toBe('merge');
     });
 
     it('treats equal literal overlap as fully similar', () => {
       const registry = new TemplateRegistry({ mergeThreshold: 0.99 });
       registry.register({ clusterId: 1, typedTemplate: 'only <*> placeholders' });
       const decision = registry.decide('only <*> placeholders');
-      // Identical template -> merged form equals the existing one -> no-op insert.
-      expect(decision.action).toBe('insert');
+      // Identical template -> it *is* that event, so the candidate joins it.
+      expect(decision.action).toBe('merge');
     });
   });
 
