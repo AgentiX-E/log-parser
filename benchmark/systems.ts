@@ -8,19 +8,22 @@
  *
  * Systems, from cheapest to most expensive:
  *
- * | id                | model calls        | what it proves                        |
- * |-------------------|--------------------|---------------------------------------|
- * | `drain-ts-default`| none               | the zero-config baseline              |
- * | `engine`          | none               | tuned deterministic data plane        |
- * | `engine+refine`   | none               | deterministic refinement (SynLog)     |
- * | `engine+llm`      | misses only        | the hybrid engine                     |
+ * | id                | model calls              | what it proves                    |
+ * |-------------------|--------------------------|-----------------------------------|
+ * | `drain-ts-default`| none                     | the zero-config baseline          |
+ * | `engine`          | none                     | tuned deterministic data plane    |
+ * | `engine+llm`      | misses, then reviews     | the hybrid engine                 |
  *
  * Ablations of `engine+llm` switch off exactly one mechanism each so that the
- * contribution of that mechanism is measurable rather than asserted.
+ * contribution of that mechanism is measurable rather than asserted. A mechanism
+ * whose ablation shows no contribution is deleted, not kept: an earlier
+ * regex-based refinement stage measured exactly zero on all 16 corpora and was
+ * removed rather than documented as a feature.
  */
 
 import {
   LogParserPipeline,
+  defaultPipelineConfig,
   toAbstractTemplate,
   type BenchmarkCorpus,
   type BenchmarkSystem,
@@ -104,14 +107,14 @@ export function drainConfigFor(
 }
 
 /** One mechanism that an ablation can switch off. */
-export type AblatedFeature = 'partitioning' | 'sampling' | 'self-reflection' | 'refinement';
+export type AblatedFeature = 'partitioning' | 'sampling' | 'self-reflection' | 'review';
 
 /** Control-plane overrides applied during an ablation. */
 export interface AblationSwitches {
   readonly partitioningMethod: 'dbscan' | 'single';
   readonly samplingMethod: 'entropy-dpp' | 'random';
   readonly selfReflection: boolean;
-  readonly refinement: boolean;
+  readonly templateReview: boolean;
 }
 
 /** The full configuration, i.e. every mechanism on. */
@@ -119,7 +122,7 @@ export const FULL_SWITCHES: AblationSwitches = {
   partitioningMethod: 'dbscan',
   samplingMethod: 'entropy-dpp',
   selfReflection: true,
-  refinement: true,
+  templateReview: true,
 };
 
 /** Turn one mechanism off, leaving the rest untouched. */
@@ -134,8 +137,8 @@ export function ablate(
       return { ...base, samplingMethod: 'random' };
     case 'self-reflection':
       return { ...base, selfReflection: false };
-    case 'refinement':
-      return { ...base, refinement: false };
+    case 'review':
+      return { ...base, templateReview: false };
   }
 }
 
@@ -196,7 +199,7 @@ function rematch(pipeline: LogParserPipeline, corpus: BenchmarkCorpus): string[]
   });
 }
 
-/** A deterministic pipeline system with optional refinement. */
+/** A pipeline system with per-mechanism switches. */
 export function engineSystem(
   id: string,
   label: string,
@@ -223,6 +226,10 @@ export function engineSystem(
             },
             sampling: { method: switches.samplingMethod, samplesPerBatch: 5 },
             looseMatchPolicy: 'adopt',
+            templateReview: {
+              ...defaultPipelineConfig().controlPlane.templateReview,
+              enabled: switches.templateReview,
+            },
             selfReflection: { enabled: switches.selfReflection, maxIterations: 3 },
             batch: {
               maxSize: 50,
@@ -237,7 +244,6 @@ export function engineSystem(
 
       pipeline.parseBatch(corpus.lines);
       if (options.provider) await pipeline.flush();
-      if (switches.refinement) pipeline.refineTemplates();
 
       return { templates: rematch(pipeline, corpus), usage: usageOf(pipeline) };
     },
@@ -245,7 +251,7 @@ export function engineSystem(
 }
 
 /** Every system id the CLI accepts, in display order. */
-export const SYSTEM_IDS = ['drain-ts-default', 'engine', 'engine+refine', 'engine+llm'] as const;
+export const SYSTEM_IDS = ['drain-ts-default', 'engine', 'engine+llm'] as const;
 
 /** An ablation definition: the switch turned off and how to name it. */
 export interface AblationDefinition {
@@ -258,10 +264,10 @@ export interface AblationDefinition {
 /** Ablations of the hybrid engine, one mechanism at a time. */
 export const ABLATIONS: readonly AblationDefinition[] = [
   {
-    id: 'engine+llm-no-refinement',
-    label: 'Hybrid, no refinement',
-    feature: 'refinement',
-    disabled: ['refinement'],
+    id: 'engine+llm-no-review',
+    label: 'Hybrid, no template review',
+    feature: 'review',
+    disabled: ['template review'],
   },
   {
     id: 'engine+llm-no-partitioning',
@@ -298,11 +304,6 @@ export function buildSystems(
       case 'engine':
         systems.push(
           engineSystem('engine', 'log-parser (Drain only)', 'deterministic', FULL_SWITCHES),
-        );
-        break;
-      case 'engine+refine':
-        systems.push(
-          engineSystem('engine+refine', 'log-parser (+refine)', 'refinement', FULL_SWITCHES),
         );
         break;
       case 'engine+llm':

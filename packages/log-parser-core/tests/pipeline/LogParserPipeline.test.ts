@@ -293,54 +293,6 @@ describe('LogParserPipeline', () => {
       expect(() => pipeline.importState('{"version":"1.0.0"}')).not.toThrow();
     });
 
-    // ── SynLog refinement (I1) ──
-
-    it('refineTemplates returns 0 with insufficient samples', () => {
-      const pipeline = new LogParserPipeline();
-      pipeline.parse('User alice logged in');
-      pipeline.parse('User bob logged in');
-      pipeline.parse('User charlie logged in');
-      // Only 3 logs in the cluster — SynLog requires ≥4
-      expect(pipeline.refineTemplates()).toBe(0);
-    });
-
-    it('refineTemplates runs with sufficient samples', () => {
-      const pipeline = new LogParserPipeline();
-      // Add 5 similar logs to the same cluster to trigger SynLog refinement
-      pipeline.parse('User alice logged in from 192.168.1.1');
-      pipeline.parse('User bob logged in from 10.0.0.1');
-      pipeline.parse('User charlie logged in from 172.16.0.1');
-      pipeline.parse('User dave logged in from 8.8.8.8');
-      pipeline.parse('User eve logged in from 1.1.1.1');
-      // SynLog should refine the cluster template
-      const changed = pipeline.refineTemplates();
-      expect(typeof changed).toBe('number');
-    });
-
-    // ── SynLog refinement edge cases (I4) ──
-
-    it('refineTemplates handles multiple clusters', () => {
-      const pipeline = new LogParserPipeline();
-      // Create 2 distinct clusters, each with 5 samples
-      for (let i = 0; i < 5; i++) {
-        pipeline.parse(`User user${i} logged in from 192.168.${i}.1`);
-      }
-      for (let i = 0; i < 5; i++) {
-        pipeline.parse(`ERROR disk full on /dev/sda${i}`);
-      }
-      const changed = pipeline.refineTemplates();
-      expect(typeof changed).toBe('number');
-    });
-
-    it('refineTemplates returns 0 for single-sample clusters', () => {
-      const pipeline = new LogParserPipeline();
-      pipeline.parse('unique one-off message number one');
-      pipeline.parse('unique one-off message number two');
-      pipeline.parse('unique one-off message number three');
-      // Each cluster has 1 entry — SynLog requires >=4
-      expect(pipeline.refineTemplates()).toBe(0);
-    });
-
     it('exportState includes clusterLogsCount', () => {
       const pipeline = new LogParserPipeline();
       pipeline.parse('User alice logged in');

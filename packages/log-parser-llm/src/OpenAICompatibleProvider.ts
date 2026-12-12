@@ -2,6 +2,7 @@ import { generateObject, generateText } from 'ai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { z } from 'zod';
 import type {
+  BatchExtractionOptions,
   IBatchLLMProvider,
   LlmBatchExtractionResult,
   LlmTemplateResult,
@@ -272,15 +273,19 @@ export class OpenAICompatibleProvider implements IBatchLLMProvider {
    */
   async extractTemplateBatches(
     groups: readonly (readonly string[])[],
+    options?: BatchExtractionOptions,
   ): Promise<LlmBatchExtractionResult> {
     if (groups.length === 0) return { templates: [] };
 
-    if (groups.length === 1) {
+    // The single-group shortcut skips the batch prompt, which is fine for extraction
+    // and wrong for review: a review without `current` re-derives the template from
+    // the same evidence that produced it.
+    if (groups.length === 1 && options?.currentTemplates === undefined) {
       const single = await this.extractTemplate(groups[0]!);
       return { templates: [single], usage: single.usage };
     }
 
-    const prompt = PromptBuilder.buildBatch(groups);
+    const prompt = PromptBuilder.buildBatch(groups, options?.currentTemplates);
     const empty = (): LlmTemplateResult => ({ template: '', variables: [], confidence: 0 });
 
     try {

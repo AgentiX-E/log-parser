@@ -14,11 +14,10 @@ import type { CostBreakdown } from './cost.js';
  * How a system produces templates.
  *
  * - `deterministic` — no model call, no network (Drain, Drain3, …).
- * - `refinement` — deterministic post-processing of an existing parse.
  * - `llm` — every template comes from a model.
  * - `hybrid` — deterministic first pass, model only on misses.
  */
-export type SystemFamily = 'deterministic' | 'refinement' | 'llm' | 'hybrid';
+export type SystemFamily = 'deterministic' | 'llm' | 'hybrid';
 
 /** One benchmark dataset: raw lines plus the oracle template of each line. */
 export interface BenchmarkCorpus {

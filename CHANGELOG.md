@@ -1,5 +1,33 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **Template review replaces the regex refiner.** `SynLogTemplateRefiner` and
+  `LogParserPipeline.refineTemplates()` are removed. Measured over all 16 Loghub-2.0
+  corpora the stage changed nothing with its own guard enabled and lost 6.8pp of macro
+  PA with the guard disabled, because it re-parsed _unmasked_ text with an unordered
+  pattern set and widened literal prefixes (`core.<NUM>` became `<*>`).
+  `flush()` now reviews converged clusters with the model instead: the current template
+  travels with each group, every answer is validated against the cluster's own members,
+  and an answer may only generalise — a review pass can leave accuracy unchanged but
+  cannot lower it.
+- **Batched extraction carries the current template.** `extractTemplateBatches` takes an
+  optional `{ currentTemplates }`, which turns extraction into adjudication and keeps the
+  single-group shortcut from dropping the hint.
+- **Benchmark stages are explicit.** The paid stage runs on `workflow_dispatch` with
+  `run_llm: true`; pushes and pull requests run the zero-token stage only.
+
+### Fixed
+
+- `pnpm audit` 102 advisories → 0. `natural` and `kuromoji` were declared and never
+  imported; `nodejieba` was declared and unusable whenever its native build was skipped,
+  and it dragged in `node-pre-gyp → tar/glob/rimraf`.
+- `ChineseTokenizer.getBackend()` reported `native` whenever `require('nodejieba')`
+  succeeded, which is the case even when the compiled binding is missing. Availability is
+  now decided by performing a segmentation.
+
 ## [1.0.0] — 2026-08-04
 
 ### First Stable Release
@@ -9,11 +37,9 @@ architecture hardening, competitive benchmarking, and comprehensive testing.
 
 ### Benchmark Highlights (LogHub-2k, 16/16)
 
-| Metric | drain-ts (default) | log-parser | Advantage |
-|--------|:---:|:---:|:---:|
-| Avg GA | 0.943 | **0.990** | +4.7pp |
-| Avg PTA | 0.825 | **0.829** | +0.4pp |
-| Avg FTA | 0.827 | **0.831** | +0.4pp |
+> **Superseded.** These numbers came from an evaluator that tolerated partial group
+> overlaps and constructed FTA from PTA. Conformant TA-Eval-Rep metrics report GA 78.4% /
+> PA 51.8% / FTA 58.6% for the same systems. Kept for provenance only.
 
 ### Coverage
 
@@ -39,14 +65,16 @@ architecture hardening, competitive benchmarking, and comprehensive testing.
 ## [Unreleased] — Pre-1.0.0
 
 ### Added
-- **SynLogTemplateRefiner** wired into `LogParserPipeline` via `refineTemplates()` method
+
+- **Template review** wired into `LogParserPipeline.flush()`: a model adjudicates the
+  literals of converged clusters, validated against the cluster's own members
 - **ModelRouter** auto-created when `localLlmProvider` + `remoteLlmProvider` provided to `LogParserPipelineConfig`
 - **OTel instrumentation** in server: `instrumentPipeline()` wraps every `parse()` call with spans
 - **GET /api/v1/metrics** — Prometheus-compatible metrics endpoint (log_parser_logs_total, drain_hits, llm_calls, etc.)
 - **DeepSeek LLM E2E integration test** (`deepseek-e2e.test.ts`) — `runIf(hasApiKey)` pattern
-- **`drain-synlog` source type** in `LogParseResult` for SynLog-refined templates
 
 ### Changed
+
 - **README**: replaced aspirational benchmark numbers with verified LogHub-2k data (16/16 datasets, GA 0.990, PTA 0.825/0.829)
 - **White paper v3.2.0**: clear "npm library, not ops platform" positioning; removed all false claims (gRPC, Helm, K8s, 60/60 score)
 - **Technical design doc**: removed unimplemented features (ClusterPipeline, gRPC API); updated architecture diagram
@@ -56,6 +84,7 @@ architecture hardening, competitive benchmarking, and comprehensive testing.
 - **Benchmark DATASETS**: fixed 3 duplicate `skipRefinement` properties (Hadoop, HPC, HealthApp)
 
 ### Coverage
+
 - **5/7 packages at 100% all-4D**: node, webllm, cli, server, llm
 - **26/28 dimensions ≥95%** (from 12/28 baseline)
 - Core: stmts 93→95.1%, funcs 94→96.0%, lines 93→96.1%
@@ -64,7 +93,7 @@ architecture hardening, competitive benchmarking, and comprehensive testing.
 - llm: 66→100% all-4D
 
 ### Tests
+
 - **651 tests** (from 544 baseline), zero regressions
 - +107 tests across all packages
 - 19 commits by Lambertyan
-

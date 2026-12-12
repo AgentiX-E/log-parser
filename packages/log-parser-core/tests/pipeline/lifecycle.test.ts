@@ -207,25 +207,6 @@ describe('layer configuration', () => {
   });
 });
 
-describe('template refinement pass', () => {
-  it('refines clusters with enough evidence and reports how many changed', () => {
-    const pipeline = new LogParserPipeline();
-    for (let i = 0; i < 6; i += 1) {
-      pipeline.parse(`user ${1000 + i} logged in from host-${i}`);
-    }
-
-    const changed = pipeline.refineTemplates();
-    expect(changed).toBeGreaterThanOrEqual(0);
-    expect(pipeline.refineTemplates()).toBe(0);
-  });
-
-  it('does nothing when no cluster has enough evidence', () => {
-    const pipeline = new LogParserPipeline();
-    pipeline.parse('only one line');
-    expect(pipeline.refineTemplates()).toBe(0);
-  });
-});
-
 describe('memory-only mode with an LLM', () => {
   it('learns templates without a data plane and never aliases a cluster', async () => {
     const pipeline = new LogParserPipeline({

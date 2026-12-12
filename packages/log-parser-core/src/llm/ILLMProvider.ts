@@ -89,10 +89,27 @@ export interface LlmBatchExtractionResult {
  * back to per-group calls when the capability is absent, so a custom provider
  * written against `ILLMProvider` alone keeps working.
  */
+/** Optional context for a batched extraction. */
+export interface BatchExtractionOptions {
+  /**
+   * The template already in force for each group, aligned by index.
+   *
+   * Supplying it turns extraction into *adjudication*: the model is asked which of
+   * the current literals are really variables instead of deriving a template from
+   * scratch. That is both cheaper (the answer is mostly a copy edit) and safer (a
+   * model editing one position cannot silently restructure a whole template), which
+   * is what makes reviewing hundreds of converged clusters affordable.
+   */
+  readonly currentTemplates?: readonly string[];
+}
+
 export interface IBatchLLMProvider extends ILLMProvider {
   /** Marker so callers can narrow without instanceof checks across packages. */
   readonly supportsBatching: true;
-  extractTemplateBatches(groups: readonly (readonly string[])[]): Promise<LlmBatchExtractionResult>;
+  extractTemplateBatches(
+    groups: readonly (readonly string[])[],
+    options?: BatchExtractionOptions,
+  ): Promise<LlmBatchExtractionResult>;
 }
 
 /** Narrow an {@link ILLMProvider} to the batch capability when present. */

@@ -12,7 +12,7 @@
  *
  * Usage:
  *   npx tsx benchmark/loghub-benchmark.ts --systems drain-ts-default,engine
- *   npx tsx benchmark/loghub-benchmark.ts --systems drain-ts-default,engine,engine+refine,engine+llm
+ *   npx tsx benchmark/loghub-benchmark.ts --systems drain-ts-default,engine,engine+llm,engine+llm
  *   npx tsx benchmark/loghub-benchmark.ts --datasets HDFS,Proxifier --systems engine
  *
  * Flags:
@@ -62,7 +62,7 @@ interface CliArgs {
   readonly quiet: boolean;
 }
 
-const DEFAULT_SYSTEMS = ['drain-ts-default', 'engine', 'engine+refine'];
+const DEFAULT_SYSTEMS = ['drain-ts-default', 'engine', 'engine+llm'];
 
 function parseArgs(argv: readonly string[]): CliArgs {
   const get = (flag: string): string | undefined => {

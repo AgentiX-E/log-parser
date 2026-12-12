@@ -643,3 +643,54 @@ describe('OpenAICompatibleProvider batching', () => {
     ]);
   });
 });
+
+/**
+ * Review hints.
+ *
+ * A single group normally takes the cheap extraction shortcut, but that shortcut has
+ * no way to carry `current`, and a review answered without it re-derives the template
+ * from the same samples. The hint therefore has to force the batch prompt even for one
+ * group.
+ */
+describe('OpenAICompatibleProvider review hints', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('uses the batch prompt for a single group that carries a hint', async () => {
+    gObj.mockResolvedValueOnce(
+      mockObj({
+        object: { groups: [{ index: 0, template: 'a <*>', confidence: 0.9 }] },
+        usage: { inputTokens: 80, outputTokens: 8 },
+      }) as never,
+    );
+    const provider = new OpenAICompatibleProvider({
+      provider: 'deepseek',
+      model: 'm',
+      apiKey: 'k',
+    });
+
+    const result = await provider.extractTemplateBatches([['a 1']], {
+      currentTemplates: ['a 1'],
+    });
+
+    expect(result.templates.map((entry) => entry.template)).toStrictEqual(['a <*>']);
+    expect(gTxt).not.toHaveBeenCalled();
+  });
+
+  it('keeps the extraction shortcut for a single group without a hint', async () => {
+    gObj.mockResolvedValueOnce(
+      mockObj({ object: { template: 'a <*>', variables: [], confidence: 1 } }) as never,
+    );
+    const provider = new OpenAICompatibleProvider({
+      provider: 'deepseek',
+      model: 'm',
+      apiKey: 'k',
+    });
+
+    await provider.extractTemplateBatches([['a 1']]);
+
+    // The shortcut returns one template per group without the batch envelope.
+    expect(gObj).toHaveBeenCalledTimes(1);
+  });
+});

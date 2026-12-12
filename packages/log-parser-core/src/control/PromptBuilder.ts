@@ -93,15 +93,30 @@ Output the template in <TEMPLATE> tags, then list each variable.`;
    * @example
    * PromptBuilder.buildBatch([['a 1', 'a 2'], ['b 1', 'b 2']]);
    */
-  static buildBatch(groups: readonly (readonly string[])[]): string {
+  static buildBatch(
+    groups: readonly (readonly string[])[],
+    currentTemplates?: readonly string[],
+  ): string {
+    const reviewing = currentTemplates !== undefined;
     const sections = groups.map((samples, index) => {
       const rendered = samples.map((log, position) => `[${position + 1}] ${log}`).join('\n');
-      return `### Group ${index}\n${rendered}`;
+      const current = currentTemplates?.[index];
+      const header =
+        current === undefined ? `### Group ${index}` : `### Group ${index}\ncurrent: ${current}`;
+      return `${header}\n${rendered}`;
     });
+
+    const instructions = reviewing
+      ? 'Each group carries the template currently used for it. Decide which of its constants ' +
+        'are actually variables: a constant is a variable when different records can carry a ' +
+        'different value there, even if every record below happens to share one value.\n' +
+        'Keep the word count identical and change nothing that is really constant.\n' +
+        'When a template is already right, return it unchanged with high confidence.\n'
+      : 'Extract one template per group. Groups never share a template with each other.\n';
 
     return (
       `The input contains ${groups.length} independent groups of log messages.\n` +
-      'Extract one template per group. Groups never share a template with each other.\n' +
+      instructions +
       'Respond with JSON: {"groups":[{"index":0,"template":"...","variables":[],"confidence":0.9}]}\n' +
       'Every group index must appear exactly once.\n\n' +
       sections.join('\n\n')

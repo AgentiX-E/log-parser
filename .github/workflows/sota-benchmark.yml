@@ -2,12 +2,14 @@ name: SOTA Benchmark
 
 # Authoritative accuracy/cost measurement.
 #
-# Three stages, cheapest first, so a regression is visible without spending money:
-#   1. `deterministic` — zero-token systems; runs on every push/PR to master.
-#   2. `hybrid`        — LLM control plane; runs on master and on demand, skipped
-#                        when no provider secret is configured.
-#   3. `ablation`      — one mechanism switched off at a time; proves or disproves
-#                        each optimisation's contribution.
+# Two stages, cheapest first:
+#   1. `deterministic` — zero-token systems; runs on every push and PR to master, so
+#                        a grouping/parsing regression is caught for free.
+#   2. `hybrid`        — the LLM control plane plus one-mechanism-at-a-time ablations.
+#                        Manual dispatch only: a paid run per commit would cost money
+#                        on changes that cannot move the number, and the point of the
+#                        stage is to produce a *recorded baseline* that later changes
+#                        are compared against.
 #
 # Every stage uploads both the JSON artefact (machine-readable, diffable) and the
 # rendered Markdown (reviewable in the job summary).
@@ -33,6 +35,12 @@ on:
       min_fta:
         description: 'Fail when the best FTA is below this value (0 disables)'
         default: '0'
+        required: false
+      run_llm:
+        description: 'Run the paid hybrid stage and ablations'
+        type: choice
+        options: ['false', 'true']
+        default: 'false'
         required: false
 
 permissions:
@@ -91,9 +99,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     needs: deterministic
-    # A fork PR cannot read secrets, so this stage is skipped there rather than
-    # failing on a missing key.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # Manual dispatch with `run_llm: true` only. A push cannot spend money, and a fork
+    # PR cannot read secrets, so neither can start this stage by accident.
+    if: github.event_name == 'workflow_dispatch' && inputs.run_llm == 'true'
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4

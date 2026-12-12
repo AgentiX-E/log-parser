@@ -99,3 +99,38 @@ describe('PromptBuilder.buildBatch', () => {
     expect(PromptBuilder.buildBatch([[]])).toContain('### Group 0');
   });
 });
+
+/**
+ * Review prompts.
+ *
+ * Supplying the current template turns extraction into adjudication. The prompt has
+ * to carry it explicitly, or the model re-derives the template from the same evidence
+ * that produced it — measured behaviour: it "repaired" `user <*>` back to `user root`.
+ */
+describe('PromptBuilder.buildBatch with current templates', () => {
+  it('shows the template in force for each group', () => {
+    const prompt = PromptBuilder.buildBatch([['a 1', 'a 2'], ['b 1']], ['a <*>', 'b <*>']);
+
+    expect(prompt).toContain('### Group 0\ncurrent: a <*>');
+    expect(prompt).toContain('### Group 1\ncurrent: b <*>');
+  });
+
+  it('asks for adjudication rather than extraction', () => {
+    const prompt = PromptBuilder.buildBatch([['x']], ['x']);
+
+    expect(prompt).toContain('Decide which of its constants');
+    expect(prompt).toContain('Keep the word count identical');
+    expect(prompt).not.toContain('Extract one template per group');
+  });
+
+  it('falls back to extraction when a hint is missing for a group', () => {
+    const prompt = PromptBuilder.buildBatch([['x'], ['y']], ['x <*>']);
+
+    expect(prompt).toContain('### Group 0\ncurrent: x <*>');
+    expect(prompt).toContain('### Group 1\n[1] y');
+  });
+
+  it('keeps the extraction contract when no hints are supplied', () => {
+    expect(PromptBuilder.buildBatch([['x']])).toContain('Extract one template per group');
+  });
+});

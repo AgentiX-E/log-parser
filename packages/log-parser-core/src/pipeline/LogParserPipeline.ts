@@ -1,5 +1,10 @@
 import { DrainDataPlane, type DrainDataPlaneConfig } from '../data/DrainDataPlane.js';
-import type { ILLMProvider } from '../llm/ILLMProvider.js';
+import {
+  supportsBatching,
+  type IBatchLLMProvider,
+  type ILLMProvider,
+  type LlmTemplateResult,
+} from '../llm/ILLMProvider.js';
 import type { IEmbeddingProvider } from '../embedding/IEmbeddingProvider.js';
 import type { MultiLangTokenizer } from '../preprocessing/MultiLangTokenizer.js';
 import type { LogInputAdapter } from '../preprocessing/adapters/LogInputAdapter.js';
@@ -14,16 +19,23 @@ import {
 } from '../control/BatchLLMParser.js';
 import { EntropyDppSampler } from '../control/EntropyDppSampler.js';
 import { PostProcessor } from '../control/PostProcessor.js';
+import { TemplateReviewer, type ReviewCandidate } from '../control/TemplateReviewer.js';
 import { BudgetGuard, TokenLedger, type ModelPricing } from '../control/TokenLedger.js';
 import { AdaptiveTemplateCache } from '../cache/AdaptiveTemplateCache.js';
 import { TemplateRegistry } from '../cache/TemplateRegistry.js';
 import { GranularityCalibrator } from '../granularity/GranularityCalibrator.js';
 import type { GranularityConfig } from '../granularity/GranularityDistance.js';
-import { SynLogTemplateRefiner } from '../control/SynLogTemplateRefiner.js';
-import type { RefinementInput } from '../control/SynLogTemplateRefiner.js';
 import { toAbstractTemplate } from '../templating/TemplateCanonicalizer.js';
 import type { LogParseResult, PipelineLayerConfig, PipelineStats } from './types.js';
 import { defaultPipelineConfig } from './types.js';
+
+/**
+ * Upper bound on member lines kept per cluster as review evidence.
+ *
+ * Review needs a handful of distinct representatives; a cluster with 300,000 members
+ * would otherwise pin 300,000 strings for a decision that a few samples settle.
+ */
+const MAX_MEMBERS_PER_CLUSTER = 32;
 
 /**
  * Configuration for constructing a LogParserPipeline.
@@ -90,6 +102,10 @@ function mergeLayerConfig(partial: Partial<PipelineLayerConfig>): PipelineLayerC
         ...base.controlPlane.selfReflection,
         ...partial.controlPlane?.selfReflection,
       },
+      templateReview: {
+        ...base.controlPlane.templateReview,
+        ...partial.controlPlane?.templateReview,
+      },
       budget: partial.controlPlane?.budget ?? base.controlPlane.budget,
     },
     tokenization: { ...base.tokenization, ...partial.tokenization },
@@ -155,7 +171,13 @@ export class LogParserPipeline {
   readonly ledger: TokenLedger;
   private readonly budgetGuard: BudgetGuard;
 
-  // SynLog refinement: track logs per drain cluster for refinement
+  /**
+   * Cluster membership, used as the evidence for template review.
+   *
+   * Bounded per cluster: a review needs a handful of representatives to judge
+   * whether a literal is constant, so keeping every line of a 300,000-line cluster
+   * would trade real memory for no better decision.
+   */
   private readonly clusterLogs = new Map<number, string[]>();
   /** Canonical cluster id per aliased cluster id. */
   private readonly clusterAlias = new Map<number, number>();
@@ -171,12 +193,14 @@ export class LogParserPipeline {
   private looseMatches = 0;
   private batches = 0;
   private budgetExhausted = 0;
+  private reviewedTemplates = 0;
+  private reviewAccepted = 0;
+
+  /** Review judge, bound to the data plane's own tokenizer. */
+  private readonly reviewer: TemplateReviewer;
 
   // Granularity calibration (HITL)
   private readonly calibrator = new GranularityCalibrator();
-
-  // SynLogPlus-inspired template refiner (optional post-pass)
-  private readonly synLogRefiner = new SynLogTemplateRefiner();
 
   private nextLogId = 0;
 
@@ -211,6 +235,16 @@ export class LogParserPipeline {
           }
         : {});
     this.drain = new DrainDataPlane(drainConfig);
+
+    const review = this.config.controlPlane.templateReview;
+    this.reviewer = new TemplateReviewer({
+      tokenize: (text: string) => this.drain.tokenize(text),
+      minClusterSize: review.minClusterSize,
+      maxClusters: review.maxClusters,
+      samplesPerCluster: review.samplesPerCluster,
+      minConfidence: review.minConfidence,
+      minCoverage: review.minCoverage,
+    });
 
     this.ledger = new TokenLedger(pipelineConfig.ledgerCapacity ?? 1000, pipelineConfig.pricing);
     this.budgetGuard = new BudgetGuard(this.config.controlPlane.budget ?? {}, this.ledger);
@@ -312,10 +346,7 @@ export class LogParserPipeline {
 
     const result = this.drain.train(logMessage);
 
-    // Track log message for SynLog refinement per cluster
-    const logs = this.clusterLogs.get(result.templateId);
-    if (logs) logs.push(logMessage);
-    else this.clusterLogs.set(result.templateId, [logMessage]);
+    this.rememberMember(result.templateId, logMessage);
 
     if (result.kind === 'match') {
       this.drainHits++;
@@ -559,68 +590,188 @@ export class LogParserPipeline {
     }
   }
 
-  /** Flush any pending miss events in the accumulator. */
+  /**
+   * Record a line as evidence for its cluster's template.
+   *
+   * Bounded per cluster: review needs a few distinct representatives to judge whether
+   * a position varies, and keeping every line of a large cluster would spend memory
+   * on evidence that cannot change the verdict.
+   */
+  private rememberMember(clusterId: number, logMessage: string): void {
+    const existing = this.clusterLogs.get(clusterId);
+    if (existing === undefined) {
+      this.clusterLogs.set(clusterId, [logMessage]);
+      return;
+    }
+    if (existing.length < MAX_MEMBERS_PER_CLUSTER) existing.push(logMessage);
+  }
+
+  /**
+   * Settle the pending control-plane work.
+   *
+   * Two stages, in cost order: resolve the queued misses, then review the templates
+   * of clusters that were never a miss. The second stage is what makes a *correctly
+   * grouped* template repairable, and it is skipped entirely when no provider is
+   * configured or the review switch is off.
+   */
   async flush(): Promise<void> {
     await this.accumulator?.flush();
+    await this.reviewTemplates();
   }
 
   /**
-   * Run SynLogPlus-inspired template refinement on all drain clusters.
+   * Ask a model to adjudicate the literals of converged clusters.
    *
-   * Applies the two-phase template refinement pipeline (regex anonymization
-   * + cross-group constant verification) to every cluster with ≥4 samples.
-   * Refined templates are written through to Drain and the registry.
+   * Miss resolution cannot reach these clusters: Drain placed them correctly, so they
+   * never queue, and a frequency heuristic cannot see that `user root` records a value
+   * rather than a constant. Each answer is judged against the cluster's own members
+   * before it is written back, so this stage can leave accuracy unchanged but cannot
+   * quietly lower it.
    *
-   * @returns Number of templates changed by refinement.
+   * Cost is bounded twice: `maxClusters` limits how many clusters are submitted, and
+   * clusters are packed `maxClustersPerCall` at a time so the system prompt is paid
+   * once per pack rather than once per cluster.
    */
-  refineTemplates(): number {
-    const refinementInputs: RefinementInput[] = [];
-    const clusterIds: number[] = [];
+  private async reviewTemplates(): Promise<void> {
+    const config = this.config.controlPlane.templateReview;
+    const provider = this.llmProvider;
+    if (!config.enabled || provider === undefined || this.clusterLogs.size === 0) return;
+    // `controlPlane.enabled` is the master switch: when it is off, nothing in this
+    // plane may spend tokens, review included.
+    if (!this.config.controlPlane.enabled) return;
+    // Review is only meaningful with the current template in the prompt. A provider
+    // that can only parse a bare sample list would re-derive the template from the
+    // same evidence that produced it, and — measured on a real run — happily
+    // "repairs" `user <*>` back into `user root`. Without a hint there is no review.
+    if (!supportsBatching(provider)) return;
+
+    const candidates = this.collectReviewCandidates();
+    if (candidates.length === 0) return;
+
+    const selected = this.reviewer.select(candidates);
+    if (selected.length === 0) return;
+
+    this.reviewedTemplates += selected.length;
+    const packSize = Math.max(1, this.config.controlPlane.batch.maxClustersPerCall);
+
+    for (let start = 0; start < selected.length; start += packSize) {
+      const pack = selected.slice(start, start + packSize);
+
+      if (!this.budgetGuard.check(this.totalProcessed).allowed) {
+        this.budgetExhausted++;
+        return;
+      }
+
+      const groups = pack.map((candidate) => this.reviewer.samples(candidate));
+      const answers = await this.askForReview(provider, pack, groups);
+      this.applyReviewDecisions(pack, answers);
+    }
+  }
+
+  /** Cluster evidence, deduplicated across aliases. */
+  private collectReviewCandidates(): ReviewCandidate[] {
+    const merged = new Map<number, { template: string; logs: string[] }>();
 
     for (const [clusterId, logs] of this.clusterLogs) {
-      if (logs.length < 4) continue;
-      const drainTemplate = this.resolveClusterTemplate(clusterId, logs);
-      if (!drainTemplate) continue;
-      refinementInputs.push({ logs, drainTemplate });
-      clusterIds.push(clusterId);
-    }
-
-    if (refinementInputs.length === 0) return 0;
-
-    const results = this.synLogRefiner.refine(refinementInputs);
-    let changedCount = 0;
-
-    for (let index = 0; index < results.length; index++) {
-      const result = results[index];
-      const clusterId = clusterIds[index];
-      if (!result || !result.changed || clusterId === undefined) continue;
-
-      const tokens = this.drain.tokenize(result.refinedTemplate);
-      if (tokens.length === 0) continue;
-      if (this.drain.retemplate(clusterId, tokens)) {
-        this.registry.register({
-          clusterId,
-          typedTemplate: result.refinedTemplate,
-        });
-        changedCount++;
+      const canonical = this.canonicalId(clusterId);
+      const entry = merged.get(canonical);
+      if (entry === undefined) {
+        const template = this.templateFor(canonical);
+        if (template === null) continue;
+        merged.set(canonical, { template, logs: [...logs] });
+        continue;
       }
+      entry.logs.push(...logs);
     }
 
-    return changedCount;
+    return [...merged.entries()].map(([clusterId, entry]) => ({
+      clusterId,
+      template: entry.template,
+      logs: entry.logs,
+    }));
+  }
+
+  /** Current template of a cluster, from memory first and the tree second. */
+  private templateFor(clusterId: number): string | null {
+    const known = this.registry.getByClusterId(clusterId);
+    if (known !== undefined) return known.typedTemplate;
+    const cluster = this.drain.miner.drain.idToCluster.get(clusterId);
+    return cluster?.getTemplate() ?? null;
   }
 
   /**
-   * Resolve the current template string for a drain cluster ID.
+   * One round-trip per pack when the provider batches; otherwise one per cluster.
    *
-   * Drain is the authority; the observed-log fallback only runs when the cluster
-   * has been evicted from the miner (bounded cluster counts), and it uses the
-   * cluster's own first log so the template still describes this event.
+   * The current template travels with each group so the model edits rather than
+   * regenerates: a copy edit is cheaper and cannot restructure a template by accident.
    */
-  private resolveClusterTemplate(clusterId: number, logs: readonly string[]): string | null {
-    const cluster = this.drain.miner.drain.idToCluster.get(clusterId);
-    if (cluster) return cluster.getTemplate();
-    const match = this.drain.match(logs[0]!);
-    return match?.template ?? null;
+  private async askForReview(
+    provider: ILLMProvider & Required<Pick<IBatchLLMProvider, 'extractTemplateBatches'>>,
+    pack: readonly ReviewCandidate[],
+    groups: readonly string[][],
+  ): Promise<LlmTemplateResult[]> {
+    const startedAt = Date.now();
+
+    // Always the batch entry point, even for one group: it is the only call that
+    // carries the hint, and a review without the hint is worse than no review.
+    const result = await provider.extractTemplateBatches(groups, {
+      currentTemplates: pack.map((candidate) => candidate.template),
+    });
+
+    this.recordReviewUsage(provider, groups, result.usage, Date.now() - startedAt);
+    return pack.map(
+      (_candidate, index) =>
+        result.templates[index] ?? { template: '', variables: [], confidence: 0 },
+    );
+  }
+
+  /** Record a review round-trip in the ledger so cost reporting stays exact. */
+  private recordReviewUsage(
+    provider: ILLMProvider,
+    groups: readonly string[][],
+    usage: { promptTokens: number; completionTokens: number } | undefined,
+    latencyMs: number,
+  ): void {
+    this.ledger.record({
+      modelId: provider.modelId,
+      tier: 'batch',
+      batchId: `review-${this.reviewedTemplates}`,
+      partitionId: -1,
+      sampleCount: groups.reduce((sum, group) => sum + group.length, 0),
+      promptTokens: usage?.promptTokens ?? 0,
+      completionTokens: usage?.completionTokens ?? 0,
+      latencyMs,
+      outcome: 'template',
+    });
+  }
+
+  /** Install the answers that cleared every gate. */
+  private applyReviewDecisions(
+    pack: readonly ReviewCandidate[],
+    answers: readonly LlmTemplateResult[],
+  ): void {
+    for (let index = 0; index < pack.length; index++) {
+      const candidate = pack[index]!;
+      const answer = answers[index];
+      if (answer === undefined) continue;
+
+      const decision = this.reviewer.decide(candidate, answer);
+      if (decision.reason !== 'accepted') continue;
+
+      const tokens = this.drain.tokenize(decision.template);
+      if (!this.drain.retemplate(candidate.clusterId, tokens)) continue;
+
+      this.registry.register({
+        clusterId: candidate.clusterId,
+        typedTemplate: decision.template,
+      });
+      this.cache.put({
+        id: `review-${candidate.clusterId}`,
+        template: toAbstractTemplate(decision.template),
+        tokens,
+      });
+      this.reviewAccepted++;
+    }
   }
 
   /** The configured LLM provider, if any. */
@@ -675,6 +826,8 @@ export class LogParserPipeline {
       costPerThousandLinesUsd: this.ledger.costPerThousandLines(this.totalProcessed),
       batches: this.batches,
       budgetExhausted: this.budgetExhausted,
+      reviewedTemplates: this.reviewedTemplates,
+      reviewAccepted: this.reviewAccepted,
       modelStats: totals.byModel.size > 0 ? new Map(totals.byModel) : undefined,
     };
   }
@@ -702,6 +855,8 @@ export class LogParserPipeline {
         looseMatches: this.looseMatches,
         batches: this.batches,
         budgetExhausted: this.budgetExhausted,
+        reviewedTemplates: this.reviewedTemplates,
+        reviewAccepted: this.reviewAccepted,
       },
       clusterAlias: [...this.clusterAlias.entries()],
       nextLogId: this.nextLogId,
@@ -748,6 +903,8 @@ export class LogParserPipeline {
       this.looseMatches = totals.looseMatches ?? this.looseMatches;
       this.batches = totals.batches ?? this.batches;
       this.budgetExhausted = totals.budgetExhausted ?? this.budgetExhausted;
+      this.reviewedTemplates = totals.reviewedTemplates ?? this.reviewedTemplates;
+      this.reviewAccepted = totals.reviewAccepted ?? this.reviewAccepted;
     }
 
     const alias = state.clusterAlias as Array<[number, number]> | undefined;

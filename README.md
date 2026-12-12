@@ -16,19 +16,20 @@
 ### Architecture
 
 ```
-Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [SynLogRefiner] → [Control Plane: LLM] → Template
-            │                      │                        │                       │
-       Language detection     Prefix-tree          Regex anonymization     ILLMProvider (DI)
-       Multi-lang tokenize    Masking              Cross-group verify      Adaptive batching
-       Structured extract     Persistence          Post-processing         Self-reflection
+Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] → Template
+            │                      │                           │
+       Language detection     Prefix-tree              ILLMProvider (DI)
+       Multi-lang tokenize    Masking                  Batched extraction
+       Structured extract     Persistence              Template review
+                                                       Post-processing
 ```
 
 ### Key Features
 
 - **DI-driven architecture** — `ILLMProvider` and `IEmbeddingProvider` injected at construction; undefined = pure drain-ts mode
 - **Dual-runtime** — Node.js and Browser share the same `core` package; platform-specific I/O in `node` and `browser` packages
-- **SynLogTemplateRefiner** — SynLogPlus-inspired template post-processing boosting PTA by 236% on syntax-based parsers
-- **Adaptive LLM batching** — packs clusters into context-window-aware batches; 25 API calls for 16 LogHub-2k datasets vs 460 for naive per-cluster
+- **Template review** — a model adjudicates the literals of clusters Drain already grouped correctly, which is the case miss resolution can never reach; every answer is validated against the cluster's own members and can only generalise a template, never specialise it
+- **Adaptive LLM batching** — packs several clusters into one round-trip, so the system prompt, rules and JSON schema are paid once per pack instead of once per cluster
 - **Granularity Distance + HITL** — Needleman-Wunsch alignment distinguishes granularity preferences from parsing errors
 - **ConfigAutoTuner** — staged grid search optimizing 9 hyperparameters; WeeklyReplay pipeline for offline-to-production config optimization
 - **Real WebLLM** — browser-local LLM inference via `@mlc-ai/web-llm` with WebGPU acceleration; zero data egress
@@ -36,15 +37,15 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [SynLogRefiner] → [C
 
 ## Packages
 
-| Package | npm | Description |
-|---------|-----|-------------|
-| `@agentix-e/log-parser-core` | [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-core?color=blue)](https://www.npmjs.com/package/@agentix-e/log-parser-core) | Core interfaces, pipeline engine, built-in TF-IDF, evaluator, AutoTuner |
-| `@agentix-e/log-parser-node` | [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-node?color=blue)](https://www.npmjs.com/package/@agentix-e/log-parser-node) | Node.js I/O adapters — filesystem streaming, stdin, cluster-based parallelism |
-| `@agentix-e/log-parser-browser` | [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-browser?color=orange)](https://www.npmjs.com/package/@agentix-e/log-parser-browser) | Browser I/O adapters — FileReader, Drag & Drop, IndexedDB persistence, Web Workers |
-| `@agentix-e/log-parser-llm` | [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-llm?color=blue)](https://www.npmjs.com/package/@agentix-e/log-parser-llm) | Convenient ILLMProvider — OpenAI-compatible via Vercel AI SDK (Ollama, OpenAI, DeepSeek, Anthropic) |
-| `@agentix-e/log-parser-webllm` | [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-webllm?color=orange)](https://www.npmjs.com/package/@agentix-e/log-parser-webllm) | Browser-local LLM provider — `@mlc-ai/web-llm` with WebGPU acceleration |
-| `@agentix-e/log-parser-server` | [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-server?color=blue)](https://www.npmjs.com/package/@agentix-e/log-parser-server) | REST API server — Fastify with OpenTelemetry instrumentation |
-| `@agentix-e/log-parser-cli` | [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-cli?color=blue)](https://www.npmjs.com/package/@agentix-e/log-parser-cli) | CLI tool — parse logs from files, stdin, or remote sources |
+| Package                         | npm                                                                                                                                            | Description                                                                                         |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `@agentix-e/log-parser-core`    | [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-core?color=blue)](https://www.npmjs.com/package/@agentix-e/log-parser-core)         | Core interfaces, pipeline engine, built-in TF-IDF, evaluator, AutoTuner                             |
+| `@agentix-e/log-parser-node`    | [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-node?color=blue)](https://www.npmjs.com/package/@agentix-e/log-parser-node)         | Node.js I/O adapters — filesystem streaming, stdin, cluster-based parallelism                       |
+| `@agentix-e/log-parser-browser` | [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-browser?color=orange)](https://www.npmjs.com/package/@agentix-e/log-parser-browser) | Browser I/O adapters — FileReader, Drag & Drop, IndexedDB persistence, Web Workers                  |
+| `@agentix-e/log-parser-llm`     | [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-llm?color=blue)](https://www.npmjs.com/package/@agentix-e/log-parser-llm)           | Convenient ILLMProvider — OpenAI-compatible via Vercel AI SDK (Ollama, OpenAI, DeepSeek, Anthropic) |
+| `@agentix-e/log-parser-webllm`  | [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-webllm?color=orange)](https://www.npmjs.com/package/@agentix-e/log-parser-webllm)   | Browser-local LLM provider — `@mlc-ai/web-llm` with WebGPU acceleration                             |
+| `@agentix-e/log-parser-server`  | [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-server?color=blue)](https://www.npmjs.com/package/@agentix-e/log-parser-server)     | REST API server — Fastify with OpenTelemetry instrumentation                                        |
+| `@agentix-e/log-parser-cli`     | [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-cli?color=blue)](https://www.npmjs.com/package/@agentix-e/log-parser-cli)           | CLI tool — parse logs from files, stdin, or remote sources                                          |
 
 > **Layered strategy**: install only the packages you need. `core` alone provides drain-ts template mining. Add `llm` for LLM enhancement. Add `webllm` for browser-local inference. Add `server` for REST API.
 
@@ -118,62 +119,42 @@ Endpoints: `POST /api/v1/parse`, `GET /api/v1/templates`, `POST /api/v1/calibrat
 
 All 16 LogHub-2k datasets evaluated via `benchmark/loghub-benchmark.ts` against LogPAI standard metrics.
 
-> Numbers below are **verified by CI-reproducible benchmark** (2026-08-01). Run: `DEEPSEEK_API_KEY=sk-xxx npx tsx benchmark/loghub-benchmark.ts`
+Measured by `benchmark/loghub-benchmark.ts`, which drives the public `LogParserPipeline`
+and scores with the TA-Eval-Rep metric definitions (GA, FGA, PA, PTA, RTA, FTA) against the
+published Loghub-2.0 oracle. 16 corpora, 32,000 lines.
 
-**[View live benchmark report →](https://agentix-e.github.io/log-parser/)**
+### Deterministic, zero tokens
 
-### Head-to-head vs drain-ts (LogHub-2k, 16 datasets)
+| System                            |        GA |        PA |       FTA | tokens/1k | $/1k |
+| --------------------------------- | --------: | --------: | --------: | --------: | ---: |
+| **log-parser** (tuned data plane) | **78.4%** | **51.8%** | **58.6%** |         0 |   $0 |
+| drain-ts (library defaults)       |     56.3% |     41.2% |     43.0% |         0 |   $0 |
 
-| Metric | drain-ts (default) | log-parser Drain | log-parser SynLog |
-|--------|:-----:|:-----:|:-----:|
-| **Avg GA** | 0.943 | **0.990** (+4.7pp) | 0.990 |
-| **Avg PTA** | 0.825 | 0.825 | **0.829** (+0.4pp) |
-| **Avg FTA** | — | 0.827 | **0.831** |
+15 of 16 corpora improve on the library defaults at equal cost; OpenStack gains 45.1pp of
+FTA and Proxifier 38.5pp. Hadoop is the one regression (−0.8pp).
 
-log-parser's tuned config matches or exceeds drain-ts defaults on every dataset.
-Standout gains: Proxifier +61.4pp GA, OpenStack +8.5pp GA, Zookeeper +7.3pp PTA.
+### Where the remaining gap is
 
-### Drain-only (zero LLM, zero network)
+| Gap           |                    Size | Cause                                                                                                                                               |
+| ------------- | ----------------------: | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Grouping (GA) | 14.3pp vs LILAC (92.7%) | a prefix tree cannot merge value-diverse groups (OpenStack 34.1%, Proxifier 2.5%)                                                                   |
+| Parsing (PA)  | 32.4pp vs LILAC (84.2%) | up to 65.8% of the oracle's wildcards take a single observed value inside their group, so no frequency heuristic can distinguish them from literals |
 
-| Metric | Value | Pass Rate |
-|--------|-------|:---:|
-| **Avg GA** | **0.990** | 16/16 |
-| **Avg FGA** | **0.969** | — |
-| **Avg PTA** | **0.825** | 16/16 |
-| **Avg RTA** | **0.825** | — |
-| **Avg FTA** | **0.827** | — |
+The hybrid stage (LLM on misses, then template review) exists for the second row. Token cost
+and the review's measured contribution are published with every run rather than asserted here.
 
-### SynLog-refined (zero LLM, post-training template correction)
-
-| Metric | Drain | Refined | Delta |
-|--------|:-----:|:-----:|:-----:|
-| Avg GA | 0.990 | 0.990 | ~ |
-| Avg PTA | 0.825 | **0.829** | **+0.4pp** |
-| Avg FTA | 0.827 | **0.831** | **+0.4pp** |
-
-Top improvements: Linux +3.0pp, OpenSSH +2.8pp, BGL +0.7pp.
-
-### LLM-enhanced (5 datasets, DeepSeek `deepseek-chat`)
-
-| Metric | Value |
-|--------|-------|
-| LLM calls | **25** |
-| Total tokens | **92,213** |
-| Est. cost | **~$0.02** |
-| Avg tokens/call | 3,689 |
-
-> Provider-agnostic. Use any OpenAI-compatible endpoint via env vars:
-> `LOG_PARSER_BENCH_LLM_URL` + `LOG_PARSER_BENCH_LLM_MODEL` + `LOG_PARSER_BENCH_LLM_API_KEY`
+> Provider-agnostic. Any OpenAI-compatible endpoint works via
+> `LOG_PARSER_BENCH_LLM_URL` + `LOG_PARSER_BENCH_LLM_MODEL` + `LOG_PARSER_BENCH_LLM_API_KEY`.
 
 ## Current Status
 
-| Metric | Value |
-|--------|-------|
-| 5/7 packages | 100% coverage all 4 dimensions |
-| 26/28 dimensions | ≥95% |
-| Total tests | 651 passing |
-| TypeScript | strict mode, zero `@ts-nocheck` in core |
-| Node.js/ESM | Node ≥22, ESM-only |
+| Metric        | Value                                     |
+| ------------- | ----------------------------------------- |
+| Coverage gate | 95% on all four dimensions, every package |
+| 5/7 packages  | 100% coverage all 4 dimensions            |
+| Total tests   | 1,100+ passing                            |
+| TypeScript    | strict mode, zero `@ts-nocheck` in core   |
+| Node.js/ESM   | Node ≥22, ESM-only                        |
 
 ## Development
 

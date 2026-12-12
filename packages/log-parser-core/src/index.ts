@@ -2,6 +2,7 @@
 export type {
   ILLMProvider,
   IBatchLLMProvider,
+  BatchExtractionOptions,
   LlmTemplateResult,
   LlmBatchExtractionResult,
   VariableAnnotation,
@@ -105,8 +106,14 @@ export { AdaptiveLearner } from './learning/AdaptiveLearner.js';
 export { PromptBuilder } from './control/PromptBuilder.js';
 export { ModelRouter } from './control/ModelRouter.js';
 export { PostProcessor } from './control/PostProcessor.js';
-export { SynLogTemplateRefiner } from './control/SynLogTemplateRefiner.js';
-export type { RefinementInput, RefinementResult } from './control/SynLogTemplateRefiner.js';
+export {
+  TemplateReviewer,
+  DEFAULT_REVIEW_CONFIG,
+  type ReviewCandidate,
+  type ReviewDecision,
+  type ReviewReason,
+  type TemplateReviewerConfig,
+} from './control/TemplateReviewer.js';
 export {
   BatchLLMParser,
   attributeUsage,

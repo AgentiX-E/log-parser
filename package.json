@@ -15,12 +15,10 @@
     "format:check": "prettier --check 'packages/*/src/**/*.ts' 'packages/*/tests/**/*.ts' 'benchmark/*.ts'",
     "ci": "pnpm build && pnpm typecheck && pnpm typecheck:benchmark && pnpm lint && pnpm format:check && pnpm test:coverage",
     "clean": "pnpm -r run clean",
-    "benchmark:perf": "npx vitest run packages/log-parser-core/tests/benchmark/perf.test.ts --root packages/log-parser-core",
-    "benchmark:loghub": "npx vitest run packages/log-parser-core/tests/benchmark/loghub.test.ts --root packages/log-parser-core",
-    "benchmark": "npx tsx benchmark/loghub-benchmark.ts --systems drain-ts-default,engine,engine+refine",
+    "benchmark": "npx tsx benchmark/loghub-benchmark.ts --systems drain-ts-default,engine",
     "typecheck:benchmark": "tsc -p benchmark/tsconfig.json --noEmit",
-    "benchmark:llm": "npx tsx benchmark/loghub-benchmark.ts --systems drain-ts-default,engine,engine+refine,engine+llm",
-    "benchmark:ablation": "npx tsx benchmark/loghub-benchmark.ts --systems engine+llm,engine+llm-no-refinement,engine+llm-no-partitioning,engine+llm-random-sampling,engine+llm-no-reflection --out benchmark/results/ablation.json --md benchmark/results/ablation.md"
+    "benchmark:llm": "npx tsx benchmark/loghub-benchmark.ts --systems drain-ts-default,engine,engine+llm",
+    "benchmark:ablation": "npx tsx benchmark/loghub-benchmark.ts --systems engine+llm,engine+llm-no-review,engine+llm-no-partitioning,engine+llm-random-sampling,engine+llm-no-reflection --out benchmark/results/ablation.json --md benchmark/results/ablation.md"
   },
   "engines": {
     "node": ">=22.0.0",
