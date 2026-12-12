@@ -31,6 +31,7 @@ import type {
 import { supportsBatching } from '../llm/ILLMProvider.js';
 import { SelfReflectionLoop } from './SelfReflectionLoop.js';
 import { TemplateRegex } from '../templating/TemplateRegex.js';
+import { countPlaceholders } from '../templating/placeholders.js';
 import type { TokenLedger } from './TokenLedger.js';
 
 /** One partition's representative samples. */
@@ -70,14 +71,20 @@ function needsReflection(outcome: GroupParseOutcome | undefined): boolean {
  * Fold a reflection answer into an outcome.
  *
  * An answer is kept only when it covers at least as much as the template already
- * does, so a repair round can improve a group but never degrade one.
+ * does *and* does not carry fewer placeholders, so a repair round can widen a
+ * template but never narrow one. Coverage alone is not enough to catch
+ * narrowing: a specialised template covers every member of the group it
+ * specialises, which is exactly how `user <*>` becomes `user root`.
  */
 function applyReflection(
   current: GroupParseOutcome,
   answer: LlmTemplateResult,
   coverage: number,
 ): GroupParseOutcome {
-  const accepted = answer.template.length > 0 && coverage >= current.coverage;
+  const accepted =
+    answer.template.length > 0 &&
+    coverage >= current.coverage &&
+    countPlaceholders(answer.template) >= countPlaceholders(current.template);
 
   return {
     ...current,

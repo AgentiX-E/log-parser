@@ -20,6 +20,7 @@ import {
   EmptyBatchProvider,
   FailingProvider,
   LongestCommonPrefixProvider,
+  NarrowingBatchProvider,
   NonErrorRejectingProvider,
   SparseBatchProvider,
 } from '../support/referenceProvider.js';
@@ -315,5 +316,27 @@ describe('per-group path', () => {
 
     expect(outcomes[0]!.template).toBe('');
     expect(ledger.totals.calls).toBe(1);
+  });
+});
+
+describe('reflection monotonicity', () => {
+  it('refuses a repair that narrows the template', async () => {
+    // Unison gives `user <*> login`, which covers one of the two samples. The
+    // provider's repair replaces it with the literal second line: same coverage,
+    // fewer placeholders. Accepting that is how a template becomes a log line.
+    const ragged: SampleGroup = {
+      partitionId: 8,
+      samples: ['user alice login', 'user bob login failed'],
+    };
+    const parser = new BatchLLMParser(new NarrowingBatchProvider(), new TokenLedger(), {
+      selfReflectionIterations: 2,
+    });
+
+    const [outcome] = await parser.parseGroups([ragged]);
+    // The repair round really ran; otherwise this test would pass by not
+    // exercising the acceptance rule at all.
+    expect(outcome!.calls).toBeGreaterThan(1);
+    expect(outcome!.template).toBe('user <*> login');
+    expect(outcome!.coverage).toBeCloseTo(0.5, 6);
   });
 });

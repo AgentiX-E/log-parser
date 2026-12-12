@@ -195,3 +195,33 @@ function hash(text: string): number {
   }
   return value >>> 0;
 }
+
+/**
+ * A batch provider that answers a repair request by specialising the template.
+ *
+ * Models do exactly this: asked to repair `user <*> login` for a group whose
+ * second line is longer, returning the literal line that covers the first one
+ * raises coverage from 0.5 to 0.5 while destroying the template. A coverage-only
+ * acceptance rule accepts it; the engine must refuse.
+ */
+export class NarrowingBatchProvider
+  extends LongestCommonPrefixProvider
+  implements IBatchLLMProvider
+{
+  readonly supportsBatching = true as const;
+
+  async extractTemplateBatches(
+    groups: readonly (readonly string[])[],
+    options?: { readonly currentTemplates?: readonly string[] },
+  ): Promise<LlmBatchExtractionResult> {
+    const templates: LlmTemplateResult[] = groups.map((samples) => ({
+      template:
+        options?.currentTemplates === undefined
+          ? deriveUnisonTemplate(samples)
+          : (samples[samples.length - 1] ?? ''),
+      variables: [],
+      confidence: 0.99,
+    }));
+    return { templates, usage: { promptTokens: 20, completionTokens: 8 * groups.length } };
+  }
+}
