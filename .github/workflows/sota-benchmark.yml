@@ -42,12 +42,23 @@ on:
         options: ['false', 'true']
         default: 'false'
         required: false
+      model:
+        description: 'Model id override, e.g. deepseek-reasoner (empty = repository variable)'
+        default: ''
+        required: false
+      systems:
+        description: 'Comma-separated system ids (see benchmark/systems.ts)'
+        default: 'drain-ts-default,engine,engine+llm,engine+llm-no-review,engine+llm-no-partitioning,engine+llm-random-sampling,engine+llm-no-reflection'
+        required: false
 
 permissions:
   contents: read
 
+# A push and a dispatch must not share a concurrency group: the dispatch is the
+# paid run, and a push cancelling it destroys money already spent (this happened
+# on the first per-cluster adoption run).
 concurrency:
-  group: sota-benchmark-${{ github.ref }}
+  group: sota-benchmark-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -150,11 +161,11 @@ jobs:
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
-          LOG_PARSER_BENCH_LLM_MODEL: ${{ vars.LOG_PARSER_BENCH_LLM_MODEL }}
+          LOG_PARSER_BENCH_LLM_MODEL: ${{ inputs.model || vars.LOG_PARSER_BENCH_LLM_MODEL }}
         run: |
           npx tsx benchmark/loghub-benchmark.ts \
             --datasets "${{ inputs.datasets || 'all' }}" \
-            --systems drain-ts-default,engine,engine+llm,engine+llm-no-review,engine+llm-no-partitioning,engine+llm-random-sampling,engine+llm-no-reflection \
+            --systems "${{ inputs.systems }}" \
             --strict \
             --out benchmark/results/hybrid.json \
             --md benchmark/results/hybrid.md
