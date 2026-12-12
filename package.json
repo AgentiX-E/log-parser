@@ -45,7 +45,6 @@
   },
   "pnpm": {
     "overrides": {
-      "tar": "^7.5.24",
       "brace-expansion": "^5.0.12",
       "minimatch": "^11.0.8",
       "cross-spawn": "^7.1.1",
@@ -56,7 +55,6 @@
       "vite": "^8.1.6",
       "vitest": "^4.1.11",
       "@vitest/mocker": "^4.1.12",
-      "jsondiffpatch": ">=0.7.2",
       "esbuild": ">=0.28.1",
       "ai": ">=5.0.52",
       "@ai-sdk/provider-utils": ">=3.0.98"
