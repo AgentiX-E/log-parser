@@ -67,11 +67,7 @@ function orderVariants(chain: readonly MaskingInstruction[]): Variant[] {
   const ipBeforePath = [...without('PATH')];
   // Insert PATH *after* IP: the historical order, and the one that left a dangling
   // `/` in every slashed address.
-  ipBeforePath.splice(
-    ipBeforePath.findIndex((rule) => rule.maskName === 'IP') + 1,
-    0,
-    path,
-  );
+  ipBeforePath.splice(ipBeforePath.findIndex((rule) => rule.maskName === 'IP') + 1, 0, path);
   return [{ id: 'order:ip-before-path', instructions: ipBeforePath }];
 }
 
