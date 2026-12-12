@@ -17,7 +17,7 @@ specificity-first.
 
 **Placeholder** — a variable position in a template. Two written forms:
 
-- **Typed placeholder** — `<NUM>`, `<IP>`, `<UUID>`, `<PATH>`, `<BLOCK_ID>`, `<HEX>`,
+- **Typed placeholder** — `<NUM>`, `<IP>`, `<UUID>`, `<PATH>`, `<BLOCK_ID>`, `<COMPOSITE_ID>`, `<HEX>`,
   `<HOSTNAME>`, `<EMAIL>`, `<TIMESTAMP>`, `<SYSLOG_NUM>`, `<*>`. Carries what kind of
   value sits there.
 - **Abstract template** — the same template with every placeholder collapsed to `<*>`. The

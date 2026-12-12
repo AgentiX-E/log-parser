@@ -4,6 +4,18 @@
 
 ### Added
 
+- **A composite identifier is one value.** `COMPOSITE_ID` collapses a scheduler entity id —
+  `attempt_1635735334421_0001_m_000000_0`, `container_…`, `application_…`, `task_…`, `rdd_…` — that
+  the numeric rules used to split into four placeholders (`attempt_<NUM>_<NUM>_m_<NUM>_<NUM>`).
+  Across the 16 corpora the oracle collapses the whole token 805 times out of 806. Measured:
+  **PA 80.2% → 82.5%, FTA 71.3% → 73.4%**, Hadoop PA 66.4% → 85.2%, Spark PA 70.0% → 88.1%, no
+  corpus lower.
+- **A comma-joined run of addresses is one address.** `10.11.21.132,10.11.10.1` is written by a
+  proxy as one field and annotated as one `<*>`, but masking each address separately produced
+  `<IP>,<IP>` — two placeholders for one value, and two spellings of the same event that could never
+  agree. Because they differ in one token, Drain merged them anyway and kept the pair's shape. The
+  `IP` rule now reads the run as one value. Measured: **PA 82.5% → 83.2%, GA 83.5% → 86.4%**, OpenStack
+  GA 53.4% → 100.0% and PA 87.0% → 97.4% on 208 lines, no corpus lower.
 - **Event separation: one wildcard, several events.** A cluster is built by similarity, so
   statements that differ in one token out of nine land in the same cluster and the differing
   literal is wildcarded — `"GET`, `"POST` and `"DELETE` request families became one template.

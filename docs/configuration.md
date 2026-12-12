@@ -51,7 +51,7 @@ const pipeline = new LogParserPipeline({
 > `disableMasking` are then ignored.
 >
 > **Order is part of the policy.** The chain runs
-> `HTTP_TARGET → PATH → IP → BLOCK_ID → BRACKET_ID → UUID → EMAIL → HEX → HOSTNAME → HOSTNAME (hyphenated) → DECIMAL → NUM`, and `HTTP_TARGET` must stay
+> `HTTP_TARGET → PATH → IP → BLOCK_ID → COMPOSITE_ID → BRACKET_ID → UUID → EMAIL → HEX → HOSTNAME → HOSTNAME (hyphenated) → DECIMAL → NUM`, and `HTTP_TARGET` must stay
 > first: it claims a request target together with its protocol, and after `PATH` has run the
 > target is `<PATH>` and the span is gone. `PATH` in turn must stay
 > ahead of `IP`: a token that begins with `/` is a path, and letting `IP` claim the address first
@@ -208,8 +208,8 @@ not leave the cache looking at text the templates were never built from.
 
 ### Placeholders come from the masking chain
 
-A typed placeholder exists because the chain emitted it: `IP`, `BLOCK_ID`, `HEX`,
-`HOSTNAME`, `NUM`, `PATH`, `UUID`, `EMAIL`. That vocabulary is the authority for three things
+A typed placeholder exists because the chain emitted it: `IP`, `BLOCK_ID`, `COMPOSITE_ID`,
+`BRACKET_ID`, `HEX`, `HOSTNAME`, `NUM`, `PATH`, `UUID`, `EMAIL`. That vocabulary is the authority for three things
 at once — how a template is abstracted for scoring, how it is compiled into a matcher, and
 whether a model answer may be written into a cluster. A custom chain therefore needs no code
 change:
