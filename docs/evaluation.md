@@ -198,6 +198,14 @@ Two candidates were measured and rejected, and the numbers are kept so they are 
   but −1.5pp FTA on Proxifier, because `<*>:<*>` describes the _shape_ of a value rather than
   text the event spells out. The rule now requires exactly one placeholder, which keeps the
   first and refuses the second.
+- **Skeleton-based discriminator** (`(uid=<NUM>)` vs `LOGIN(uid=<NUM>)` counted as a structural
+  split): PA 78.1 → 78.0 (Mac −0.1), no corpus gaining, and the Linux family it targeted stayed put
+  because a second position (the user name) varies at the same time. Reverted.
+- **Key-frame suffix preservation** (`(uid=<NUM>)` → `(uid=<*>)` instead of `(uid=<*>`): the shape
+  is right and it was still rejected on the measurement — PA 78.1 → 77.2 with OpenSSH 73.1 → 69.2
+  and no corpus gaining, not even Linux, whose 911 `shape` lines are unwinnable for a different
+  reason (see the Linux ceiling above). The 122 lines it would have fixed sit in a cluster with a
+  minority member of a different shape, so enrichment is refused before the suffix matters.
 - **Event separation without the per-value repetition floor**: Windows FTA 73.5 → 76.8 and
   Proxifier 44.4 → 51.9, but OpenSSH −4.1, Zookeeper −2.8, Linux −1.8, Thunderbird −1.4 and
   Hadoop −1.2, for +0.2pp of macro FTA. A few large families traded for many small ones, so the
@@ -250,6 +258,19 @@ satisfies the `open` family must fail the `close` family, which is exactly what 
 2,000 lines, so 47% of that corpus is scored wrong whatever the parser does, and its PA ceiling
 is 52.7%. The engine reads 52.0% there — within 0.7pp of a cap set by the annotation rather than
 by the algorithm.
+
+**Two corpora have a ceiling set by the annotation.** Linux is the second:
+
+| Raw text                                                                        | Template                                    | Lines |
+| ------------------------------------------------------------------------------- | ------------------------------------------- | ----: |
+| `connection from 24.54.76.216 (24-54-76-216.bflony.adelphia.net) at Fri Jun 17 07:07:00 2005` | `connection from <*> (<*>) at <*>:<*>:<*>` |   909 |
+
+909 of Linux's 2,000 lines carry that one template, and their content spells the date as five
+whitespace tokens (`Fri Jun 17 07:07:00 2005`). No tokenizer can produce `<*>:<*>:<*>` from it —
+not a whitespace one, and not a span-level variable either, because the shape the annotation asks
+for has colons where the text has spaces. So 45.5% of that corpus is scored wrong whatever the
+parser does, its PA ceiling is 54.5%, and the engine reads 40.2%. That gap is real work; the 911
+`shape` lines attributed to it are not.
 
 ## Reproducing a published number
 

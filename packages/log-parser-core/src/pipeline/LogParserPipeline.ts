@@ -936,6 +936,10 @@ export class LogParserPipeline {
       const { position, values } = varying[0]!;
       if (values.size > MAX_DISCRIMINATOR_VALUES) continue;
       const tokens = [...values.keys()];
+      // A value the masker already replaced is a value: `(uid=<NUM>)` and
+      // `LOGIN(uid=<NUM>)` would be a structural split, and relaxing this to compare
+      // skeletons was measured at PA 78.1 → 78.0 (Mac −0.1) with no corpus gaining, so
+      // the stricter rule is the one that ships.
       if (tokens.some((token) => isPlaceholder(token, this.lexicon))) continue;
       // A literal that belongs to a key is a value, not a discriminator: the
       // annotation writes `EventType: <*>`, not `EventType: CONTAINER_REMOTE_LAUNCH`.
