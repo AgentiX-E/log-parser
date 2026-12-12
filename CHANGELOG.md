@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **A model answer may widen a template, never narrow it.** Adoption checked only
+  coverage — every recorded member had to match the answer — and a *more specific*
+  template satisfies that trivially, because it still matches the members it was
+  derived from. The first hybrid readback answered with
+  `BLOCK* ask <*>:50010 to delete blk_<NUM> …` where the template in force was
+  `BLOCK* ask <*>:<*> to delete <*> …`, passed every gate, and cost **73.9pp of FTA on
+  HDFS** (93.3% → 19.4%). Adoption now also requires the answer to be at least as
+  general as the template it replaces, per position and per embedded placeholder;
+  `isWidening` and `isAtLeastAsGeneralToken` are exported. Frame completion keeps its
+  exemption, written at the call site: its narrowing is derived from the members' own
+  tokens rather than from a sample. Verified by an identity adjudicator — a provider
+  that returns the template in force unchanged — which is now a no-op on 2,000 HDFS
+  lines, and by a pipeline test that pins the refusal.
+
 ### Added
 
 - **`HYPHEN_HOST` masking rule.** A node name with no domain — `msra-sa-41`,

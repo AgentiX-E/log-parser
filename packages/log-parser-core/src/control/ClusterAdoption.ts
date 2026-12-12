@@ -18,6 +18,7 @@
  * wrong merge costs nothing instead of costing accuracy.
  */
 import { PostProcessor } from './PostProcessor.js';
+import { escapeRegExp } from '../templating/TemplateRegex.js';
 import {
   DEFAULT_PLACEHOLDER_LEXICON,
   type PlaceholderLexicon,
@@ -29,6 +30,98 @@ export interface ClusterEvidence {
   readonly clusterId: number;
   /** Representative lines recorded for that cluster (bounded by the pipeline). */
   readonly members: readonly string[];
+  /**
+   * Template already in force for this cluster, when known.
+   *
+   * Supplying it turns adoption from *may this template describe these lines* into
+   * *may this template replace the one in force* — see {@link isWidening} for why the
+   * second question is the one that protects accuracy.
+   */
+  readonly currentTemplate?: string;
+}
+
+/**
+ * Compile one template token into a matcher over concrete tokens.
+ *
+ * A placeholder matches a non-empty run of non-whitespace characters, which is the
+ * same reading the data plane gives it, so `name=<*>` matches `name=root` and
+ * `ask <*>:<*>` matches `ask <*>:50010`.
+ */
+function tokenPattern(token: string, lexicon: PlaceholderLexicon): RegExp {
+  const parts: string[] = [];
+  let index = 0;
+  while (index < token.length) {
+    const open = token.indexOf('<', index);
+    const close = open < 0 ? -1 : token.indexOf('>', open);
+    if (open < 0 || close < 0) {
+      parts.push(escapeRegExp(token.slice(index)));
+      break;
+    }
+    const candidate = token.slice(open, close + 1);
+    if (!lexicon.isPlaceholderToken(candidate)) {
+      parts.push(escapeRegExp(token.slice(index, open + 1)));
+      index = open + 1;
+      continue;
+    }
+    parts.push(`${escapeRegExp(token.slice(index, open))}\\S+`);
+    index = close + 1;
+  }
+  return new RegExp(`^${parts.join('')}$`);
+}
+
+/**
+ * Is one token at least as general as another?
+ *
+ * Generality is a partial order: a token is at least as general as another when
+ * every concrete token the second one matches, the first one matches too. That makes
+ * `<*>` generalise `<*>:50010`, makes `<NUM>` and `<*>` interchangeable, and makes
+ * any token with different literal text narrower than the one it replaces — including
+ * when both carry placeholders, because the literal segment it keeps was chosen from
+ * a sample rather than observed as a stable frame.
+ */
+export function isAtLeastAsGeneralToken(
+  proposed: string,
+  current: string,
+  lexicon: PlaceholderLexicon = DEFAULT_PLACEHOLDER_LEXICON,
+): boolean {
+  if (proposed === current) return true;
+  return tokenPattern(proposed, lexicon).test(current);
+}
+
+/**
+ * Does this proposal only widen what the cluster already matches?
+ *
+ * The coverage rule alone is not enough, and the measurement that showed it is in
+ * the hybrid readback: the model answered with templates that were *narrower* than
+ * the ones in force —
+ *
+ * ```text
+ * in force  BLOCK* ask <*>:<*>      to delete <*> …
+ * answer    BLOCK* ask <*>:50010    to delete blk_<NUM> …
+ * ```
+ *
+ * — and every one of them passed, because a more specific template still matches
+ * the members it was derived from. That is the wrong direction: the evidence is a
+ * bounded sample of the cluster, so a sample can prove that a literal *appears*, and
+ * never that it *always* appears. Widening is verifiable from a sample (a member the
+ * template does not match is grounds for refusal); narrowing is not.
+ *
+ * So a write may only move up the generality order. The cost of the rule is one
+ * kind of answer — "this wildcard is really a literal" — and that answer is worth
+ * exactly as much as the sample it was derived from, which is nothing.
+ */
+export function isWidening(
+  proposed: string,
+  current: string,
+  lexicon: PlaceholderLexicon = DEFAULT_PLACEHOLDER_LEXICON,
+): boolean {
+  const next = proposed.trim().split(/\s+/).filter(Boolean);
+  const before = current.trim().split(/\s+/).filter(Boolean);
+  if (next.length !== before.length) return false;
+  for (let index = 0; index < next.length; index++) {
+    if (!isAtLeastAsGeneralToken(next[index]!, before[index]!, lexicon)) return false;
+  }
+  return true;
 }
 
 /**
@@ -66,6 +159,12 @@ export function selectAdoptionTargets(
 
   for (const cluster of evidence) {
     if (cluster.members.length === 0) continue;
+    if (
+      cluster.currentTemplate !== undefined &&
+      !isWidening(trimmed, cluster.currentTemplate, lexicon)
+    ) {
+      continue;
+    }
     if (cluster.members.every((member) => matches(member))) targets.push(cluster.clusterId);
   }
 

@@ -62,12 +62,12 @@ class FixedTemplateProvider implements ILLMProvider, IBatchLLMProvider {
 const A_LINES = Array.from({ length: 6 }, (_unused, index) => `disk read ${index} bytes from sda`);
 const B_LINES = Array.from({ length: 6 }, (_unused, index) => `disk read ${index} bytes from sdb`);
 
-function buildPipeline(template: string): LogParserPipeline {
+function buildPipeline(template: string, simTh = 0.9): LogParserPipeline {
   return new LogParserPipeline({
     llmProvider: new FixedTemplateProvider(template),
     // A high similarity threshold keeps the two shapes in *separate* clusters;
     // merging them would destroy the very contrast this test is about.
-    drain: { simTh: 0.9, depth: 4, maxChildren: 100 },
+    drain: { simTh, depth: 4, maxChildren: 100 },
     layers: {
       controlPlane: {
         enabled: true,
@@ -143,5 +143,31 @@ describe('LogParserPipeline — per-cluster adoption', () => {
     pipeline.parseBatch([...A_LINES, ...B_LINES]);
     expect(pipeline.stats.adoptedClusters).toBe(0);
     expect(pipeline.stats.refusedClusters).toBe(0);
+  });
+
+  /**
+   * The regression that made the hybrid readback lose 67pp on HDFS.
+   *
+   * One cluster whose device varies, and an answer that picks one of the observed
+   * devices as a literal. Every member the answer claims to cover does belong to the
+   * family, so the coverage gate passes; what the answer actually does is trade a
+   * wildcard for a literal, and the only evidence for that trade is the sample it
+   * came from. This test pins the refusal.
+   */
+  it('refuses an answer that narrows a wildcard, though it covers every member', async () => {
+    const mixed = ['sda', 'sdb', 'nvme0n1', 'sdc', 'sdd', 'sde'].flatMap((device) =>
+      Array.from({ length: 2 }, (_unused, index) => `disk read ${index} bytes from ${device}`),
+    );
+    // A tolerant threshold puts every device variant in one cluster, so the cluster's
+    // own template is the one that already wildcards the device.
+    const pipeline = buildPipeline('disk read <*> bytes from sda', 0.4);
+    pipeline.parseBatch(mixed);
+    await pipeline.flush();
+
+    expect(pipeline.stats.adoptedClusters).toBe(0);
+    expect(pipeline.stats.refusedClusters).toBe(1);
+    expect(pipeline.match('disk read 1 bytes from sdb')?.abstractTemplate).toBe(
+      'disk read <*> bytes from <*>',
+    );
   });
 });

@@ -126,17 +126,38 @@ groups produces a detectable misalignment instead of a silent one.
 
 A partition is a group of misses that looked similar to a clustering heuristic — it is not a
 claim that they are the same event. The model answers once per partition, and the pipeline
-then decides **per cluster** whether that answer applies:
+then decides **per cluster** whether that answer applies. Two gates, both of which must pass:
 
-| Cluster | Adopted when                                            | Otherwise                                                 |
-| ------- | ------------------------------------------------------- | --------------------------------------------------------- |
-| any     | every recorded member of the cluster matches the answer | the cluster keeps its Drain template and its own identity |
+| Gate        | Question                                                             | Why it exists                                                                                                              |
+| ----------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| coverage    | does the answer match every recorded member of the cluster?          | an answer that cannot describe the lines it was derived from is a guess about a different event                            |
+| generality  | is the answer **at least as general** as the template in force?      | a more specific template still matches its own members, so coverage alone accepts an answer that replaces wildcards with literals |
+
+Generality is a partial order, not a similarity score: the answer may turn a literal into a
+placeholder, and may not turn a placeholder into a literal. The measurement behind the second
+gate is the first hybrid readback: answers of the form
+
+```text
+in force   BLOCK* ask <*>:<*>   to delete <*> …
+answer     BLOCK* ask <*>:50010 to delete blk_<NUM> …
+```
+
+passed the coverage gate for every cluster they were derived from, were written back, and cost
+**73.9pp of FTA on HDFS** (93.3% → 19.4%). The direction of that edit is the whole problem: the evidence is a
+bounded sample of the cluster, so a sample can prove that a literal *appears* and never that it
+*always* appears. Widening is verifiable from a sample — one member the answer fails to match is
+grounds for refusal — and narrowing is not, so it is refused by construction.
+
+Frame completion is the one mechanism allowed to narrow a wildcard, and it is allowed because
+its literal is derived from the members' own tokens rather than from a model's answer, and the
+coverage gate verifies it for that cluster. The exclusion is written at the call site, not
+implied.
 
 Two consequences worth knowing before you tune anything:
 
-- **A refusal is free, a wrong adoption is not.** The rule is one-sided on purpose: accepting
-  an answer cannot narrow a cluster, so an answer the model got wrong costs accuracy only
-  where it verifiably describes the lines. Rejections cost tokens, not quality.
+- **A refusal is free, a wrong adoption is not.** Accepting an answer can now only widen a
+  cluster, so a wrong answer costs accuracy only where it verifiably describes the lines.
+  Rejections cost tokens, not quality.
 - **Only answers that cover several clusters can improve grouping.** That is the case worth
   paying for — one template that unifies two spellings of the same event. If your corpus has
   one cluster per partition, the control plane cannot help it, and the deterministic engine is

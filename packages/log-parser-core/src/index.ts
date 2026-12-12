@@ -100,7 +100,11 @@ export { RagTemplateRetriever } from './cache/RagTemplateRetriever.js';
 // ── Control plane ──
 export { PartitioningEngine } from './control/PartitioningEngine.js';
 export type { MissEvent } from './control/PartitioningEngine.js';
-export { selectAdoptionTargets } from './control/ClusterAdoption.js';
+export {
+  isAtLeastAsGeneralToken,
+  isWidening,
+  selectAdoptionTargets,
+} from './control/ClusterAdoption.js';
 export type { ClusterEvidence } from './control/ClusterAdoption.js';
 export { DppSampler } from './control/DppSampler.js';
 export { MissAccumulator } from './control/MissAccumulator.js';

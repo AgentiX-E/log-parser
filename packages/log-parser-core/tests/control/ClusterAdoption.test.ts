@@ -9,7 +9,11 @@
  */
 import { describe, it, expect } from 'vitest';
 import { DEFAULT_PLACEHOLDER_LEXICON } from '../../src/templating/PlaceholderLexicon.js';
-import { collidesWithEvent, selectAdoptionTargets } from '../../src/control/ClusterAdoption.js';
+import {
+  collidesWithEvent,
+  isWidening,
+  selectAdoptionTargets,
+} from '../../src/control/ClusterAdoption.js';
 
 const evidence = [
   { clusterId: 1, members: ['disk read 10 bytes', 'disk read 20 bytes'] },
@@ -58,6 +62,83 @@ describe('selectAdoptionTargets', () => {
       { clusterId: 4, members: ['a b'] },
     ];
     expect(selectAdoptionTargets('a b', ordered)).toEqual([5, 4]);
+  });
+});
+
+/**
+ * Coverage is not enough on its own.
+ *
+ * The first hybrid readback answered with templates that were *narrower* than the
+ * ones in force — `BLOCK* ask <*>:50010 to delete blk_<NUM> …` instead of
+ * `BLOCK* ask <*>:<*> to delete <*> …` — and every one of them passed the coverage
+ * gate, because a more specific template still matches the members it was derived
+ * from. Writing them back replaced generalisation with literals, which is the one
+ * direction that cannot help: the recorded members were the evidence, so their own
+ * literals are always "covered".
+ */
+describe('widening-only adoption', () => {
+  it('accepts a proposal that replaces a literal with a placeholder', () => {
+    expect(isWidening('ask <*>:<*> to delete <*>', 'ask <*>:50010 to delete blk_<NUM>')).toBe(true);
+  });
+
+  it('refuses a proposal that replaces a placeholder with a literal', () => {
+    expect(isWidening('ask <*>:50010 to delete blk_<NUM>', 'ask <*>:<*> to delete <*>')).toBe(
+      false,
+    );
+  });
+
+  it('treats a different placeholder at the same position as no change in generality', () => {
+    expect(isWidening('from <IP> port <NUM>', 'from <*> port <*>')).toBe(true);
+  });
+
+  it('accepts an identical template, so a repeated answer is idempotent', () => {
+    expect(isWidening('a <*> c', 'a <*> c')).toBe(true);
+  });
+
+  it('refuses a proposal that changes the token count', () => {
+    expect(isWidening('a <*> c', 'a <*> b c')).toBe(false);
+    expect(isWidening('a <*> b', 'a <*>')).toBe(false);
+  });
+
+  it('refuses a narrowing at any position, not only the first', () => {
+    expect(isWidening('a 7 c', 'a <*> c')).toBe(false);
+    expect(isWidening('a <*> 7', 'a <*> c')).toBe(false);
+    expect(isWidening('a <*> c', 'a 7 c')).toBe(true);
+  });
+
+  it('refuses to write a narrower answer into a cluster', () => {
+    const disk = [
+      {
+        clusterId: 1,
+        members: ['disk read 10 bytes', 'disk read 20 bytes'],
+        currentTemplate: 'disk read <*> bytes',
+      },
+    ];
+    expect(selectAdoptionTargets('disk read 10 bytes', disk)).toEqual([]);
+    expect(selectAdoptionTargets('disk read <*> bytes', disk)).toEqual([1]);
+  });
+
+  it('keeps the coverage rule when no current template is supplied', () => {
+    const disk = [{ clusterId: 1, members: ['disk read 10 bytes'] }];
+    expect(selectAdoptionTargets('disk read 10 bytes', disk)).toEqual([1]);
+  });
+
+  it('judges each cluster against its own template, not a shared one', () => {
+    const mixed = [
+      { clusterId: 1, members: ['a 1'], currentTemplate: 'a <*>' },
+      { clusterId: 2, members: ['a 1'], currentTemplate: 'a 1' },
+    ];
+    // `a 1` narrows cluster 1 and leaves cluster 2 unchanged.
+    expect(selectAdoptionTargets('a 1', mixed)).toEqual([2]);
+  });
+
+  it('compiles placeholders with the lexicon of the data plane that wrote them', () => {
+    const custom = DEFAULT_PLACEHOLDER_LEXICON.withNames(['ORDER_ID']);
+    const orders = [
+      { clusterId: 3, members: ['order A7 shipped'], currentTemplate: 'order <ORDER_ID> shipped' },
+    ];
+    expect(selectAdoptionTargets('order <ORDER_ID> shipped', orders, custom)).toEqual([3]);
+    expect(selectAdoptionTargets('order A7 shipped', orders, custom)).toEqual([]);
   });
 });
 

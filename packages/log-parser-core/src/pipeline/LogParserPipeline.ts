@@ -814,7 +814,14 @@ export class LogParserPipeline {
       const clusterId = event.clusterId;
       if (clusterId === undefined || seen.has(clusterId)) continue;
       seen.add(clusterId);
-      evidence.push({ clusterId, members: this.clusterLogs.get(clusterId) ?? [event.logMessage] });
+      const current = this.drain.templateOf(clusterId);
+      evidence.push({
+        clusterId,
+        members: this.clusterLogs.get(clusterId) ?? [event.logMessage],
+        // The template in force is half of the adoption question: an answer may
+        // replace it only by widening it (see isWidening).
+        ...(current === null ? {} : { currentTemplate: current.join(' ') }),
+      });
     }
 
     return evidence;
@@ -882,6 +889,10 @@ export class LogParserPipeline {
       // proposal was derived from: a compiled template's placeholders are meant to
       // match values, so handing it masked text asks `<NUM>` to match the literal
       // string `<NUM>` and refuses every correct proposal.
+      // No `currentTemplate` here, unlike every other adoption site: frame
+      // completion is the one mechanism allowed to *narrow* a wildcard, because the
+      // literal it keeps is derived from the members' own tokens rather than from a
+      // model's answer, and the coverage check below verifies it for this cluster.
       const covered = selectAdoptionTargets(
         proposal,
         [{ clusterId, members: candidate.logs }],
@@ -1077,9 +1088,16 @@ export class LogParserPipeline {
       // model sees the current template, so a "correction" that no longer matches
       // the cluster's own members is a rewrite of the event, not a refinement of it
       // — writing it would orphan every line the template stops matching.
+      const current = this.drain.templateOf(candidate.clusterId);
       const supported = selectAdoptionTargets(
         decision.template,
-        [{ clusterId: candidate.clusterId, members: candidate.logs }],
+        [
+          {
+            clusterId: candidate.clusterId,
+            members: candidate.logs,
+            ...(current === null ? {} : { currentTemplate: current.join(' ') }),
+          },
+        ],
         this.lexicon,
       );
       if (!supported.includes(candidate.clusterId)) {
