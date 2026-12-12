@@ -10,15 +10,17 @@
     "test": "pnpm -r run test",
     "test:coverage": "pnpm -r run test:coverage",
     "typecheck": "pnpm -r run typecheck",
-    "lint": "eslint 'packages/*/src/**/*.ts' 'packages/*/tests/**/*.ts'",
-    "format": "prettier --write 'packages/*/src/**/*.ts' 'packages/*/tests/**/*.ts'",
-    "format:check": "prettier --check 'packages/*/src/**/*.ts' 'packages/*/tests/**/*.ts'",
-    "ci": "pnpm build && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test:coverage",
+    "lint": "eslint 'packages/*/src/**/*.ts' 'packages/*/tests/**/*.ts' 'benchmark/*.ts'",
+    "format": "prettier --write 'packages/*/src/**/*.ts' 'packages/*/tests/**/*.ts' 'benchmark/*.ts'",
+    "format:check": "prettier --check 'packages/*/src/**/*.ts' 'packages/*/tests/**/*.ts' 'benchmark/*.ts'",
+    "ci": "pnpm build && pnpm typecheck && pnpm typecheck:benchmark && pnpm lint && pnpm format:check && pnpm test:coverage",
     "clean": "pnpm -r run clean",
     "benchmark:perf": "npx vitest run packages/log-parser-core/tests/benchmark/perf.test.ts --root packages/log-parser-core",
     "benchmark:loghub": "npx vitest run packages/log-parser-core/tests/benchmark/loghub.test.ts --root packages/log-parser-core",
-    "benchmark:deepseek": "npx tsx benchmark/deepseek-benchmark.ts",
-    "benchmark": "npx vitest run packages/log-parser-core/tests/benchmark/perf.test.ts --root packages/log-parser-core && npx vitest run packages/log-parser-core/tests/benchmark/loghub.test.ts --root packages/log-parser-core"
+    "benchmark": "npx tsx benchmark/loghub-benchmark.ts --systems drain-ts-default,engine,engine+refine",
+    "typecheck:benchmark": "tsc -p benchmark/tsconfig.json --noEmit",
+    "benchmark:llm": "npx tsx benchmark/loghub-benchmark.ts --systems drain-ts-default,engine,engine+refine,engine+llm",
+    "benchmark:ablation": "npx tsx benchmark/loghub-benchmark.ts --systems engine+llm,engine+llm-no-refinement,engine+llm-no-partitioning,engine+llm-random-sampling,engine+llm-no-reflection --out benchmark/results/ablation.json --md benchmark/results/ablation.md"
   },
   "engines": {
     "node": ">=22.0.0",
@@ -38,7 +40,8 @@
     "tsx": "^4.0.0",
     "typescript": "^5.7.0",
     "typescript-eslint": "^8.65.0",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.10",
+    "@agentix-e/log-parser-llm": "workspace:*"
   },
   "pnpm": {
     "overrides": {

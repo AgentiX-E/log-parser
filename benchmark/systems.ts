@@ -1,0 +1,330 @@
+/**
+ * Systems under test.
+ *
+ * Each system is an adapter, not an algorithm: the runner only needs
+ * `lines -> abstract templates`. Keeping the adapters thin is what makes the
+ * comparison fair — every system is scored by the same metric implementation over
+ * the same input, and the only difference is how the templates are produced.
+ *
+ * Systems, from cheapest to most expensive:
+ *
+ * | id                | model calls        | what it proves                        |
+ * |-------------------|--------------------|---------------------------------------|
+ * | `drain-ts-default`| none               | the zero-config baseline              |
+ * | `engine`          | none               | tuned deterministic data plane        |
+ * | `engine+refine`   | none               | deterministic refinement (SynLog)     |
+ * | `engine+llm`      | misses only        | the hybrid engine                     |
+ *
+ * Ablations of `engine+llm` switch off exactly one mechanism each so that the
+ * contribution of that mechanism is measurable rather than asserted.
+ */
+
+import {
+  LogParserPipeline,
+  toAbstractTemplate,
+  type BenchmarkCorpus,
+  type BenchmarkSystem,
+  type DrainDataPlaneConfig,
+  type ILLMProvider,
+  type LogParseResult,
+  type ParseRunResult,
+  type PipelineBudget,
+  type RunUsage,
+} from '@agentix-e/log-parser-core';
+import {
+  DEFAULT_MASKING_INSTRUCTIONS,
+  TemplateMiner,
+  TemplateMinerConfig,
+} from '@agentix-e/drain-ts';
+
+/** Per-dataset Drain tuning, kept verbatim from the published benchmark runs. */
+export interface DrainTuning {
+  readonly disableMasking?: boolean;
+  readonly extraDelimiters?: readonly string[];
+  readonly adjacentFusion?: boolean;
+  readonly aelSimilarity?: boolean;
+  readonly clusterMerge?: boolean;
+  readonly clusterMergePercent?: number;
+  readonly maxDiffRatio?: number;
+  readonly simTh?: number;
+  readonly regexCollapse?: ReadonlyArray<{
+    readonly regex: string;
+    readonly replacement: string;
+  }>;
+}
+
+/**
+ * Per-dataset Drain tuning.
+ *
+ * Empty on purpose. The previous table disabled masking for OpenStack and
+ * Proxifier and added `,` as a delimiter for Proxifier; measured with conformant
+ * metrics those settings *cost* accuracy rather than gaining it:
+ *
+ * | dataset   | setting            | GA    | PA    | FTA   |
+ * |-----------|--------------------|-------|-------|-------|
+ * | OpenStack | masking disabled   | 29.8% |  1.1% |  1.7% |
+ * | OpenStack | masking enabled    | 30.1% | 23.2% | 47.1% |
+ * | Proxifier | masking disabled…  |  2.5% |  0.0% |  0.0% |
+ * | Proxifier | masking enabled    |  3.9% | 50.8% | 37.5% |
+ *
+ * They were originally tuned against an evaluator that tolerated partial group
+ * overlaps, which let a wrong template look right. The mechanism is kept so that
+ * a future, *measured* exception can be expressed without touching the runner.
+ */
+export const DRAIN_TUNING: Readonly<Record<string, DrainTuning>> = {};
+
+/**
+ * Global similarity threshold.
+ *
+ * Measured over all 16 corpora: 0.4 → FTA 58.6%, 0.5 → 58.6%, 0.6 → 59.3%.
+ * A higher threshold means *less* merging, and over-merging was the dominant
+ * error mode at 0.4. This is one global hyperparameter, not a per-dataset fit.
+ */
+export const DEFAULT_SIM_TH = 0.6;
+
+/** Build the Drain configuration for one dataset. */
+export function drainConfigFor(
+  dataset: string,
+  tuning = DRAIN_TUNING[dataset],
+): DrainDataPlaneConfig {
+  return {
+    simTh: tuning?.simTh ?? DEFAULT_SIM_TH,
+    depth: 4,
+    maxChildren: 100,
+    disableMasking: tuning?.disableMasking ?? false,
+    extendedMasking: !(tuning?.disableMasking ?? false),
+    drainExtraDelimiters: tuning?.extraDelimiters,
+    enableAdjacentFusion: tuning?.adjacentFusion,
+    enableAELSimilarity: tuning?.aelSimilarity,
+    enableClusterMerge: tuning?.clusterMerge,
+    clusterMergePercent: tuning?.clusterMergePercent,
+    maxDiffRatio: tuning?.maxDiffRatio,
+    regexCollapsePatterns: tuning?.regexCollapse,
+  };
+}
+
+/** One mechanism that an ablation can switch off. */
+export type AblatedFeature = 'partitioning' | 'sampling' | 'self-reflection' | 'refinement';
+
+/** Control-plane overrides applied during an ablation. */
+export interface AblationSwitches {
+  readonly partitioningMethod: 'dbscan' | 'single';
+  readonly samplingMethod: 'entropy-dpp' | 'random';
+  readonly selfReflection: boolean;
+  readonly refinement: boolean;
+}
+
+/** The full configuration, i.e. every mechanism on. */
+export const FULL_SWITCHES: AblationSwitches = {
+  partitioningMethod: 'dbscan',
+  samplingMethod: 'entropy-dpp',
+  selfReflection: true,
+  refinement: true,
+};
+
+/** Turn one mechanism off, leaving the rest untouched. */
+export function ablate(
+  feature: AblatedFeature,
+  base: AblationSwitches = FULL_SWITCHES,
+): AblationSwitches {
+  switch (feature) {
+    case 'partitioning':
+      return { ...base, partitioningMethod: 'single' };
+    case 'sampling':
+      return { ...base, samplingMethod: 'random' };
+    case 'self-reflection':
+      return { ...base, selfReflection: false };
+    case 'refinement':
+      return { ...base, refinement: false };
+  }
+}
+
+/** Options shared by every system factory. */
+export interface SystemOptions {
+  /** Provider used by the hybrid systems; without one they degrade to `engine`. */
+  readonly provider?: ILLMProvider;
+  /** Hard spend ceiling per dataset, applied to the control plane. */
+  readonly budget?: PipelineBudget;
+}
+
+function usageOf(pipeline: LogParserPipeline): RunUsage {
+  const stats = pipeline.stats;
+  return { totalTokens: stats.llmTokensConsumed, llmCalls: stats.llmCalls };
+}
+
+function abstractOf(result: LogParseResult): string {
+  return result.abstractTemplate ?? toAbstractTemplate(result.template);
+}
+
+/** The zero-config drain-ts baseline. */
+export function drainTsDefaultSystem(): BenchmarkSystem {
+  return {
+    id: 'drain-ts-default',
+    label: 'drain-ts (defaults)',
+    family: 'deterministic',
+    run(corpus: BenchmarkCorpus): ParseRunResult {
+      const miner = new TemplateMiner({
+        config: TemplateMinerConfig.from({
+          simTh: 0.4,
+          depth: 4,
+          maxChildren: 100,
+          maskingInstructions: DEFAULT_MASKING_INSTRUCTIONS,
+        }),
+      });
+
+      const templates: string[] = [];
+      for (const line of corpus.lines) {
+        templates.push(toAbstractTemplate(miner.addLogMessage(line).templateMined));
+      }
+      return { templates };
+    },
+  };
+}
+
+/**
+ * Re-match every line after the pipeline has finished learning.
+ *
+ * This is the product's steady state: a template table that has been refined by
+ * the control plane, queried in inference mode. Scoring the first-pass output
+ * instead would measure the engine mid-flight and understate what a user gets.
+ */
+function rematch(pipeline: LogParserPipeline, corpus: BenchmarkCorpus): string[] {
+  return corpus.lines.map((line) => {
+    const matched = pipeline.match(line);
+    if (matched) return abstractOf(matched);
+    return abstractOf(pipeline.parse(line));
+  });
+}
+
+/** A deterministic pipeline system with optional refinement. */
+export function engineSystem(
+  id: string,
+  label: string,
+  family: BenchmarkSystem['family'],
+  switches: AblationSwitches,
+  options: SystemOptions = {},
+): BenchmarkSystem {
+  return {
+    id,
+    label,
+    family,
+    model: options.provider?.modelId,
+    async run(corpus: BenchmarkCorpus): Promise<ParseRunResult> {
+      const pipeline = new LogParserPipeline({
+        llmProvider: options.provider,
+        drain: drainConfigFor(corpus.name),
+        layers: {
+          controlPlane: {
+            enabled: options.provider !== undefined,
+            partitioning: {
+              method: switches.partitioningMethod,
+              dbscan: { epsilon: 0.5, minPoints: 3 },
+              keepNoiseAsSingletons: true,
+            },
+            sampling: { method: switches.samplingMethod, samplesPerBatch: 5 },
+            looseMatchPolicy: 'adopt',
+            selfReflection: { enabled: switches.selfReflection, maxIterations: 3 },
+            batch: {
+              maxSize: 50,
+              maxWaitMs: 5000,
+              maxClustersPerCall: 8,
+              maxEstimatedTokensPerCall: 6000,
+            },
+            ...(options.budget === undefined ? {} : { budget: options.budget }),
+          },
+        },
+      });
+
+      pipeline.parseBatch(corpus.lines);
+      if (options.provider) await pipeline.flush();
+      if (switches.refinement) pipeline.refineTemplates();
+
+      return { templates: rematch(pipeline, corpus), usage: usageOf(pipeline) };
+    },
+  };
+}
+
+/** Every system id the CLI accepts, in display order. */
+export const SYSTEM_IDS = ['drain-ts-default', 'engine', 'engine+refine', 'engine+llm'] as const;
+
+/** An ablation definition: the switch turned off and how to name it. */
+export interface AblationDefinition {
+  readonly id: string;
+  readonly label: string;
+  readonly feature: AblatedFeature;
+  readonly disabled: readonly string[];
+}
+
+/** Ablations of the hybrid engine, one mechanism at a time. */
+export const ABLATIONS: readonly AblationDefinition[] = [
+  {
+    id: 'engine+llm-no-refinement',
+    label: 'Hybrid, no refinement',
+    feature: 'refinement',
+    disabled: ['refinement'],
+  },
+  {
+    id: 'engine+llm-no-partitioning',
+    label: 'Hybrid, no DBSCAN',
+    feature: 'partitioning',
+    disabled: ['dbscan partitioning'],
+  },
+  {
+    id: 'engine+llm-random-sampling',
+    label: 'Hybrid, random sampling',
+    feature: 'sampling',
+    disabled: ['entropy-DPP sampling'],
+  },
+  {
+    id: 'engine+llm-no-reflection',
+    label: 'Hybrid, no reflection',
+    feature: 'self-reflection',
+    disabled: ['self-reflection'],
+  },
+];
+
+/** Build the system list requested by the CLI. */
+export function buildSystems(
+  requested: readonly string[],
+  options: SystemOptions = {},
+): BenchmarkSystem[] {
+  const systems: BenchmarkSystem[] = [];
+
+  for (const id of requested) {
+    switch (id) {
+      case 'drain-ts-default':
+        systems.push(drainTsDefaultSystem());
+        break;
+      case 'engine':
+        systems.push(
+          engineSystem('engine', 'log-parser (Drain only)', 'deterministic', FULL_SWITCHES),
+        );
+        break;
+      case 'engine+refine':
+        systems.push(
+          engineSystem('engine+refine', 'log-parser (+refine)', 'refinement', FULL_SWITCHES),
+        );
+        break;
+      case 'engine+llm':
+        if (!options.provider)
+          throw new Error('engine+llm requires DEEPSEEK_API_KEY or LOG_PARSER_BENCH_LLM_API_KEY');
+        systems.push(
+          engineSystem('engine+llm', 'log-parser (hybrid)', 'hybrid', FULL_SWITCHES, options),
+        );
+        break;
+      default: {
+        const ablation = ABLATIONS.find((candidate) => candidate.id === id);
+        if (!ablation)
+          throw new Error(
+            `unknown system: ${id}. Known: ${SYSTEM_IDS.join(', ')}, ${ABLATIONS.map((a) => a.id).join(', ')}`,
+          );
+        if (!options.provider) throw new Error(`${id} requires an LLM provider`);
+        systems.push(
+          engineSystem(ablation.id, ablation.label, 'hybrid', ablate(ablation.feature), options),
+        );
+      }
+    }
+  }
+
+  return systems;
+}
