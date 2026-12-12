@@ -2,16 +2,21 @@
  * Post-processing rule engine for template correction.
  * Applied after LLM extraction to fix common errors.
  *
- * 9-rule engine inspired by LogBatcher's postprocess.py (ASE 2024):
+ * Rule engine inspired by LogBatcher's postprocess.py (ASE 2024):
  *   DS — Duplicate Space normalization
  *   BL — Boolean replacement (true/false → <*>)
  *   US — User String replacement (null/root/admin → <*>)
  *   DG — Digit Group consolidation
  *   PS — Path Segment normalization
  *   WV — Word-Variable concatenation cleanup
- *   DV — Dot-separated Variable consolidation
  *   CV — Consecutive Variable consolidation
  *   CS — Consistency check against original logs
+ *
+ * LogBatcher's DV rule (`<*>.<*>` → `<*>`) is deliberately absent: it is
+ * unreachable here. Every DV delimiter is a single non-space, non-angle
+ * character, so WV's `delim<*>` match consumes the variable *before* DV could see
+ * it, and CV then merges the pair. Keeping an unreachable rule only hides that
+ * fact behind a branch no test can honestly cover.
  */
 export class PostProcessor {
   /** Default tokens treated as variables (LogBatcher BL/US rules). */
@@ -80,11 +85,6 @@ export class PostProcessor {
     result = PostProcessor.applyWordVariableCleanup(result);
     if (result !== prev) rulesApplied.push('WV');
 
-    // DV: dot-separated variable consolidation (<*>.<*> → <*>)
-    prev = result;
-    result = PostProcessor.applyDelimiterConsolidation(result);
-    if (result !== prev) rulesApplied.push('DV');
-
     // CV: consecutive variable consolidation (<*><*> → <*>)
     prev = result;
     result = PostProcessor.applyConsecutiveVariableConsolidation(result);
@@ -138,23 +138,18 @@ export class PostProcessor {
     return result;
   }
 
-  // ── WV/DV/CV ──
+  // ── WV/CV ──
 
   /** WV: word concatenated with variable (e.g., "abc<*>" → "<*>"). */
   private static applyWordVariableCleanup(template: string): string {
-    // Patterns like: word<*>, <*>word, <*>word<*>
-    return template.replace(/[^\s<]+<\*>[^\s<]*/g, '<*>').replace(/<\*>[\w.]+<\*>/g, '<*>');
-  }
-
-  /** DV: consolidate delimiter-separated variables (<*>.<*>, <*>@<*>, etc. → <*>). */
-  private static applyDelimiterConsolidation(template: string): string {
-    const delimiters = ['.', ':', '/', '#', '@', '-'];
-    let result = template;
-    for (const delim of delimiters) {
-      const escaped = delim.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      result = result.replace(new RegExp(`<\\*>${escaped}<\\*>`, 'g'), '<*>');
-    }
-    return result;
+    // Patterns like: word<*>, <*>word, <*>word<*>.
+    //
+    // The character classes must exclude `>` as well as `<`. With a plain
+    // `[^\s<]+` the engine of `<*><*>` — `*>` — counts as a "word", so the rule
+    // rewrote the closing angle bracket and produced the invalid `<` + `<*>`,
+    // i.e. a template that matches nothing. Two adjacent variables are a real
+    // model answer (`%s%s`), so this corruption silently zeroed those rows.
+    return template.replace(/[^\s<>]+<\*>[^\s<>]*/g, '<*>').replace(/<\*>[\w.]+<\*>/g, '<*>');
   }
 
   /** CV: consecutive variables and space-padded variables. */
@@ -204,8 +199,22 @@ export class PostProcessor {
   }
 
   static verifyConsistency(template: string, logs: readonly string[]): boolean {
+    const matches = PostProcessor.compile(template);
+    return logs.every((log) => matches(log));
+  }
+
+  /**
+   * Compile a template into a predicate.
+   *
+   * Exposed because consistency is checked per *cluster*, not per call: the
+   * adoption rule tests every member of a cluster against the same template, and
+   * rebuilding the regex for each member would be the only quadratic part of an
+   * otherwise linear check.
+   */
+  static compile(template: string): (log: string) => boolean {
     const regex = PostProcessor.templateToRegex(template);
-    return logs.every((log) => regex.test(log));
+    // `test` is stateless because the regex carries no `g` flag.
+    return (log: string) => regex.test(log);
   }
 
   private static templateToRegex(template: string): RegExp {

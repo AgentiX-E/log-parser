@@ -167,6 +167,45 @@ describe('PostProcessor', () => {
       expect(result.rulesApplied).toContain('CV');
     });
 
+    /**
+     * A digit-leading FQDN survives the typed hostname rule (which refuses names
+     * starting with a digit) and is caught by the path/FQDN rule instead. This is
+     * the only input that reaches PS, so it is also the only one that proves the
+     * rule still exists.
+     */
+    it('should normalise a digit-leading FQDN (PS rule)', () => {
+      const result = PostProcessor.correct('resolve 1.2.3.example ok', [
+        'resolve 1.2.3.example ok',
+      ]);
+      expect(result.template).toBe('resolve <*> ok');
+      expect(result.rulesApplied).toContain('PS');
+    });
+
+    it('should collapse delimiter-separated variables through WV and CV', () => {
+      // LogBatcher's DV rule is gone (unreachable once WV consumes `delim<*>`);
+      // the observable behaviour it was written for must not change.
+      const dotted = PostProcessor.correct('host <*>.<*> port', ['host 10.0.0.1 port']);
+      expect(dotted.template).toBe('host <*> port');
+
+      const dashed = PostProcessor.correct('bind <*>-<*> port', ['bind 8080-8081 port']);
+      expect(dashed.template).toBe('bind <*> port');
+    });
+
+    /**
+     * The WV rule exists for `abc<*>` (a word glued to a variable). Its character
+     * class must not treat the `*>` of a preceding placeholder as a word: doing so
+     * rewrote `<*><*>` into the invalid `<` + `<*>`, a template that matches
+     * nothing, and two adjacent variables are a legitimate model answer.
+     */
+    it('should not treat a preceding placeholder as a word (WV boundary)', () => {
+      const adjacent = PostProcessor.correct('read <*><*> done', ['read 1 2 done']);
+      expect(adjacent.template).toBe('read <*> done');
+
+      const glued = PostProcessor.correct('read abc<*> done', ['read abc123 done']);
+      expect(glued.template).toBe('read <*> done');
+      expect(glued.rulesApplied).toContain('WV');
+    });
+
     it('should report no rules when template is already clean', () => {
       const result = PostProcessor.correct('User <*> logged in from <IP>', [
         'User alice logged in from 192.168.1.1',
@@ -232,6 +271,18 @@ describe('PostProcessor', () => {
 
   it('correct consolidates consecutive variables via CV', () => {
     const result = PostProcessor.correct('<*> <*> a', []);
+    expect(result.rulesApplied).toContain('CV');
+  });
+
+  /**
+   * An odd run of glued placeholders needs more than one pass: a global replace
+   * consumes non-overlapping pairs, so `<*><*><*>` becomes `<*><*>` and only a
+   * second pass reaches `<*>`. Models emit exactly this when they split one
+   * variable twice, which is why the loop exists rather than a single replace.
+   */
+  it('collapses a glued run of three placeholders to one', () => {
+    const result = PostProcessor.correct('read <*><*><*> done', ['read 1 2 3 done']);
+    expect(result.template).toBe('read <*> done');
     expect(result.rulesApplied).toContain('CV');
   });
 
