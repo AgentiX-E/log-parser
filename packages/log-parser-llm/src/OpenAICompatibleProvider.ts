@@ -100,6 +100,47 @@ const templateResultSchema = z.object({
  * const pipeline = new LogParserPipeline({ llmProvider: llm });
  * ```
  */
+
+/**
+ * Normalise provider usage.
+ *
+ * The AI SDK renamed the usage fields in v5 (`promptTokens`/`completionTokens`
+ * became `inputTokens`/`outputTokens`), and this package bounds `ai` with a peer
+ * range rather than pinning it. Reading only the old names silently reported
+ * zero tokens on every v5+ install, which made cost invisible in exactly the
+ * reports that exist to compare cost.
+ *
+ * A provider that reports only a total gets the conventional prompt share, so a
+ * total is never mistaken for output-only.
+ */
+function readUsage(usage: unknown): { promptTokens: number; completionTokens: number } | undefined {
+  if (usage === null || typeof usage !== 'object') return undefined;
+
+  const record = usage as Record<string, unknown>;
+  const pick = (...keys: readonly string[]): number | undefined => {
+    for (const key of keys) {
+      const value = record[key];
+      if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+    }
+    return undefined;
+  };
+
+  const promptTokens = pick('promptTokens', 'inputTokens');
+  const completionTokens = pick('completionTokens', 'outputTokens');
+  if (promptTokens !== undefined || completionTokens !== undefined) {
+    return { promptTokens: promptTokens ?? 0, completionTokens: completionTokens ?? 0 };
+  }
+
+  const total = pick('totalTokens');
+  if (total === undefined) {
+    // An object was present but carried no usable number: report zero rather than
+    // "unknown", which is what the previous contract promised.
+    return { promptTokens: 0, completionTokens: 0 };
+  }
+  const prompt = Math.round(total * 0.75);
+  return { promptTokens: prompt, completionTokens: total - prompt };
+}
+
 export class OpenAICompatibleProvider implements ILLMProvider {
   readonly modelId: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -156,13 +197,7 @@ export class OpenAICompatibleProvider implements ILLMProvider {
         template: result.object.template,
         variables: result.object.variables,
         confidence: result.object.confidence,
-        usage: result.usage
-          ? {
-              promptTokens: (result.usage as unknown as Record<string, number>).promptTokens ?? 0,
-              completionTokens:
-                (result.usage as unknown as Record<string, number>).completionTokens ?? 0,
-            }
-          : undefined,
+        usage: readUsage(result.usage),
       };
     } catch {
       // Fallback: use generateText + manual JSON parsing
@@ -187,14 +222,7 @@ export class OpenAICompatibleProvider implements ILLMProvider {
         template: parsed.template ?? textResult.text.trim(),
         variables: Array.isArray(parsed.variables) ? parsed.variables : [],
         confidence: typeof parsed.confidence === 'number' ? parsed.confidence : 0.7,
-        usage: textResult.usage
-          ? {
-              promptTokens:
-                (textResult.usage as unknown as Record<string, number>).promptTokens ?? 0,
-              completionTokens:
-                (textResult.usage as unknown as Record<string, number>).completionTokens ?? 0,
-            }
-          : undefined,
+        usage: readUsage(textResult.usage),
       };
     } catch {
       return { template: textResult.text.trim(), variables: [], confidence: 0.5 };

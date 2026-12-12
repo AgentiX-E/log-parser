@@ -337,3 +337,72 @@ describe('OpenAICompatibleProvider', () => {
     expect(r.usage).toEqual({ promptTokens: 0, completionTokens: 0 });
   });
 });
+
+/**
+ * Usage normalisation.
+ *
+ * The AI SDK renamed the usage fields in v5. Reading only the v4 names reported
+ * zero tokens on every v5+ install, so benchmark cost silently read as $0 — the
+ * one number the cost comparison depends on.
+ */
+describe('OpenAICompatibleProvider usage normalisation', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('reads the v5 input/output shape', async () => {
+    gObj.mockResolvedValueOnce(
+      mockObj({ usage: { inputTokens: 120, outputTokens: 40, totalTokens: 160 } }) as never,
+    );
+    const provider = new OpenAICompatibleProvider({ provider: 'openai', model: 'm', apiKey: 'k' });
+
+    const result = await provider.extractTemplate(['a b']);
+
+    expect(result.usage).toStrictEqual({ promptTokens: 120, completionTokens: 40 });
+  });
+
+  it('reads the v4 prompt/completion shape', async () => {
+    gObj.mockResolvedValueOnce(mockObj({ usage: { promptTokens: 10, completionTokens: 5 } }) as never);
+    const provider = new OpenAICompatibleProvider({ provider: 'openai', model: 'm', apiKey: 'k' });
+
+    const result = await provider.extractTemplate(['a b']);
+
+    expect(result.usage).toStrictEqual({ promptTokens: 10, completionTokens: 5 });
+  });
+
+  it('splits a total-only report rather than reporting output-only', async () => {
+    gObj.mockResolvedValueOnce(mockObj({ usage: { totalTokens: 200 } }) as never);
+    const provider = new OpenAICompatibleProvider({ provider: 'openai', model: 'm', apiKey: 'k' });
+
+    const result = await provider.extractTemplate(['a b']);
+
+    expect(result.usage).toStrictEqual({ promptTokens: 150, completionTokens: 50 });
+  });
+
+  it('returns undefined when the provider reports no usage', async () => {
+    gObj.mockResolvedValueOnce(mockObj({ usage: undefined }) as never);
+    const provider = new OpenAICompatibleProvider({ provider: 'openai', model: 'm', apiKey: 'k' });
+
+    const result = await provider.extractTemplate(['a b']);
+
+    expect(result.usage).toBeUndefined();
+  });
+
+  it('reads usage on the text fallback path too', async () => {
+    gObj.mockRejectedValueOnce(new Error('structured output unsupported'));
+    gTxt.mockResolvedValueOnce({
+      text: '{"template":"x","variables":[],"confidence":0.6}',
+      usage: { inputTokens: 70, outputTokens: 10 },
+      finishReason: 'stop',
+      warnings: undefined,
+      rawResponse: { headers: {} },
+      response: {} as Response,
+    } as never);
+    const provider = new OpenAICompatibleProvider({ provider: 'deepseek', model: 'm', apiKey: 'k' });
+
+    const result = await provider.extractTemplate(['a b']);
+
+    expect(result.template).toBe('x');
+    expect(result.usage).toStrictEqual({ promptTokens: 70, completionTokens: 10 });
+  });
+});

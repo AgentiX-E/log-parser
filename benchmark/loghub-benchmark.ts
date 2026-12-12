@@ -97,9 +97,11 @@ function parseArgs(argv: readonly string[]): CliArgs {
 export function resolveProvider(
   env: NodeJS.ProcessEnv = process.env,
 ): { provider: ILLMProvider; label: string } | null {
-  const model = env.LOG_PARSER_BENCH_LLM_MODEL;
+  // An unset repository variable arrives as an empty string, not as undefined.
+  // Treating it as a value made the workflow fail with "model is required".
+  const model = env.LOG_PARSER_BENCH_LLM_MODEL?.trim() || undefined;
 
-  const deepseekKey = env.DEEPSEEK_API_KEY;
+  const deepseekKey = env.DEEPSEEK_API_KEY?.trim();
   if (deepseekKey) {
     return {
       provider: new OpenAICompatibleProvider({
@@ -111,7 +113,7 @@ export function resolveProvider(
     };
   }
 
-  const zhipuKey = env.ZHIPU_API_KEY;
+  const zhipuKey = env.ZHIPU_API_KEY?.trim();
   if (zhipuKey) {
     return {
       provider: new OpenAICompatibleProvider({
