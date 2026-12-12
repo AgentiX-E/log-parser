@@ -12,6 +12,10 @@ export default defineConfig({
         'src/**/tokenizers/ITokenizer.ts',
         'src/**/embedding/IEmbeddingProvider.ts',
         'src/**/llm/ILLMProvider.ts',
+        // Declaration-only modules: they emit no statements, so V8 reports 0% for
+        // them and they would drag every average down without measuring anything.
+        'src/aggregation/types.ts',
+        'src/benchmark/types.ts',
       ],
       // Every dimension is gated at 95. The numbers below are the current
       // measured floor, not an aspiration: a change that lowers any of them

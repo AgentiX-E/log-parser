@@ -12,9 +12,10 @@
 The package is **platform-agnostic** -- it has zero Node.js or browser-specific APIs. It only defines abstract interfaces (`ILLMProvider`, `IEmbeddingProvider`) and ships concrete implementations for everything except LLM backends.
 
 **Key capabilities:**
+
 - **DrainDataPlane** -- wraps `@agentix-e/drain-ts` (323/323 tests, 98.86% coverage) for statistical log parsing at 50K+ logs/sec
 - **DI-driven architecture** -- inject an `ILLMProvider` for LLM-enhanced parsing, or leave it undefined for pure Drain mode
-- **Multi-language tokenizer** -- auto-detects English, Chinese, and Japanese via `franc-min`, routes to `natural`, `nodejieba`, or `kuromoji`
+- **Multi-language tokenizer** -- auto-detects the language with `franc-min` and routes to a per-language tokenizer; Chinese segmentation uses `nodejieba` when the host provides a working binding and degrades to a whitespace split otherwise (`getBackend()` reports which one is active)
 - **Variable type classifier** -- regex-based recognition of 9 variable categories (IP, NUM, PATH, UUID, TIMESTAMP, etc.) with zero LLM calls
 - **Control plane** -- MissAccumulator, DBSCAN partitioning, DPP sampling, SelfReflectionLoop, and ModelRouter for cost-optimized LLM workflows
 - **Granularity Distance + HITL** -- Needleman-Wunsch alignment with 32-sample human-in-the-loop calibration
@@ -27,11 +28,17 @@ The package is **platform-agnostic** -- it has zero Node.js or browser-specific 
 npm install @agentix-e/log-parser-core @agentix-e/drain-ts
 ```
 
-For multi-language tokenizer support (optional):
+`franc-min` is installed automatically. Chinese word segmentation can be upgraded
+from the built-in whitespace split to jieba by adding the native addon to your app:
 
 ```bash
-npm install franc-min natural nodejieba kuromoji
+npm install nodejieba
 ```
+
+The addon is optional on purpose: it needs a compiled binary, and a package that
+hard-depends on it fails to install on hosts without a toolchain. If it is absent, or
+present without a usable binary, the tokenizer falls back and `getBackend()` reports
+`'fallback'`.
 
 ## Quick Start
 
@@ -48,13 +55,10 @@ const result1 = pipeline.parse('2025-01-15 08:32:11 ERROR Connection refused on 
 const result2 = pipeline.parse('2025-01-15 08:32:15 ERROR Connection refused on port 8080');
 
 console.log(result1.template); // "ERROR Connection refused on port <*>"
-console.log(result1.source);   // "drain"
+console.log(result1.source); // "drain"
 
 // Parse a batch
-const batch = [
-  'User alice logged in from 192.168.1.100',
-  'User bob logged in from 10.0.0.5',
-];
+const batch = ['User alice logged in from 192.168.1.100', 'User bob logged in from 10.0.0.5'];
 const batchResults = pipeline.parseBatch(batch);
 
 console.log(pipeline.stats);
@@ -77,7 +81,7 @@ const pipeline = new LogParserPipeline({ llmProvider: llm });
 // When drain-ts misses, the control plane kicks in with LLM refinement
 const result = pipeline.parse('Unusual event: user_7a3f triggered alert threshold_42');
 console.log(result.template); // "Unusual event: <*> triggered alert threshold_<*>"
-console.log(result.source);   // "llm" (when drain missed)
+console.log(result.source); // "llm" (when drain missed)
 ```
 
 ### Built-in TF-IDF Embedding
@@ -105,13 +109,13 @@ console.log(sim); // ~0.92 -- very similar (same template, different port)
 
 ### `LogParserPipeline`
 
-| Method | Description |
-|--------|-------------|
-| `parse(log: string)` | Parse a single log line, returns `LogParseResult` |
-| `parseBatch(logs: string[])` | Parse multiple log lines in batch |
-| `calibrateGranularity(samples)` | HITL calibration with 32 labeled samples |
-| `stats` | Current pipeline statistics (`PipelineStats`) |
-| `dispose()` | Release resources (LLM connections, caches) |
+| Method                          | Description                                       |
+| ------------------------------- | ------------------------------------------------- |
+| `parse(log: string)`            | Parse a single log line, returns `LogParseResult` |
+| `parseBatch(logs: string[])`    | Parse multiple log lines in batch                 |
+| `calibrateGranularity(samples)` | HITL calibration with 32 labeled samples          |
+| `stats`                         | Current pipeline statistics (`PipelineStats`)     |
+| `dispose()`                     | Release resources (LLM connections, caches)       |
 
 ### `DrainDataPlane`
 
@@ -138,10 +142,7 @@ Recognized types: `IP`, `NUM`, `PATH`, `UUID`, `EMAIL`, `TIMESTAMP`, `HOSTNAME`,
 import { GranularityDistance } from '@agentix-e/log-parser-core';
 
 const gd = new GranularityDistance({ preference: 'balanced' });
-const distance = gd.compute(
-  'Connection refused on port <*>',
-  'Connection refused on port 5432'
-);
+const distance = gd.compute('Connection refused on port <*>', 'Connection refused on port 5432');
 ```
 
 ### `Evaluator`
@@ -161,7 +162,7 @@ const tuner = new ConfigAutoTuner({
 
 const result = await tuner.tune();
 console.log(result.bestConfig); // optimal DrainDataPlaneConfig
-console.log(result.bestPTA);    // e.g., 0.902
+console.log(result.bestPTA); // e.g., 0.902
 ```
 
 ### `WeeklyReplay`
@@ -171,20 +172,20 @@ import { WeeklyReplay } from '@agentix-e/log-parser-core';
 
 const replay = new WeeklyReplay({ pipeline, dataset, threshold: 0.05 });
 const result = await replay.run();
-console.log(result.pta);           // current PTA
+console.log(result.pta); // current PTA
 console.log(result.needsRetuning); // true if PTA dropped >5%
 ```
 
 ## Related Packages
 
-| Package | Purpose |
-|---------|---------|
-| `@agentix-e/log-parser-llm` | OpenAI-compatible LLM provider (Ollama, OpenAI, DeepSeek, Anthropic) |
-| `@agentix-e/log-parser-webllm` | Browser-local LLM via WebGPU (zero server, zero API key) |
-| `@agentix-e/log-parser-node` | Node.js filesystem streaming, stdin, and cluster parallelism |
-| `@agentix-e/log-parser-browser` | Browser FileReader, Drag & Drop, IndexedDB, Web Workers |
-| `@agentix-e/log-parser-server` | Fastify REST API server with OpenTelemetry |
-| `@agentix-e/log-parser-cli` | Commander CLI for parsing logs from files and stdin |
+| Package                         | Purpose                                                              |
+| ------------------------------- | -------------------------------------------------------------------- |
+| `@agentix-e/log-parser-llm`     | OpenAI-compatible LLM provider (Ollama, OpenAI, DeepSeek, Anthropic) |
+| `@agentix-e/log-parser-webllm`  | Browser-local LLM via WebGPU (zero server, zero API key)             |
+| `@agentix-e/log-parser-node`    | Node.js filesystem streaming, stdin, and cluster parallelism         |
+| `@agentix-e/log-parser-browser` | Browser FileReader, Drag & Drop, IndexedDB, Web Workers              |
+| `@agentix-e/log-parser-server`  | Fastify REST API server with OpenTelemetry                           |
+| `@agentix-e/log-parser-cli`     | Commander CLI for parsing logs from files and stdin                  |
 
 ## License
 
