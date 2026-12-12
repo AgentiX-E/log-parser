@@ -362,7 +362,9 @@ describe('OpenAICompatibleProvider usage normalisation', () => {
   });
 
   it('reads the v4 prompt/completion shape', async () => {
-    gObj.mockResolvedValueOnce(mockObj({ usage: { promptTokens: 10, completionTokens: 5 } }) as never);
+    gObj.mockResolvedValueOnce(
+      mockObj({ usage: { promptTokens: 10, completionTokens: 5 } }) as never,
+    );
     const provider = new OpenAICompatibleProvider({ provider: 'openai', model: 'm', apiKey: 'k' });
 
     const result = await provider.extractTemplate(['a b']);
@@ -398,11 +400,246 @@ describe('OpenAICompatibleProvider usage normalisation', () => {
       rawResponse: { headers: {} },
       response: {} as Response,
     } as never);
-    const provider = new OpenAICompatibleProvider({ provider: 'deepseek', model: 'm', apiKey: 'k' });
+    const provider = new OpenAICompatibleProvider({
+      provider: 'deepseek',
+      model: 'm',
+      apiKey: 'k',
+    });
 
     const result = await provider.extractTemplate(['a b']);
 
     expect(result.template).toBe('x');
     expect(result.usage).toStrictEqual({ promptTokens: 70, completionTokens: 10 });
+  });
+});
+
+/**
+ * Batched extraction.
+ *
+ * Batching amortises the system prompt over N groups, which is the largest single
+ * token lever in the pipeline. The tests below pin the alignment contract, because a
+ * misaligned batch would attach one group's template to another group's logs and
+ * score as a silent accuracy loss rather than an error.
+ */
+describe('OpenAICompatibleProvider batching', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const provider = () =>
+    new OpenAICompatibleProvider({ provider: 'deepseek', model: 'chat', apiKey: 'k' });
+
+  it('declares the capability', () => {
+    expect(provider().supportsBatching).toBe(true);
+  });
+
+  it('returns nothing for zero groups without calling a model', async () => {
+    const result = await provider().extractTemplateBatches([]);
+
+    expect(result.templates).toStrictEqual([]);
+    expect(gObj).not.toHaveBeenCalled();
+  });
+
+  it('delegates a single group to the single-group path', async () => {
+    gObj.mockResolvedValueOnce(
+      mockObj({ object: { template: 'solo', variables: [], confidence: 1 } }) as never,
+    );
+
+    const result = await provider().extractTemplateBatches([['a 1', 'a 2']]);
+
+    expect(result.templates.map((entry) => entry.template)).toStrictEqual(['solo']);
+    expect(gObj).toHaveBeenCalledTimes(1);
+  });
+
+  it('aligns answers by declared index, not by array position', async () => {
+    gObj.mockResolvedValueOnce(
+      mockObj({
+        object: {
+          groups: [
+            { index: 2, template: 'third', confidence: 0.9 },
+            { index: 0, template: 'first', confidence: 0.8 },
+            { index: 1, template: 'second', confidence: 0.7 },
+          ],
+        },
+        usage: { inputTokens: 100, outputTokens: 30 },
+      }) as never,
+    );
+
+    const result = await provider().extractTemplateBatches([['g0'], ['g1'], ['g2']]);
+
+    expect(result.templates.map((entry) => entry.template)).toStrictEqual([
+      'first',
+      'second',
+      'third',
+    ]);
+    expect(result.usage).toStrictEqual({ promptTokens: 100, completionTokens: 30 });
+  });
+
+  it('leaves an omitted group empty instead of borrowing a neighbour', async () => {
+    gObj.mockResolvedValueOnce(
+      mockObj({ object: { groups: [{ index: 0, template: 'only', confidence: 1 }] } }) as never,
+    );
+
+    const result = await provider().extractTemplateBatches([['g0'], ['g1']]);
+
+    expect(result.templates[0]!.template).toBe('only');
+    expect(result.templates[1]).toStrictEqual({ template: '', variables: [], confidence: 0 });
+  });
+
+  it('drops out-of-range, duplicate and non-integer indexes', async () => {
+    gObj.mockResolvedValueOnce(
+      mockObj({
+        object: {
+          groups: [
+            { index: 0, template: 'kept', confidence: 1 },
+            { index: 0, template: 'duplicate', confidence: 1 },
+            { index: 9, template: 'out-of-range', confidence: 1 },
+            { index: -1, template: 'negative', confidence: 1 },
+            { index: 1.5, template: 'fractional', confidence: 1 },
+            { template: 'no-index', confidence: 1 },
+          ],
+        },
+      }) as never,
+    );
+
+    const result = await provider().extractTemplateBatches([['g0'], ['g1']]);
+
+    expect(result.templates.map((entry) => entry.template)).toStrictEqual(['kept', '']);
+  });
+
+  it('defaults a missing confidence to zero', async () => {
+    gObj.mockResolvedValueOnce(
+      mockObj({
+        object: {
+          groups: [
+            { index: 0, template: 't' },
+            { index: 1, template: 'u', confidence: 0.4 },
+          ],
+        },
+      }) as never,
+    );
+
+    const result = await provider().extractTemplateBatches([['g0'], ['g1']]);
+
+    expect(result.templates.map((entry) => entry.confidence)).toStrictEqual([0, 0.4]);
+  });
+
+  it('parses a fenced JSON answer on the text fallback path', async () => {
+    gObj.mockRejectedValueOnce(new Error('no structured output'));
+    gTxt.mockResolvedValueOnce({
+      text:
+        '```json\n{"groups":[{"index":0,"template":"A","confidence":0.5},' +
+        '{"index":1,"template":"B","confidence":0.6}]}\n```',
+      usage: { inputTokens: 90, outputTokens: 20 },
+      finishReason: 'stop',
+      warnings: undefined,
+      rawResponse: { headers: {} },
+      response: {} as Response,
+    } as never);
+
+    const result = await provider().extractTemplateBatches([['g0'], ['g1']]);
+
+    expect(result.templates.map((entry) => entry.template)).toStrictEqual(['A', 'B']);
+    expect(result.usage).toStrictEqual({ promptTokens: 90, completionTokens: 20 });
+  });
+
+  it('returns empty templates when the fallback answer has no JSON', async () => {
+    gObj.mockRejectedValueOnce(new Error('no structured output'));
+    gTxt.mockResolvedValueOnce({
+      text: 'I cannot help with that.',
+      usage: { inputTokens: 10, outputTokens: 5 },
+      finishReason: 'stop',
+      warnings: undefined,
+      rawResponse: { headers: {} },
+      response: {} as Response,
+    } as never);
+
+    const result = await provider().extractTemplateBatches([['g0'], ['g1']]);
+
+    expect(result.templates.map((entry) => entry.confidence)).toStrictEqual([0, 0]);
+  });
+
+  it('returns empty templates when the fallback JSON is malformed', async () => {
+    gObj.mockRejectedValueOnce(new Error('no structured output'));
+    gTxt.mockResolvedValueOnce({
+      text: '{"groups":[{"index":0,"template":',
+      usage: { inputTokens: 10, outputTokens: 5 },
+      finishReason: 'stop',
+      warnings: undefined,
+      rawResponse: { headers: {} },
+      response: {} as Response,
+    } as never);
+
+    const result = await provider().extractTemplateBatches([['g0'], ['g1']]);
+
+    expect(result.templates.map((entry) => entry.template)).toStrictEqual(['', '']);
+  });
+
+  it('returns empty templates when the fallback answer is unparseable JSON', async () => {
+    gObj.mockRejectedValueOnce(new Error('no structured output'));
+    gTxt.mockResolvedValueOnce({
+      text: '{"groups":[}',
+      usage: { inputTokens: 10, outputTokens: 5 },
+      finishReason: 'stop',
+      warnings: undefined,
+      rawResponse: { headers: {} },
+      response: {} as Response,
+    } as never);
+
+    const result = await provider().extractTemplateBatches([['g0'], ['g1']]);
+
+    expect(result.templates.map((entry) => entry.template)).toStrictEqual(['', '']);
+  });
+
+  it('treats a non-string template and non-array variables as absent', async () => {
+    gObj.mockResolvedValueOnce(
+      mockObj({
+        object: { groups: [{ index: 0 }, { index: 1, template: 42, variables: 'x' }] },
+      }) as never,
+    );
+
+    const result = await provider().extractTemplateBatches([['g0'], ['g1']]);
+
+    expect(result.templates.map((entry) => entry.template)).toStrictEqual(['', '']);
+    expect(result.templates[1]!.variables).toStrictEqual([]);
+  });
+
+  it('treats a non-array groups field as no answer', async () => {
+    gObj.mockRejectedValueOnce(new Error('no structured output'));
+    gTxt.mockResolvedValueOnce({
+      text: '{"groups":"unexpected"}',
+      usage: { inputTokens: 10, outputTokens: 5 },
+      finishReason: 'stop',
+      warnings: undefined,
+      rawResponse: { headers: {} },
+      response: {} as Response,
+    } as never);
+
+    const result = await provider().extractTemplateBatches([['g0'], ['g1']]);
+
+    expect(result.templates.map((entry) => entry.confidence)).toStrictEqual([0, 0]);
+  });
+
+  it('passes variable annotations through when present', async () => {
+    gObj.mockResolvedValueOnce(
+      mockObj({
+        object: {
+          groups: [
+            {
+              index: 0,
+              template: 'user <*>',
+              confidence: 1,
+              variables: [{ position: 1, value: 'root', category: 'GENERIC' }],
+            },
+          ],
+        },
+      }) as never,
+    );
+
+    const result = await provider().extractTemplateBatches([['g0'], ['g1']]);
+
+    expect(result.templates[0]!.variables).toStrictEqual([
+      { position: 1, value: 'root', category: 'GENERIC' },
+    ]);
   });
 });

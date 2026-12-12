@@ -80,6 +80,35 @@ Output the template in <TEMPLATE> tags, then list each variable.`;
   }
 
   /**
+   * Build one prompt for several independent groups.
+   *
+   * Batching is the largest single cost lever available to a parser: it amortises
+   * the system prompt, the rules and the JSON schema over N groups instead of
+   * paying for them N times. The indexes are explicit so that a partial answer can
+   * be aligned back without guessing, and the instruction to answer every group is
+   * repeated because a silently missing group would otherwise be scored as a miss
+   * twice (once by the model, once by us).
+   *
+   * @param groups - One sample list per independent group.
+   * @example
+   * PromptBuilder.buildBatch([['a 1', 'a 2'], ['b 1', 'b 2']]);
+   */
+  static buildBatch(groups: readonly (readonly string[])[]): string {
+    const sections = groups.map((samples, index) => {
+      const rendered = samples.map((log, position) => `[${position + 1}] ${log}`).join('\n');
+      return `### Group ${index}\n${rendered}`;
+    });
+
+    return (
+      `The input contains ${groups.length} independent groups of log messages.\n` +
+      'Extract one template per group. Groups never share a template with each other.\n' +
+      'Respond with JSON: {"groups":[{"index":0,"template":"...","variables":[],"confidence":0.9}]}\n' +
+      'Every group index must appear exactly once.\n\n' +
+      sections.join('\n\n')
+    );
+  }
+
+  /**
    * Build a prompt with domain-specific few-shot examples appended.
    * The domain key is case-insensitive.
    *

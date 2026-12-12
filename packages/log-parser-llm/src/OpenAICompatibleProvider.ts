@@ -1,7 +1,11 @@
 import { generateObject, generateText } from 'ai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { z } from 'zod';
-import type { ILLMProvider, LlmTemplateResult } from '@agentix-e/log-parser-core';
+import type {
+  IBatchLLMProvider,
+  LlmBatchExtractionResult,
+  LlmTemplateResult,
+} from '@agentix-e/log-parser-core';
 import { PromptBuilder } from '@agentix-e/log-parser-core';
 
 /**
@@ -60,6 +64,26 @@ const templateResultSchema = z.object({
     )
     .describe('NER-style variable annotations'),
   confidence: z.number().min(0).max(1).describe('Confidence score between 0 and 1'),
+});
+
+/**
+ * Schema for a batched answer: one entry per group, keyed by explicit index.
+ *
+ * `index` is required rather than inferred from array position, so a model that
+ * drops or reorders groups produces an alignment we can detect instead of a
+ * silent shift that would attribute one group's template to another.
+ */
+const batchResultSchema = z.object({
+  groups: z
+    .array(
+      z.object({
+        index: z.number().int().min(0).describe('The group index this template belongs to'),
+        template: z.string().describe('The extracted log template with typed placeholders'),
+        variables: templateResultSchema.shape.variables.optional(),
+        confidence: z.number().min(0).max(1).optional(),
+      }),
+    )
+    .describe('One entry per input group'),
 });
 
 /**
@@ -141,8 +165,10 @@ function readUsage(usage: unknown): { promptTokens: number; completionTokens: nu
   return { promptTokens: prompt, completionTokens: total - prompt };
 }
 
-export class OpenAICompatibleProvider implements ILLMProvider {
+export class OpenAICompatibleProvider implements IBatchLLMProvider {
   readonly modelId: string;
+  /** Batching capability marker; see {@link IBatchLLMProvider}. */
+  readonly supportsBatching = true as const;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private readonly model: any;
 
@@ -228,4 +254,119 @@ export class OpenAICompatibleProvider implements ILLMProvider {
       return { template: textResult.text.trim(), variables: [], confidence: 0.5 };
     }
   }
+
+  /**
+   * Extract templates for several independent groups in one round-trip.
+   *
+   * Cost rationale: the system prompt, the rules and the JSON schema are paid once
+   * instead of once per group. On a corpus with 150 clusters packed into batches of
+   * eight, that is roughly an eight-fold reduction in prompt tokens for the same
+   * number of templates.
+   *
+   * Failure policy: a group the model omitted is returned with an empty template and
+   * zero confidence rather than filled in with a neighbour's answer or with a
+   * heuristic. The caller keeps its deterministic template in that case, so a
+   * partial answer degrades to no answer — never to a wrong answer.
+   *
+   * @param groups - One sample list per independent group.
+   */
+  async extractTemplateBatches(
+    groups: readonly (readonly string[])[],
+  ): Promise<LlmBatchExtractionResult> {
+    if (groups.length === 0) return { templates: [] };
+
+    if (groups.length === 1) {
+      const single = await this.extractTemplate(groups[0]!);
+      return { templates: [single], usage: single.usage };
+    }
+
+    const prompt = PromptBuilder.buildBatch(groups);
+    const empty = (): LlmTemplateResult => ({ template: '', variables: [], confidence: 0 });
+
+    try {
+      const result = await generateObject({
+        model: this.model,
+        schema: batchResultSchema,
+        system: PromptBuilder.SYSTEM_PROMPT,
+        prompt,
+        temperature: 0,
+      });
+
+      return {
+        templates: alignBatch(result.object.groups, groups.length),
+        usage: readUsage(result.usage),
+      };
+    } catch {
+      // Fall through to unstructured output: DeepSeek and several gateways do not
+      // implement a structured-output endpoint.
+    }
+
+    const textResult = await generateText({
+      model: this.model,
+      system: PromptBuilder.SYSTEM_PROMPT + '\nRespond ONLY with a valid JSON object.',
+      prompt,
+      temperature: 0,
+    });
+
+    const jsonMatch = textResult.text.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) {
+      return { templates: groups.map(empty), usage: readUsage(textResult.usage) };
+    }
+
+    try {
+      const parsed = JSON.parse(jsonMatch[0]) as {
+        groups?: Array<{
+          index?: number;
+          template?: string;
+          variables?: unknown;
+          confidence?: number;
+        }>;
+      };
+      const entries = Array.isArray(parsed.groups) ? parsed.groups : [];
+      return { templates: alignBatch(entries, groups.length), usage: readUsage(textResult.usage) };
+    } catch {
+      return { templates: groups.map(empty), usage: readUsage(textResult.usage) };
+    }
+  }
+}
+
+/**
+ * Place model answers onto their groups by declared index.
+ *
+ * Invalid indexes are dropped, duplicates keep the first occurrence, and groups the
+ * model never answered stay empty. Every one of those cases is a real model
+ * behaviour, and each has a defined outcome instead of a silent misalignment.
+ */
+function alignBatch(
+  entries: readonly {
+    readonly index?: number | undefined;
+    readonly template?: string | undefined;
+    readonly variables?: unknown;
+    readonly confidence?: number | undefined;
+  }[],
+  count: number,
+): LlmTemplateResult[] {
+  const templates: LlmTemplateResult[] = Array.from({ length: count }, () => ({
+    template: '',
+    variables: [],
+    confidence: 0,
+  }));
+  const filled = new Set<number>();
+
+  for (const entry of entries) {
+    const index = entry.index;
+    if (typeof index !== 'number' || !Number.isInteger(index)) continue;
+    if (index < 0 || index >= count || filled.has(index)) continue;
+
+    filled.add(index);
+    templates[index] = {
+      template: typeof entry.template === 'string' ? entry.template : '',
+      variables: Array.isArray(entry.variables)
+        ? (entry.variables as LlmTemplateResult['variables'])
+        : [],
+      confidence: typeof entry.confidence === 'number' ? entry.confidence : 0,
+    };
+  }
+
+  return templates;
 }

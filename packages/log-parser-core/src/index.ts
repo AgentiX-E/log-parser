@@ -1,10 +1,13 @@
 // ── LLM interfaces ──
 export type {
   ILLMProvider,
+  IBatchLLMProvider,
   LlmTemplateResult,
+  LlmBatchExtractionResult,
   VariableAnnotation,
   VariableCategory,
 } from './llm/ILLMProvider.js';
+export { supportsBatching } from './llm/ILLMProvider.js';
 
 // ── Embedding interfaces ──
 export type { IEmbeddingProvider } from './embedding/IEmbeddingProvider.js';

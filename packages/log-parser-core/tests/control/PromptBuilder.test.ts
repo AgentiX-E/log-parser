@@ -66,3 +66,36 @@ describe('PromptBuilder', () => {
     expect(result).toContain('Here are examples');
   });
 });
+
+/**
+ * Batch prompt construction.
+ *
+ * The index is the alignment key, so the prompt has to (a) state it, (b) number the
+ * groups consistently with it, and (c) demand an entry for every group. A prompt
+ * that omits any of the three produces answers that cannot be mapped back.
+ */
+describe('PromptBuilder.buildBatch', () => {
+  it('numbers groups and samples independently', () => {
+    const prompt = PromptBuilder.buildBatch([['a 1', 'a 2'], ['b 1']]);
+
+    expect(prompt).toContain('2 independent groups');
+    expect(prompt).toContain('### Group 0\n[1] a 1\n[2] a 2');
+    expect(prompt).toContain('### Group 1\n[1] b 1');
+  });
+
+  it('names the JSON contract and its index field', () => {
+    const prompt = PromptBuilder.buildBatch([['x']]);
+
+    expect(prompt).toContain('"groups"');
+    expect(prompt).toContain('"index"');
+    expect(prompt).toContain('Every group index must appear exactly once');
+  });
+
+  it('states that groups never share a template', () => {
+    expect(PromptBuilder.buildBatch([['x'], ['y']])).toContain('never share a template');
+  });
+
+  it('handles a single empty group without throwing', () => {
+    expect(PromptBuilder.buildBatch([[]])).toContain('### Group 0');
+  });
+});
