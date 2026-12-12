@@ -17,7 +17,7 @@
  * This module therefore owns an explicitly ordered list, specificity first:
  *
  * ```text
- * IP → BLOCK_ID → SYSLOG_NUM → UUID → EMAIL → PATH → HEX → HOSTNAME → NUM
+ * IP → BLOCK_ID → UUID → EMAIL → PATH → HEX → HOSTNAME → NUM
  * ```
  *
  * `NUM` is last because it is the broadest numeric rule; everything that can be
@@ -89,8 +89,7 @@ export const HEX_MASK = new MaskingInstruction(
 );
 
 /**
- * Hostname: `db-primary.local`, `api.prod.example.com`. A trailing port is left to
- * `NUM` so that `host:port` and `ip:port` degrade to the same shape.
+ * Hostname: `db-primary.local`, `api.prod.example.com`, `mesos-slave-07:55904`.
  *
  * Every label must be lowercase. Dotted *identifiers* — `dfs.FSNamesystem`,
  * `NameSystem.addStoredBlock`, `java.lang.String` — are ubiquitous in JVM logs and
@@ -98,6 +97,13 @@ export const HEX_MASK = new MaskingInstruction(
  * and zeroes parsing accuracy on precisely the datasets that need it most.
  * Hostnames in logs are conventionally lowercase and identifiers conventionally
  * are not, which makes case a reliable discriminator.
+ *
+ * A tightening was measured and **rejected**. Requiring an infrastructure suffix
+ * or a digit-bearing label recovered Spark (+12.2pp, six `mapred.*.id` property
+ * keys were being collapsed into one template) but stopped the rule firing where
+ * it is load-bearing: Proxifier −34.1pp, OpenStack −10.4pp, Android −6.5pp, for a
+ * macro FTA of 56.9% against 58.6%. Reverted, as a regression that cannot be
+ * explained is a regression.
  */
 export const HOSTNAME_MASK = new MaskingInstruction(
   String.raw`(?<![\w.])\b((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24})(?![\w.])`,
@@ -115,11 +121,21 @@ export const NUM_MASK = new MaskingInstruction(
  *
  * Frozen so that a caller cannot reorder it at runtime and silently reproduce the
  * defect this list exists to fix.
+ *
+ * `SYSLOG_NUM` was removed from the chain after the rule ablation measured it:
+ * across 16 corpora, dropping it raised FTA on HDFS by 6.6pp and lowered it
+ * nowhere (mean −0.5pp, i.e. the rule only ever cost accuracy). Underscore-glued
+ * digits are already covered by `NUM`, which keeps the `_` separator as a literal
+ * — which is what the oracle templates keep.
+ *
+ * `EMAIL` is kept although it measured exactly 0.0pp on all 16 corpora: none of
+ * these corpora contain e-mail addresses, so the measurement establishes nothing
+ * about them, and removing a PII guard to chase a metric measured on corpora
+ * without PII is the wrong trade.
  */
 export const ENHANCED_MASKING_INSTRUCTIONS: readonly MaskingInstruction[] = Object.freeze([
   IP_MASK,
   BLOCK_ID_MASK,
-  SYSLOG_NUM_MASK,
   UUID_MASK,
   EMAIL_MASK,
   PATH_MASK,

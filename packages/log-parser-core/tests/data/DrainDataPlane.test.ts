@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
+import { MaskingInstruction } from '@agentix-e/drain-ts';
 import { DrainDataPlane } from '../../src/data/DrainDataPlane.js';
+import { ENHANCED_MASKING_INSTRUCTIONS } from '../../src/masking/EnhancedMasking.js';
 
 describe('DrainDataPlane', () => {
   const drain = new DrainDataPlane();
@@ -194,5 +196,44 @@ describe('DrainDataPlane — configuration and snapshot edges', () => {
     // A later registration must not reuse an existing id.
     const id = target.registerTemplate(['brand', 'new', 'shape']);
     expect(id).toBeGreaterThanOrEqual(5);
+  });
+});
+
+describe('DrainDataPlane — custom masking chain', () => {
+  it('installs the supplied chain instead of the preset', () => {
+    const plane = new DrainDataPlane({
+      extendedMasking: true,
+      maskingInstructions: [
+        new MaskingInstruction(String.raw`(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})`, 'ADDR'),
+      ],
+    });
+
+    expect(plane.match('connection from 10.1.2.3 accepted')).toBeNull();
+    plane.train('connection from 10.1.2.3 accepted');
+    const template = plane.match('connection from 10.1.2.3 accepted')!.template;
+
+    // The custom rule names itself; the preset names would say `<IP>`.
+    expect(template).toContain('<ADDR>');
+    expect(template).not.toContain('<IP>');
+  });
+
+  it('treats an empty chain as "no masking", without also needing disableMasking', () => {
+    const plane = new DrainDataPlane({ extendedMasking: true, maskingInstructions: [] });
+    plane.train('connection from 10.1.2.3 accepted');
+
+    expect(plane.match('connection from 10.1.2.3 accepted')!.template).toContain('10.1.2.3');
+  });
+
+  it('lets the caller remove one rule from the enhanced preset', () => {
+    // The shape the masking ablation relies on: every rule but NUM.
+    const withoutNum = ENHANCED_MASKING_INSTRUCTIONS.filter(
+      (instruction) => instruction.maskName !== 'NUM',
+    );
+    const plane = new DrainDataPlane({ maskingInstructions: withoutNum });
+    plane.train('connection from 10.1.2.3 took 250 ms');
+
+    const template = plane.match('connection from 10.1.2.3 took 250 ms')!.template;
+    expect(template).toContain('<IP>');
+    expect(template).toContain('250');
   });
 });

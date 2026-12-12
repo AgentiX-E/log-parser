@@ -37,10 +37,12 @@ function mask(line: string): string {
 
 describe('instruction order', () => {
   it('runs the specificity-first order and ends with NUM', () => {
+    // SYSLOG_NUM is deliberately absent: the rule ablation measured it as pure
+    // cost across 16 corpora (removing it raised HDFS FTA by 6.6pp, lowered
+    // nothing). The order it leaves behind is still specificity-first.
     expect(ENHANCED_MASKING_INSTRUCTIONS.map((instruction) => instruction.maskName)).toStrictEqual([
       'IP',
       'BLOCK_ID',
-      'SYSLOG_NUM',
       'UUID',
       'EMAIL',
       'PATH',
@@ -55,7 +57,6 @@ describe('instruction order', () => {
     for (const [name, instruction] of [
       ['IP', IP_MASK],
       ['BLOCK_ID', BLOCK_ID_MASK],
-      ['SYSLOG_NUM', SYSLOG_NUM_MASK],
       ['EMAIL', EMAIL_MASK],
       ['PATH', PATH_MASK],
       ['HOSTNAME', HOSTNAME_MASK],
@@ -97,8 +98,17 @@ describe('BLOCK_ID', () => {
 });
 
 describe('SYSLOG_NUM', () => {
-  it('masks digits glued to an underscore', () => {
-    expect(mask('worker_7 reported')).toBe('worker_<SYSLOG_NUM> reported');
+  it('is available to callers even though the default policy omits it', () => {
+    // The instruction still works; it simply lost its place in the chain.
+    expect(SYSLOG_NUM_MASK.mask('worker_7 reported', '<', '>')).toBe(
+      'worker_<SYSLOG_NUM> reported',
+    );
+  });
+
+  it('lets NUM mask the digits while keeping the underscore literal', () => {
+    // This is the shape the oracle templates carry, and the reason the rule was
+    // removed rather than merely deprioritised.
+    expect(mask('worker_7 reported')).toBe('worker_<NUM> reported');
   });
 
   it('does not fire on a plain number', () => {

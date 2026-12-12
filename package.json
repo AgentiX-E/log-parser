@@ -18,7 +18,8 @@
     "benchmark": "npx tsx benchmark/loghub-benchmark.ts --systems drain-ts-default,engine",
     "typecheck:benchmark": "tsc -p benchmark/tsconfig.json --noEmit",
     "benchmark:llm": "npx tsx benchmark/loghub-benchmark.ts --systems drain-ts-default,engine,engine+llm",
-    "benchmark:ablation": "npx tsx benchmark/loghub-benchmark.ts --systems engine+llm,engine+llm-no-review,engine+llm-no-partitioning,engine+llm-random-sampling,engine+llm-no-reflection --out benchmark/results/ablation.json --md benchmark/results/ablation.md"
+    "benchmark:ablation": "npx tsx benchmark/loghub-benchmark.ts --systems engine+llm,engine+llm-no-review,engine+llm-no-partitioning,engine+llm-random-sampling,engine+llm-no-reflection --out benchmark/results/ablation.json --md benchmark/results/ablation.md",
+    "benchmark:masking": "npx tsx benchmark/masking-ablation.ts --datasets all"
   },
   "engines": {
     "node": ">=22.0.0",

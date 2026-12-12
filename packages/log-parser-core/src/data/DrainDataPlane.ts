@@ -5,6 +5,7 @@ import {
   JaccardDrain,
   DEFAULT_MASKING_INSTRUCTIONS,
   type ExtractedParameter,
+  type MaskingInstruction,
 } from '@agentix-e/drain-ts';
 import { ENHANCED_MASKING_INSTRUCTIONS } from '../masking/EnhancedMasking.js';
 import type { DrainResult, DrainMatch } from '../pipeline/types.js';
@@ -41,6 +42,16 @@ export interface DrainDataPlaneConfig {
    * Default: false.
    */
   readonly disableMasking?: boolean;
+  /**
+   * Custom masking chain, installed instead of either preset.
+   *
+   * Order is part of the algorithm: instructions run sequentially, so a broad
+   * rule placed before a specific one consumes that rule's input. When this is
+   * provided, `extendedMasking` and `disableMasking` are ignored — there is
+   * exactly one chain, and this is it. An empty array means "no masking" without
+   * having to assert intent twice.
+   */
+  readonly maskingInstructions?: readonly MaskingInstruction[];
   /**
    * Enable AEL-style diff-ratio similarity for post-training cluster merge.
    * Default: false.
@@ -99,11 +110,17 @@ export interface DrainDataPlaneConfig {
  * expanded configuration surface.
  */
 function buildDrainConfig(config: DrainDataPlaneConfig): TemplateMinerConfig {
-  const masking = config.disableMasking
-    ? []
-    : config.extendedMasking
-      ? ENHANCED_MASKING_INSTRUCTIONS
-      : DEFAULT_MASKING_INSTRUCTIONS;
+  // An explicit chain wins over the presets. Without this precedence the field
+  // was silently ignored, which is worse than not having it: a caller could pass
+  // a curated chain, measure no change, and conclude masking has no effect.
+  const masking =
+    config.maskingInstructions !== undefined
+      ? [...config.maskingInstructions]
+      : config.disableMasking
+        ? []
+        : config.extendedMasking
+          ? ENHANCED_MASKING_INSTRUCTIONS
+          : DEFAULT_MASKING_INSTRUCTIONS;
 
   return TemplateMinerConfig.from({
     simTh: config.simTh ?? 0.4,
