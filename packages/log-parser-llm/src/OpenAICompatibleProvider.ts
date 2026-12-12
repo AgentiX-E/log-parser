@@ -32,6 +32,16 @@ export interface OpenAICompatibleConfig {
   readonly apiKey?: string;
   /** Base URL for the API endpoint. Defaults are provider-specific. */
   readonly baseURL?: string;
+  /**
+   * Completion budget per call, in tokens.
+   *
+   * A reasoning model spends this budget on its reasoning before it writes anything
+   * the caller can use, so the provider's own default can be exhausted by the
+   * thinking and cut the answer mid-object. Setting it explicitly is the difference
+   * between `finish_reason: "stop"` and a truncated template that has to be thrown
+   * away and re-requested. Left undefined, the endpoint's default applies.
+   */
+  readonly maxOutputTokens?: number;
 }
 
 /**
@@ -166,12 +176,162 @@ function readUsage(usage: unknown): { promptTokens: number; completionTokens: nu
   return { promptTokens: prompt, completionTokens: total - prompt };
 }
 
+/**
+ * The JSON object at `start`, or undefined when the text ends inside it.
+ *
+ * A regex cannot do this: `{"a":1} and {"b":2}` has two objects, `{"a":"}"}` contains
+ * a brace inside a string, and a truncated answer has none. Scanning with a depth
+ * counter that honours string escapes answers all three, and "undefined" is then a
+ * meaningful result — it means the payload was never completed.
+ */
+function balancedObject(text: string, start: number): string | undefined {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let index = start; index < text.length; index++) {
+    const char = text[index]!;
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') inString = true;
+    else if (char === '{') depth++;
+    else if (char === '}') {
+      depth--;
+      if (depth === 0) return text.slice(start, index + 1);
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The first complete JSON object in a model's answer.
+ *
+ * Prefers a fenced block, because a model that explains itself puts the payload in
+ * one; falls back to the first balanced object, because a model that does not fence
+ * still usually leads with the answer. Trailing prose is ignored whether or not it
+ * contains braces, which is what the previous first-brace-to-last-brace match got
+ * wrong: `{"template":…} … if {you} need more` parsed as one malformed object and the
+ * whole message became the template.
+ */
+function jsonPayload(text: string): string | undefined {
+  for (const match of text.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)) {
+    const body = match[1]!.trim();
+    if (!body.startsWith('{')) continue;
+    const fenced = balancedObject(body, 0);
+    if (fenced !== undefined) return fenced;
+  }
+  const start = text.indexOf('{');
+  return start === -1 ? undefined : balancedObject(text, start);
+}
+
+/** An answer as the provider returns it, before it is trusted. */
+interface ParsedAnswer {
+  readonly template: string;
+  readonly variables: LlmTemplateResult['variables'];
+  readonly confidence: number;
+}
+
+/**
+ * Why an answer was refused.
+ *
+ * Refusal is a first-class outcome, not an error: the caller keeps its deterministic
+ * template, and a run that refuses every answer costs its prompts and changes nothing,
+ * which is a measurable, publishable result. The reason is kept because "the budget
+ * ran out" and "the model answered without a template" call for different fixes.
+ */
+type Refusal = 'truncated' | 'incomplete' | 'empty';
+
+type ReadOutcome = { readonly answer: ParsedAnswer } | { readonly refused: Refusal };
+
+/**
+ * Read a text answer, or refuse it.
+ *
+ * Four outcomes, deliberately distinguished:
+ *
+ * - **truncated** (`finishReason: 'length'`) → refused. The budget ran out inside the
+ *   object, so whatever text exists is a JSON prefix rather than a template.
+ * - **incomplete** — text that opens a bracket and never closes it, or a payload that
+ *   does not parse. Returning it as a template would hand the pipeline a literal that
+ *   was never a literal.
+ * - **empty** — a well-formed envelope with no `template` field. The envelope is not
+ *   the answer, and a raw JSON object as a template is nonsense the widening gate
+ *   would have to reject one line later.
+ * - **a complete object, or bare prose** → the answer. Prose keeps its long-standing
+ *   0.7: some models answer with a bare template despite the instruction to use JSON,
+ *   and that answer is usable.
+ */
+function readAnswer(text: string, finishReason: string | undefined): ReadOutcome {
+  if (finishReason === 'length') return { refused: 'truncated' };
+
+  const payload = jsonPayload(text);
+  if (payload === undefined) {
+    const trimmed = text.trim();
+    if (trimmed === '') return { refused: 'empty' };
+    if (trimmed.startsWith('{')) return { refused: 'incomplete' };
+    return { answer: { template: trimmed, variables: [], confidence: 0.7 } };
+  }
+
+  let parsed: { template?: unknown; variables?: unknown; confidence?: unknown };
+  try {
+    parsed = JSON.parse(payload) as typeof parsed;
+  } catch {
+    return { refused: 'incomplete' };
+  }
+
+  const template = typeof parsed.template === 'string' ? parsed.template : '';
+  if (template.trim() === '') return { refused: 'empty' };
+
+  return {
+    answer: {
+      template,
+      variables: Array.isArray(parsed.variables)
+        ? (parsed.variables as LlmTemplateResult['variables'])
+        : [],
+      confidence: typeof parsed.confidence === 'number' ? parsed.confidence : 0.7,
+    },
+  };
+}
+
+/**
+ * Whether a failed structured-output call says something about the endpoint rather
+ * than about this particular exchange.
+ *
+ * A refusal is remembered: `deepseek-reasoner` answers 400 to `response_format` on
+ * every call, and a model that accepts the schema but never honours it fails to parse
+ * on every call, so retrying the structured path per batch pays the full prompt again
+ * for a known outcome. A timeout or a 429 says nothing about the endpoint and is not
+ * remembered, because downgrading the whole run on one rate limit would trade quality
+ * for a coincidence.
+ */
+function isUnsupportedStructuredOutput(error: unknown): boolean {
+  if (error === null || typeof error !== 'object') return false;
+  const record = error as { name?: unknown; statusCode?: unknown; message?: unknown };
+  if (record.name === 'AI_NoObjectGeneratedError') return true;
+  const status = record.statusCode;
+  if (typeof status === 'number' && [400, 404, 405, 415, 422, 501].includes(status)) return true;
+  const message = typeof record.message === 'string' ? record.message : '';
+  return /response_format|json_schema|structured output/i.test(message);
+}
+
 export class OpenAICompatibleProvider implements IBatchLLMProvider {
   readonly modelId: string;
   /** Batching capability marker; see {@link IBatchLLMProvider}. */
   readonly supportsBatching = true as const;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private readonly model: any;
+  /** Passed to every call; see {@link OpenAICompatibleConfig.maxOutputTokens}. */
+  private readonly maxOutputTokens: number | undefined;
+  /**
+   * Whether this endpoint has been seen to refuse structured output.
+   *
+   * `unknown` tries the schema first, which is the cheapest path on endpoints that
+   * support it: one call instead of a failed call plus a text call.
+   */
+  private structuredOutput: 'unknown' | 'unsupported' = 'unknown';
 
   constructor(config: OpenAICompatibleConfig) {
     if (!config.model || config.model.trim() === '') {
@@ -183,7 +343,14 @@ export class OpenAICompatibleProvider implements IBatchLLMProvider {
       );
     }
 
+    if (config.maxOutputTokens !== undefined) {
+      if (!Number.isInteger(config.maxOutputTokens) || config.maxOutputTokens <= 0) {
+        throw new Error('maxOutputTokens must be a positive integer');
+      }
+    }
+
     this.modelId = `${config.provider}/${config.model}`;
+    this.maxOutputTokens = config.maxOutputTokens;
 
     const baseURL = config.baseURL ?? DEFAULT_BASE_URLS[config.provider];
     const client = createOpenAICompatible({
@@ -210,25 +377,29 @@ export class OpenAICompatibleProvider implements IBatchLLMProvider {
 
     const prompt = PromptBuilder.build(logSamples);
 
-    // Try structured output first (supported by OpenAI, etc.)
-    try {
-      const result = await generateObject({
-        model: this.model,
-        schema: templateResultSchema,
-        system: PromptBuilder.SYSTEM_PROMPT,
-        prompt,
-        temperature: 0,
-      });
+    if (this.structuredOutput === 'unknown') {
+      try {
+        const result = await generateObject({
+          model: this.model,
+          schema: templateResultSchema,
+          system: PromptBuilder.SYSTEM_PROMPT,
+          prompt,
+          temperature: 0,
+          ...(this.maxOutputTokens === undefined ? {} : { maxOutputTokens: this.maxOutputTokens }),
+        });
 
-      return {
-        template: result.object.template,
-        variables: result.object.variables,
-        confidence: result.object.confidence,
-        usage: readUsage(result.usage),
-      };
-    } catch {
-      // Fallback: use generateText + manual JSON parsing
-      // (needed for providers like DeepSeek that don't support structured outputs)
+        return {
+          template: result.object.template,
+          variables: result.object.variables,
+          confidence: result.object.confidence,
+          usage: readUsage(result.usage),
+        };
+      } catch (error) {
+        // The endpoint's answer about structured output is an answer worth keeping;
+        // a rate limit or a dropped socket is not. Either way the text path below is
+        // the fallback — resilience is not traded for the memory.
+        if (isUnsupportedStructuredOutput(error)) this.structuredOutput = 'unsupported';
+      }
     }
 
     const textResult = await generateText({
@@ -236,24 +407,15 @@ export class OpenAICompatibleProvider implements IBatchLLMProvider {
       system: PromptBuilder.SYSTEM_PROMPT + '\nRespond ONLY with a valid JSON object.',
       prompt,
       temperature: 0,
+      ...(this.maxOutputTokens === undefined ? {} : { maxOutputTokens: this.maxOutputTokens }),
     });
 
-    const jsonMatch = textResult.text.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-      return { template: textResult.text.trim(), variables: [], confidence: 0.7 };
+    const read = readAnswer(textResult.text, textResult.finishReason);
+    if ('refused' in read) {
+      return { template: '', variables: [], confidence: 0, usage: readUsage(textResult.usage) };
     }
 
-    try {
-      const parsed = JSON.parse(jsonMatch[0]);
-      return {
-        template: parsed.template ?? textResult.text.trim(),
-        variables: Array.isArray(parsed.variables) ? parsed.variables : [],
-        confidence: typeof parsed.confidence === 'number' ? parsed.confidence : 0.7,
-        usage: readUsage(textResult.usage),
-      };
-    } catch {
-      return { template: textResult.text.trim(), variables: [], confidence: 0.5 };
-    }
+    return { ...read.answer, usage: readUsage(textResult.usage) };
   }
 
   /**
@@ -288,22 +450,27 @@ export class OpenAICompatibleProvider implements IBatchLLMProvider {
     const prompt = PromptBuilder.buildBatch(groups, options?.currentTemplates);
     const empty = (): LlmTemplateResult => ({ template: '', variables: [], confidence: 0 });
 
-    try {
-      const result = await generateObject({
-        model: this.model,
-        schema: batchResultSchema,
-        system: PromptBuilder.SYSTEM_PROMPT,
-        prompt,
-        temperature: 0,
-      });
+    if (this.structuredOutput === 'unknown') {
+      try {
+        const result = await generateObject({
+          model: this.model,
+          schema: batchResultSchema,
+          system: PromptBuilder.SYSTEM_PROMPT,
+          prompt,
+          temperature: 0,
+          ...(this.maxOutputTokens === undefined ? {} : { maxOutputTokens: this.maxOutputTokens }),
+        });
 
-      return {
-        templates: alignBatch(result.object.groups, groups.length),
-        usage: readUsage(result.usage),
-      };
-    } catch {
-      // Fall through to unstructured output: DeepSeek and several gateways do not
-      // implement a structured-output endpoint.
+        return {
+          templates: alignBatch(result.object.groups, groups.length),
+          usage: readUsage(result.usage),
+        };
+      } catch (error) {
+        // Same memory as the single-group path: DeepSeek and several gateways do not
+        // implement a structured-output endpoint, and paying for that refusal once per
+        // batch is the difference between one prompt per batch and two.
+        if (isUnsupportedStructuredOutput(error)) this.structuredOutput = 'unsupported';
+      }
     }
 
     const textResult = await generateText({
@@ -311,15 +478,24 @@ export class OpenAICompatibleProvider implements IBatchLLMProvider {
       system: PromptBuilder.SYSTEM_PROMPT + '\nRespond ONLY with a valid JSON object.',
       prompt,
       temperature: 0,
+      ...(this.maxOutputTokens === undefined ? {} : { maxOutputTokens: this.maxOutputTokens }),
     });
 
-    const jsonMatch = textResult.text.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-      return { templates: groups.map(empty), usage: readUsage(textResult.usage) };
+    const usage = readUsage(textResult.usage);
+
+    // A truncated batch is no batch: a prefix of one group's object would be aligned
+    // to whichever index happened to appear before the budget ran out.
+    if (textResult.finishReason === 'length') {
+      return { templates: groups.map(empty), usage };
+    }
+
+    const payload = jsonPayload(textResult.text);
+    if (payload === undefined) {
+      return { templates: groups.map(empty), usage };
     }
 
     try {
-      const parsed = JSON.parse(jsonMatch[0]) as {
+      const parsed = JSON.parse(payload) as {
         groups?: Array<{
           index?: number;
           template?: string;
@@ -328,9 +504,9 @@ export class OpenAICompatibleProvider implements IBatchLLMProvider {
         }>;
       };
       const entries = Array.isArray(parsed.groups) ? parsed.groups : [];
-      return { templates: alignBatch(entries, groups.length), usage: readUsage(textResult.usage) };
+      return { templates: alignBatch(entries, groups.length), usage };
     } catch {
-      return { templates: groups.map(empty), usage: readUsage(textResult.usage) };
+      return { templates: groups.map(empty), usage };
     }
   }
 }

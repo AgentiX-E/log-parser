@@ -178,7 +178,7 @@ describe('OpenAICompatibleProvider', () => {
     expect(r.confidence).toBe(0.7);
   });
 
-  it('fallback double failure returns 0.5 confidence', async () => {
+  it('treats an unbalanced payload as no answer, not as a template', async () => {
     gObj.mockRejectedValueOnce(new Error('fail'));
     gTxt.mockResolvedValueOnce({
       text: '{not valid: json}',
@@ -192,8 +192,11 @@ describe('OpenAICompatibleProvider', () => {
       provider: 'ollama',
       model: 'q',
     }).extractTemplate(['l']);
-    expect(r.template).toBe('{not valid: json}');
-    expect(r.confidence).toBe(0.5);
+    // This used to return the broken text as a template at 0.5 confidence. A bracket
+    // that never closes is a truncated payload, and a payload is not a template: the
+    // pipeline would have adopted `{not valid: json}` as a literal.
+    expect(r.template).toBe('');
+    expect(r.confidence).toBe(0);
   });
 
   it('fallback partial JSON', async () => {
@@ -275,7 +278,7 @@ describe('OpenAICompatibleProvider', () => {
     expect(r.usage).toEqual({ promptTokens: 10, completionTokens: 0 });
   });
 
-  it('fallback: JSON missing template field uses raw text', async () => {
+  it('fallback: a JSON envelope with no template field is no answer', async () => {
     gObj.mockRejectedValueOnce(new Error('fail'));
     gTxt.mockResolvedValueOnce({
       text: '{"confidence":0.8,"variables":[]}',
@@ -289,7 +292,10 @@ describe('OpenAICompatibleProvider', () => {
       provider: 'ollama',
       model: 'q',
     }).extractTemplate(['l']);
-    expect(r.template).toBe('{"confidence":0.8,"variables":[]}');
+    // The envelope is not the answer. Returning it quoted the whole object back as a
+    // template with 0.8 confidence, which reads as a confident answer and is not one.
+    expect(r.template).toBe('');
+    expect(r.confidence).toBe(0);
   });
 
   it('fallback: usage has no promptTokens defaults to 0', async () => {
@@ -692,5 +698,246 @@ describe('OpenAICompatibleProvider review hints', () => {
 
     // The shortcut returns one template per group without the batch envelope.
     expect(gObj).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * Reading an answer is where a reasoning model differs most from a chat model: the
+ * payload arrives late, inside prose, or not at all. These cases pin every outcome,
+ * because each one used to collapse into "the whole message is the template".
+ */
+describe('OpenAICompatibleProvider answer reading', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const provider = () =>
+    new OpenAICompatibleProvider({ provider: 'deepseek', model: 'reasoner', apiKey: 'k' });
+
+  async function readAnswerFrom(
+    text: string,
+    finishReason = 'stop',
+  ): Promise<{ template: string; confidence: number }> {
+    gObj.mockRejectedValueOnce(new Error('no structured output'));
+    gTxt.mockResolvedValueOnce({ text, finishReason, usage: undefined } as never);
+    const result = await provider().extractTemplate(['l']);
+    return { template: result.template, confidence: result.confidence };
+  }
+
+  it('reads the first balanced object and ignores a second', async () => {
+    const result = await readAnswerFrom(
+      '{"template":"first <*>","variables":[],"confidence":0.9} then {"b":2}',
+    );
+
+    expect(result.template).toBe('first <*>');
+    expect(result.confidence).toBe(0.9);
+  });
+
+  it('ignores a brace inside a string', async () => {
+    const result = await readAnswerFrom(
+      String.raw`{"template":"a \"}\" b","variables":[],"confidence":0.9}`,
+    );
+
+    expect(result.template).toBe('a "}" b');
+  });
+
+  it('skips a code fence that does not contain an object', async () => {
+    const result = await readAnswerFrom(
+      '```\nnot json at all\n```\n{"template":"after <*>","variables":[],"confidence":0.8}',
+    );
+
+    expect(result.template).toBe('after <*>');
+  });
+
+  it('refuses a balanced payload that is not valid JSON', async () => {
+    const result = await readAnswerFrom('{template: no quotes}');
+
+    expect(result.template).toBe('');
+    expect(result.confidence).toBe(0);
+  });
+
+  it('refuses an empty answer', async () => {
+    const result = await readAnswerFrom('   ');
+
+    expect(result.template).toBe('');
+    expect(result.confidence).toBe(0);
+  });
+
+  it('keeps prose as a template at 0.7', async () => {
+    const result = await readAnswerFrom('user <*> logged in\n');
+
+    expect(result.template).toBe('user <*> logged in');
+    expect(result.confidence).toBe(0.7);
+  });
+});
+
+/**
+ * The refusal memory is a cost lever: an endpoint that answers 400 to the schema
+ * pays for that refusal on every batch unless the provider remembers it. It is also
+ * a quality lever in reverse, so the cases it must *not* remember are pinned here.
+ */
+describe('OpenAICompatibleProvider structured-output memory', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const provider = () =>
+    new OpenAICompatibleProvider({ provider: 'deepseek', model: 'reasoner', apiKey: 'k' });
+
+  function textAnswer(): void {
+    gTxt.mockResolvedValue({
+      text: '{"template":"a <*>","variables":[],"confidence":0.9}',
+      usage: undefined,
+      finishReason: 'stop',
+    } as never);
+  }
+
+  it('remembers a refusal that names the feature', async () => {
+    textAnswer();
+    gObj.mockRejectedValue(new Error('response_format is not supported'));
+
+    const model = provider();
+    await model.extractTemplate(['a 1']);
+    await model.extractTemplate(['a 2']);
+
+    expect(gObj).toHaveBeenCalledTimes(1);
+    expect(gTxt).toHaveBeenCalledTimes(2);
+  });
+
+  it('remembers an HTTP refusal by status code', async () => {
+    textAnswer();
+    gObj.mockRejectedValue(Object.assign(new Error('unsupported'), { statusCode: 404 }));
+
+    const model = provider();
+    await model.extractTemplate(['a 1']);
+    await model.extractTemplate(['a 2']);
+
+    expect(gObj).toHaveBeenCalledTimes(1);
+  });
+
+  it('remembers a model that accepts the schema and answers nothing parseable', async () => {
+    textAnswer();
+    gObj.mockRejectedValue(
+      Object.assign(new Error('no object'), { name: 'AI_NoObjectGeneratedError' }),
+    );
+
+    const model = provider();
+    await model.extractTemplate(['a 1']);
+    await model.extractTemplate(['a 2']);
+
+    expect(gObj).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not remember a transient failure', async () => {
+    textAnswer();
+    gObj
+      .mockRejectedValueOnce(new Error('socket hang up'))
+      .mockRejectedValueOnce(new Error('socket hang up'));
+
+    const model = provider();
+    await model.extractTemplate(['a 1']);
+    await model.extractTemplate(['a 2']);
+
+    // One rate limit must not downgrade the whole run: the schema is retried.
+    expect(gObj).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not remember a failure that carries no message string', async () => {
+    textAnswer();
+    gObj.mockRejectedValue({ statusCode: 429 });
+
+    const model = provider();
+    await model.extractTemplate(['a 1']);
+    await model.extractTemplate(['a 2']);
+
+    expect(gObj).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores a non-object rejection value', async () => {
+    textAnswer();
+    gObj.mockRejectedValue('boom');
+
+    const model = provider();
+    await model.extractTemplate(['a 1']);
+
+    expect(gTxt).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * The batch path repeats the single-group contract: same refusal rules, same memory,
+ * and the budget travels with it.
+ */
+describe('OpenAICompatibleProvider batch contract', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const provider = (maxOutputTokens?: number) =>
+    new OpenAICompatibleProvider({
+      provider: 'deepseek',
+      model: 'reasoner',
+      apiKey: 'k',
+      ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
+    });
+
+  it('passes the output budget to both calls', async () => {
+    gObj.mockRejectedValue(Object.assign(new Error('unsupported'), { statusCode: 400 }));
+    gTxt.mockResolvedValueOnce({
+      text: '{"groups":[{"index":0,"template":"a <*>","confidence":0.9}]}',
+      usage: undefined,
+      finishReason: 'stop',
+    } as never);
+
+    await provider(1_024).extractTemplateBatches([['a 1']]);
+
+    expect(gObj).toHaveBeenCalledWith(expect.objectContaining({ maxOutputTokens: 1_024 }));
+    expect(gTxt).toHaveBeenCalledWith(expect.objectContaining({ maxOutputTokens: 1_024 }));
+  });
+
+  it('remembers a batch refusal too', async () => {
+    gTxt.mockResolvedValue({
+      text: '{"groups":[{"index":0,"template":"a <*>","confidence":0.9}]}',
+      usage: undefined,
+      finishReason: 'stop',
+    } as never);
+    gObj.mockRejectedValue(Object.assign(new Error('unsupported'), { statusCode: 400 }));
+
+    const model = provider();
+    await model.extractTemplateBatches([['a 1']]);
+    await model.extractTemplateBatches([['a 2']]);
+
+    expect(gObj).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns no templates for a truncated batch', async () => {
+    gObj.mockRejectedValueOnce(new Error('fail'));
+    gTxt.mockResolvedValueOnce({
+      text: '{"groups":[{"index":0,"template":"a <*>","confidence":0.9},{"index":1,"templ',
+      usage: undefined,
+      finishReason: 'length',
+    } as never);
+
+    const result = await provider().extractTemplateBatches([['a 1'], ['b 2']]);
+
+    expect(result.templates.map((entry) => entry.template)).toStrictEqual(['', '']);
+  });
+
+  it('returns no templates when the batch answer has no object', async () => {
+    gObj.mockRejectedValueOnce(new Error('fail'));
+    gTxt.mockResolvedValueOnce({
+      text: 'I cannot help with that.',
+      usage: undefined,
+      finishReason: 'stop',
+    } as never);
+
+    const result = await provider().extractTemplateBatches([['a 1'], ['b 2']]);
+
+    expect(result.templates.map((entry) => entry.template)).toStrictEqual(['', '']);
+  });
+
+  it('rejects an output budget that is not a positive integer', () => {
+    expect(() => provider(0)).toThrow('maxOutputTokens must be a positive integer');
+    expect(() => provider(1.5)).toThrow('maxOutputTokens must be a positive integer');
   });
 });
