@@ -22,6 +22,7 @@ import {
   HEX_MASK,
   HOSTNAME_MASK,
   HOST_PORT_MASK,
+  HYPHEN_HOST_MASK,
   IP_MASK,
   NUM_MASK,
   PATH_MASK,
@@ -52,6 +53,7 @@ describe('instruction order', () => {
       'EMAIL',
       'HEX',
       'HOSTNAME',
+      'HOSTNAME', // HYPHEN_HOST
       'NUM', // DECIMAL
       'NUM',
     ]);
@@ -200,6 +202,43 @@ describe('HOSTNAME', () => {
 
   it('does not fire inside a longer dotted expression', () => {
     expect(mask('.example.com.')).toBe('.example.com.');
+  });
+});
+
+describe('HYPHEN_HOST', () => {
+  it('masks a node name whose last segment is numeric and leaves the port to NUM', () => {
+    expect(mask('Connecting to server: msra-sa-41:8030.')).toBe(
+      'Connecting to server: <HOSTNAME>:<NUM>.',
+    );
+  });
+
+  it('masks the same node name in a path position', () => {
+    expect(mask('Old: msra-sa-41/10.190.173.170:9000 New: msra-sa-41:9000')).toBe(
+      'Old: <HOSTNAME>/<IP>:<NUM> New: <HOSTNAME>:<NUM>',
+    );
+  });
+
+  it.each([
+    ['reached mesos-slave-07:55904 today', 'reached <HOSTNAME>:<NUM> today'],
+    ['reached kafka-broker-3:9092 today', 'reached <HOSTNAME>:<NUM> today'],
+    ['reached web-node-12/api today', 'reached <HOSTNAME>/api today'],
+  ])('masks the cluster member in %s', (line, expected) => {
+    expect(mask(line)).toBe(expected);
+  });
+
+  it.each([
+    // A user name carries a digit but no hyphen: masking it merges unrelated homes.
+    '/home/spelce1/HPCC',
+    // A directory named like a host: the rule refuses a token inside a path.
+    'on /zookeeper/version-2/snapshot',
+    // An IPv6 group is a value with no hyphen structure.
+    'from fe80:0:0:0:c6b3:1ff',
+    // Requires an address position: a bare word keeps its identity.
+    'loading java-7-openjdk-amd64 now',
+  ])('leaves the %s shape alone', (line) => {
+    // Asserted on this instruction alone: PATH and NUM do claim these lines, which
+    // is correct and is covered by their own cases.
+    expect(HYPHEN_HOST_MASK.mask(line, '<', '>')).toBe(line);
   });
 });
 

@@ -51,7 +51,7 @@ const pipeline = new LogParserPipeline({
 > `disableMasking` are then ignored.
 >
 > **Order is part of the policy.** The chain runs
-> `PATH → IP → BLOCK_ID → BRACKET_ID → UUID → EMAIL → HEX → HOSTNAME → DECIMAL → NUM`, and `PATH` must stay
+> `PATH → IP → BLOCK_ID → BRACKET_ID → UUID → EMAIL → HEX → HOSTNAME → HOSTNAME (hyphenated) → DECIMAL → NUM`, and `PATH` must stay
 > ahead of `IP`: a token that begins with `/` is a path, and letting `IP` claim the address first
 > leaves a dangling `/` in `src: /<IP>:<NUM>`, which no oracle template contains. Moving `PATH`
 > back after `IP` costs 3.3pp of macro FTA in the ablation harness and 4.2pp in the benchmark
@@ -61,6 +61,13 @@ const pipeline = new LogParserPipeline({
 > fires first turns it into `<NUM>.<NUM>` — three tokens for one event. It was worth 2.7pp of
 > macro FTA when it was added (64.8% → 67.5%), with Android (−1.4pp) and Windows (−2.0pp) losing because their
 > annotations treat the point as literal text.
+>
+ > The second `HOSTNAME` entry is the hyphenated rule: `msra-sa-41`, `mesos-slave-07`,
+> `kafka-broker-3`. A node name with no domain is the normal spelling for a container or a cluster
+> member, and leaving it literal costs a new template per host. It only fires where the token stands
+> in an address position (`/` or `:`) and only when the last hyphen segment is numeric; dropping any
+> of those three guards cost BGL −5.8pp, HPC −2.1pp and Zookeeper −4.0pp in turn. Measured: macro
+> PA 72.4% → 74.4%, Hadoop PA 35.3% → 66.4%, no corpus lower.
 >
 > If a corpus parses badly, run `npx tsx benchmark/pa-diagnosis.ts --datasets <name>` before
 > changing a threshold: it attributes every parsing-accuracy loss to `shape`, `over-mask`,

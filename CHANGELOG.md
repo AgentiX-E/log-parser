@@ -4,6 +4,15 @@
 
 ### Added
 
+- **`HYPHEN_HOST` masking rule.** A node name with no domain — `msra-sa-41`,
+  `mesos-slave-07`, `kafka-broker-3` — stayed literal because `HOSTNAME` requires a dot, and a
+  literal that differs per line forces a template per host. The rule fires only on a token whose
+  last hyphen segment is numeric and only in an address position (`/` or `:`); each guard was
+  measured by removing it: any digit-bearing token before `/` or `:` cost BGL −5.8pp and Mac
+  −3.1pp, dropping the address lookahead cost HPC −2.1pp, dropping the `/` left boundary cost
+  Zookeeper −4.0pp. Result over 16 Loghub-2.0 corpora: **PA 72.4% → 74.4%**, FTA 68.8% → 69.0%,
+  GA unchanged, Hadoop PA 35.3% → 66.4%, no corpus lower — 623 lines move out of the `literal`
+  error bucket.
 - **Frame completion (`layers.dataPlane.templateEnrichment`, on by default).** When Drain wildcards
   a token it discards the literal text wrapped around it, so `rhost=<IP>` and `rhost=<HOSTNAME>`
   both became `<*>`. The pipeline now puts back the frame every recorded member agrees on —

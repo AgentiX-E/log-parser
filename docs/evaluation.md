@@ -109,7 +109,7 @@ numbers this project compares itself to, and the reason each one is admissible:
 | LogPPT                         | ICSE'23 | Loghub-2k  | 61.2% | 73.6% | 47.8%     | LILAC Table 3          |
 | LILAC                          | FSE'24  | Loghub-2k  | 92.7% | 84.2% | 81.0%     | LILAC Table 3          |
 | **log-parser (deterministic)** | —       | 14 corpora | 82.5% | 73.9% | **68.7%** | this harness, 0 tokens |
-| **log-parser (deterministic)** | —       | 16 corpora | 82.1% | 72.4% | **68.8%** | this harness, 0 tokens |
+| **log-parser (deterministic)** | —       | 16 corpora | 82.1% | 74.4% | **69.0%** | this harness, 0 tokens |
 
 > **Why the deterministic baseline moved by 0.1pp.** Abstraction used to rewrite _any_
 > angle-bracketed token to `<*>`, so a literal `<ok>` became a wildcard on both sides of the
@@ -175,8 +175,8 @@ actionable rather than descriptive:
 | `shape`      |               3,180 | 3,180 | the value spans several whitespace tokens; no threshold helps |
 | `over-mask`  |               5,300 | 2,373 | a literal the event keeps was replaced by a wildcard          |
 | `under-mask` |               1,043 | 1,044 | a value was kept as a literal                                 |
-| `literal`    |               2,216 | 2,224 | two aligned literals disagree                                 |
-| **total**    |              11,739 | 8,821 | out of 32,000 scored lines                                    |
+| `literal`    |               2,216 | 1,601 | two aligned literals disagree                                 |
+| **total**    |              11,739 | 8,198 | out of 32,000 scored lines                                    |
 
 Two mechanisms produced that, both deterministic and both measured one at a time:
 
@@ -185,6 +185,7 @@ Two mechanisms produced that, both deterministic and both measured one at a time
 | **Frame completion** (`templating/TemplateFrame.ts`) | when a token position is wildcarded, keep the literal frame every observation shares — `rhost=<IP>` + `rhost=<HOSTNAME>` → `rhost=<*>`, `<IP>,` → `<*>,`, `(<IP>)` → `(<*>)`            | PA 63.8 → 67.4, FTA 68.1 → 68.2, GA flat         |
 | **`BRACKET_ID` mask**                                | mask the identifier _inside_ square brackets with zero-width boundaries, so `[Thunderbird_A8]` becomes `[<BRACKET_ID>]` and reads as `[<*>]` — the brackets survive, the value does not | PA 67.4 → 72.4, FTA 68.2 → 68.8, no corpus lower |
 | **Param binning**                                    | drain-ts's root-layer param-count binning, off by default upstream                                                                                                                      | FTA +0.7 (Proxifier +7.4, OpenStack −0.9)        |
+| **`HYPHEN_HOST` mask**                               | a node name with no domain (`msra-sa-41`, `mesos-slave-07`) is one value when it stands in an address position, so 623 `literal` lines stop being literals                          | PA 72.4 → 74.4, FTA 68.8 → 69.0, Hadoop PA 35.3 → 66.4 |
 
 Two candidates were measured and rejected, and the numbers are kept so they are not retried:
 
@@ -192,13 +193,53 @@ Two candidates were measured and rejected, and the numbers are kept so they are 
   but −1.5pp FTA on Proxifier, because `<*>:<*>` describes the _shape_ of a value rather than
   text the event spells out. The rule now requires exactly one placeholder, which keeps the
   first and refuses the second.
-- **Hyphenated lowercase hostnames** (`msra-sa-41` → `<HOSTNAME>`): −6.2pp macro FTA. Firing on
-  every `a-b` token destroys Proxifier (44.4 → 22.6) and OpenStack (67.5 → 25.8).
+- **Hyphenated lowercase hostnames** (`msra-sa-41` → `<HOSTNAME>`) firing on every `a-b` token:
+  −6.2pp macro FTA, because it destroys Proxifier (44.4 → 22.6) and OpenStack (67.5 → 25.8).
+  The shipped rule keeps the hyphen _and_ a numeric last segment _and_ an address position;
+  each of the three guards was measured on its own, and the widening that dropped any one of
+  them cost BGL −5.8, HPC −2.1 and Zookeeper −4.0 respectively.
+- **Address-with-port as one value** (`10.10.34.11:50010` → `<HOST_PORT>`): −5.8pp macro FTA
+  (HDFS 93.3 → 33.3, Zookeeper 82.4 → 60.8). The oracle is explicit about this one: it writes
+  `<IP>:<NUM>`, so joining the pair contradicts the annotation everywhere except Proxifier, whose
+  own `close,` family writes `<*>` for the same text — the one place in the corpus set where two
+  templates disagree about a single token.
+- **Request line as one value** (`/v2/…/detail HTTP/1.1` → one placeholder): +0.06pp macro FTA,
+  OpenStack FTA 67.5 → 68.4 with PA unchanged, i.e. the shape it fixes is not the shape PA scores.
 
-The remaining `shape` bucket is the next target and it is a single cause: the oracle collapses a
-value that spans several whitespace tokens (an HTTP request line, a syslog date) into one `<*>`,
-while a whitespace tokenizer cannot. Masking rules can close part of it; the rest needs a
-multi-token variable, which is a modelling change rather than a threshold.
+The remaining `shape` bucket is the next target and it has a single cause: the oracle collapses a
+value that spans several whitespace tokens (an HTTP request line, a syslog date, `403 bytes sent`)
+into one `<*>`, while a whitespace tokenizer cannot. Masking rules can close part of it; the rest
+needs a multi-token variable, which is a modelling change rather than a threshold.
+
+Before paying for that change, it is worth separating the two kinds of gap inside the bucket.
+
+**Multi-token variables are winnable — by modelling, not by masking.** OpenStack's 1,017 lines are
+one statement form; its annotation is consistent (`931` lines, one template) and collapses
+everything before the quoted request into one placeholder:
+
+```
+10.11.10.1 - - [26/Sep/2012:06:46:23] "GET /v2/…/servers/detail HTTP/1.1" status: 200 …
+→ <*> "GET <*>" status: <*> len: <*> time: <*>
+```
+
+One `<*>` covers `10.11.10.1 - - [date]`, another covers `/v2/… HTTP/1.1`. A whitespace tokenizer
+cannot produce either, and both are legitimate values (a client address plus its syslog prefix; a
+request target plus its protocol). This is the case for a span-level variable, and it is the one
+change that could move PA by several points.
+
+**One corpus is not winnable at all.** Proxifier annotates the same single token two ways:
+
+| Raw text                     | Template                                     | Lines |
+| ---------------------------- | -------------------------------------------- | ----: |
+| `proxy.cse.cuhk.edu.hk:5070` | `<*>:<*> open through proxy <*>:<*> HTTPS`   |   954 |
+| `proxy.cse.cuhk.edu.hk:5070` | `<*> close, <*> <*>, <*> <*>, lifetime <*>`  |   947 |
+
+No deterministic mapping sends one input token sequence to two output templates, so a rule that
+satisfies the `open` family must fail the `close` family, which is exactly what the rejected
+`HOST_PORT` candidate measured (−5.8pp macro FTA). The two families are 954 and 947 of Proxifier's
+2,000 lines, so 47% of that corpus is scored wrong whatever the parser does, and its PA ceiling
+is 52.7%. The engine reads 52.0% there — within 0.7pp of a cap set by the annotation rather than
+by the algorithm.
 
 ## Reproducing a published number
 

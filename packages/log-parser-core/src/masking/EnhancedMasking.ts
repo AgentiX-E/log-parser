@@ -157,6 +157,36 @@ export const HOSTNAME_MASK = new MaskingInstruction(
 );
 
 /**
+ * Hyphenated host whose last segment is numeric: `msra-sa-41`, `mesos-slave-07`,
+ * `kafka-broker-3`, and only where it stands in an address position (`/` or `:`).
+ *
+ * `HOSTNAME` above needs a dot, so a node name that carries no domain — the normal
+ * spelling for a container or a cluster member — stayed literal, and a literal that
+ * differs per line is exactly what forces a new template per host. The narrowing is
+ * the whole rule; three wider shapes were measured and rejected first:
+ *
+ * - any lower-case token carrying a digit before `/` or `:`: macro FTA 68.8 → 68.3
+ *   (Hadoop +1.7, BGL −5.8, Mac −3.1). It ate user names (`/home/spelce1`) and IPv6
+ *   groups (`fe80:`) — both are values with no hyphen structure, so the hyphen is
+ *   what tells a host name apart from the two.
+ * - the hyphen rule without the address-position lookahead: HPC −2.1 (it claimed a
+ *   token inside a node list, splitting one event into two).
+ * - the hyphen rule without the `/` left-boundary: Zookeeper −4.0, because
+ *   `…/zookeeper/version-2` is a directory whose name happens to look like a host.
+ *
+ * Measured in the harness of record over 16 corpora: macro PA 72.4 → **74.4**,
+ * FTA 68.8 → **69.0**, GA flat, Hadoop PA 35.3 → 66.4 and FTA 34.4 → 37.0, with no
+ * corpus lower. Position is part of the rule: the same pattern placed first in the
+ * chain measured Hadoop PA 42.5 in isolation, placed after `PATH` it measures 66.4,
+ * so the two are not interchangeable — `PATH` has to claim the `/node/…` spans
+ * before this rule looks at them.
+ */
+export const HYPHEN_HOST_MASK = new MaskingInstruction(
+  String.raw`(?<=[^A-Za-z0-9/])([a-z][a-z0-9]*(?:-[a-z0-9]+)*-\d{1,4})(?=[/:])`,
+  'HOSTNAME',
+);
+
+/**
  * Decimal number: `3.14`, `45.2`, `-0.5`.
  *
  * Runs after every rule that can claim a dotted token (`IP`, `PATH`, `HOSTNAME`) and
@@ -214,6 +244,7 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly MaskingInstruction[] = Obje
   EMAIL_MASK,
   HEX_MASK,
   HOSTNAME_MASK,
+  HYPHEN_HOST_MASK,
   DECIMAL_MASK,
   NUM_MASK,
 ]);
