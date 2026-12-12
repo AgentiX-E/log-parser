@@ -108,7 +108,7 @@ numbers this project compares itself to, and the reason each one is admissible:
 | UniParser                      | WWW'22  | Loghub-2k  | 71.6% | 73.0% | 31.7%     | LILAC Table 3          |
 | LogPPT                         | ICSE'23 | Loghub-2k  | 61.2% | 73.6% | 47.8%     | LILAC Table 3          |
 | LILAC                          | FSE'24  | Loghub-2k  | 92.7% | 84.2% | 81.0%     | LILAC Table 3          |
-| **log-parser (deterministic)** | —       | 16 corpora | 83.5% | 78.1% | **71.1%** | this harness, 0 tokens |
+| **log-parser (deterministic)** | —       | 16 corpora | 83.5% | 79.8% | **71.3%** | this harness, 0 tokens |
 
 > **Why the deterministic baseline moved by 0.1pp.** Abstraction used to rewrite _any_
 > angle-bracketed token to `<*>`, so a literal `<ok>` became a wildcard on both sides of the
@@ -169,30 +169,31 @@ guard it cost 6.8pp of macro PA), and it was removed rather than documented as a
 `benchmark/pa-diagnosis.ts` explains every line whose template is wrong, and the explanation is
 actionable rather than descriptive:
 
-| Kind         | Wrong lines at 63.3% PA | Now | Reading                                                       |
-| ------------ | ----------------------: | --: | ------------------------------------------------------------- |
+| Kind         | Wrong lines at 63.3% PA |   Now | Reading                                                       |
+| ------------ | ----------------------: | ----: | ------------------------------------------------------------- |
 | `shape`      |                   3,180 | 2,163 | the value spans several whitespace tokens; no threshold helps |
-| `over-mask`  |                   5,300 | 1,952 | a literal the event keeps was replaced by a wildcard          |
+| `over-mask`  |                   5,300 | 1,362 | a literal the event keeps was replaced by a wildcard          |
+| `literal`    |                   2,216 | 1,683 | two aligned literals disagree                                 |
 | `under-mask` |                   1,043 | 1,252 | a value was kept as a literal                                 |
-| `literal`    |                   2,216 | 1,653 | two aligned literals disagree                                 |
-| **total**    |                  11,739 | 7,020 | out of 32,000 scored lines                                    |
+| **total**    |                  11,739 | 6,460 | out of 32,000 scored lines                                    |
 
-`under-mask` grew while the total fell by 4,719 lines: separating the events one wildcard merged
+`under-mask` grew while the total fell by 5,279 lines: separating the events one wildcard merged
 turns a silent grouping error into a visible literal mismatch, so the taxonomy moves lines between
 buckets as it gets more honest. Every other bucket shrank.
 
 Two mechanisms produced that, both deterministic and both measured one at a time:
 
-| Mechanism                                            | What it does                                                                                                                                                                            | Δ macro                                          |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| **Frame completion** (`templating/TemplateFrame.ts`) | when a token position is wildcarded, keep the literal frame every observation shares — `rhost=<IP>` + `rhost=<HOSTNAME>` → `rhost=<*>`, `<IP>,` → `<*>,`, `(<IP>)` → `(<*>)`            | PA 63.8 → 67.4, FTA 68.1 → 68.2, GA flat         |
-| **`BRACKET_ID` mask**                                | mask the identifier _inside_ square brackets with zero-width boundaries, so `[Thunderbird_A8]` becomes `[<BRACKET_ID>]` and reads as `[<*>]` — the brackets survive, the value does not | PA 67.4 → 72.4, FTA 68.2 → 68.8, no corpus lower |
-| **Param binning**                                    | drain-ts's root-layer param-count binning, off by default upstream                                                                                                                      | FTA +0.7 (Proxifier +7.4, OpenStack −0.9)        |
-| **`HYPHEN_HOST` mask**                               | a node name with no domain (`msra-sa-41`, `mesos-slave-07`) is one value when it stands in an address position, so 623 `literal` lines stop being literals                          | PA 72.4 → 74.4, FTA 68.8 → 69.0, Hadoop PA 35.3 → 66.4 |
-| **Event separation** (`consolidate()`)               | a wildcard over a small vocabulary of _unmasked_ literals is a discriminator, not a value: the position is the only one that varies, so each spelling gets its own template        | PA 74.4 → 78.1, FTA 69.0 → 71.1, OpenStack FTA 67.5 → 92.0, no corpus lower |
-| **`HTTP_TARGET` mask**                               | `"GET /v2/… HTTP/1.1"` is one value plus a literal method; masking the span keeps `"GET` and binds target to protocol                                                              | PA ±0.0, FTA +0.1, and it is a precondition for event separation on request lines |
+| Mechanism                                            | What it does                                                                                                                                                                                                                                    | Δ macro                                                                                   |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| **Frame completion** (`templating/TemplateFrame.ts`) | when a token position is wildcarded, keep the literal frame every observation shares — `rhost=<IP>` + `rhost=<HOSTNAME>` → `rhost=<*>`, `<IP>,` → `<*>,`, `(<IP>)` → `(<*>)`                                                                    | PA 63.8 → 67.4, FTA 68.1 → 68.2, GA flat                                                  |
+| **`BRACKET_ID` mask**                                | mask the identifier _inside_ square brackets with zero-width boundaries, so `[Thunderbird_A8]` becomes `[<BRACKET_ID>]` and reads as `[<*>]` — the brackets survive, the value does not                                                         | PA 67.4 → 72.4, FTA 68.2 → 68.8, no corpus lower                                          |
+| **Param binning**                                    | drain-ts's root-layer param-count binning, off by default upstream                                                                                                                                                                              | FTA +0.7 (Proxifier +7.4, OpenStack −0.9)                                                 |
+| **`HYPHEN_HOST` mask**                               | a node name with no domain (`msra-sa-41`, `mesos-slave-07`) is one value when it stands in an address position, so 623 `literal` lines stop being literals                                                                                      | PA 72.4 → 74.4, FTA 68.8 → 69.0, Hadoop PA 35.3 → 66.4                                    |
+| **Event separation** (`consolidate()`)               | a wildcard over a small vocabulary of _unmasked_ literals is a discriminator, not a value: the position is the only one that varies, so each spelling gets its own template                                                                     | PA 74.4 → 78.1, FTA 69.0 → 71.1, OpenStack FTA 67.5 → 92.0, no corpus lower               |
+| **`HTTP_TARGET` mask**                               | `"GET /v2/… HTTP/1.1"` is one value plus a literal method; masking the span keeps `"GET` and binds target to protocol                                                                                                                           | PA ±0.0, FTA +0.1, and it is a precondition for event separation on request lines         |
+| **Trailing list separator** (`punctuationFrame()`)   | when every observation at a wildcarded position ends with the same `,` or `;`, that separator is structure and stays outside the wildcard — `package: <*>`,` — while a run that touches a placeholder is trimmed back to the delimiter after it | PA 78.1 → 79.8, FTA 71.1 → 71.3, FGA 84.7 → 85.0, Windows PA 40.2 → 68.1, no corpus lower |
 
-Two candidates were measured and rejected, and the numbers are kept so they are not retried:
+Candidates that were measured and rejected, with the numbers kept so they are not retried:
 
 - **Punctuation-only skeletons** (`<*>:<*>` from `lifetime 00:02`): +28.3pp PA on Thunderbird,
   but −1.5pp FTA on Proxifier, because `<*>:<*>` describes the _shape_ of a value rather than
@@ -209,8 +210,18 @@ Two candidates were measured and rejected, and the numbers are kept so they are 
 - **Event separation without the per-value repetition floor**: Windows FTA 73.5 → 76.8 and
   Proxifier 44.4 → 51.9, but OpenSSH −4.1, Zookeeper −2.8, Linux −1.8, Thunderbird −1.4 and
   Hadoop −1.2, for +0.2pp of macro FTA. A few large families traded for many small ones, so the
-  floor stays; the case it would have fixed (609 Windows lines sharing one literal with a single
-  outlier spelling) is a frame question rather than a separation question.
+  floor stays.
+- **A dominant literal waives that floor** (one value holding ≥90% of a cluster, e.g. 608 ×
+  `WindowsUpdateAgent.` against 1 × `SPP.`): Windows PA 40.2 → 98.6 and FTA 75.5 → 78.8 — the
+  largest single-corpus gain measured so far — and rejected anyway, because OpenSSH PA 92.8 →
+  73.7 (−19.1pp), Zookeeper 98.8 → 96.8 and HPC 94.5 → 93.8 turn macro PA +0.5 into macro FTA
+  −0.8 and GA −1.2. A dominant value is not evidence that the annotation keeps it: OpenSSH's
+  repetitive families are exactly where one spelling dominates and the oracle still wants `<*>`.
+  The 608 Windows lines stay wrong.
+- **`:` and closing brackets as trailing delimiters**, i.e. `A:<NUM>` → `<*>:`, `X]` → `<*>]`:
+  Thunderbird GA 96.0 → 94.9, PA −0.5, FTA −1.0, and Proxifier FTA 44.4 → 42.9. There those
+  characters belong to the value's shape rather than to the line's structure, so the delimiter
+  set stays at the two list separators.
 - **Hyphenated lowercase hostnames** (`msra-sa-41` → `<HOSTNAME>`) firing on every `a-b` token:
   −6.2pp macro FTA, because it destroys Proxifier (44.4 → 22.6) and OpenStack (67.5 → 25.8).
   The shipped rule keeps the hyphen _and_ a numeric last segment _and_ an address position;
@@ -247,10 +258,10 @@ change that could move PA by several points.
 
 **One corpus is not winnable at all.** Proxifier annotates the same single token two ways:
 
-| Raw text                     | Template                                     | Lines |
-| ---------------------------- | -------------------------------------------- | ----: |
-| `proxy.cse.cuhk.edu.hk:5070` | `<*>:<*> open through proxy <*>:<*> HTTPS`   |   954 |
-| `proxy.cse.cuhk.edu.hk:5070` | `<*> close, <*> <*>, <*> <*>, lifetime <*>`  |   947 |
+| Raw text                     | Template                                    | Lines |
+| ---------------------------- | ------------------------------------------- | ----: |
+| `proxy.cse.cuhk.edu.hk:5070` | `<*>:<*> open through proxy <*>:<*> HTTPS`  |   954 |
+| `proxy.cse.cuhk.edu.hk:5070` | `<*> close, <*> <*>, <*> <*>, lifetime <*>` |   947 |
 
 No deterministic mapping sends one input token sequence to two output templates, so a rule that
 satisfies the `open` family must fail the `close` family, which is exactly what the rejected
@@ -261,8 +272,8 @@ by the algorithm.
 
 **Two corpora have a ceiling set by the annotation.** Linux is the second:
 
-| Raw text                                                                        | Template                                    | Lines |
-| ------------------------------------------------------------------------------- | ------------------------------------------- | ----: |
+| Raw text                                                                                      | Template                                   | Lines |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------ | ----: |
 | `connection from 24.54.76.216 (24-54-76-216.bflony.adelphia.net) at Fri Jun 17 07:07:00 2005` | `connection from <*> (<*>) at <*>:<*>:<*>` |   909 |
 
 909 of Linux's 2,000 lines carry that one template, and their content spells the date as five

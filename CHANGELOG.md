@@ -13,6 +13,15 @@
   own literal. Measured over 16 Loghub-2.0 corpora: **PA 74.4% → 78.1%, FTA 69.0% → 71.1%**, GA
   82.1% → 83.5%, OpenStack FTA 67.5% → 92.0%, no corpus lower. Kept out of the streaming path, and
   switchable with `layers.dataPlane.eventSeparation.enabled`.
+- **A trailing list separator is structure, not part of the value.** Drain widens a whole token, so
+  a token that carries a delimiter loses it: Windows has a 558-line family whose package identity
+  differs on every line and whose comma does not, and the annotation keeps that comma. The frame
+  rule now keeps the longest run of trailing `,`/`;` that every observation shares, trimming the run
+  from the left while it still touches a placeholder — the `>` closing `<IP>` belongs to the marker,
+  the comma after it belongs to the event. Measured: **PA 78.1% → 79.8%, FTA 71.1% → 71.3%**, FGA
+  84.7% → 85.0%, GA flat, Windows PA 40.2% → 68.1%, BGL 94.0% → 94.2%, no corpus lower in any
+  metric. Admitting `:` and the closing brackets was measured and rejected (Thunderbird −1.1pp GA,
+  Proxifier −1.6pp FTA).
 - **`HTTP_TARGET` masking rule.** A quoted request target and its protocol are one value in the
   annotation (`<*> "GET <*>" status: …`), while a whitespace tokenizer sees three. The rule masks
   the span and leaves the method literal via a zero-width lookbehind; it runs before `PATH`, which
@@ -22,13 +31,13 @@
 ### Fixed
 
 - **A partial `drain` config no longer discards the layer defaults.** `new LogParserPipeline({
-  drain: { simTh: 0.7 } })` used to *replace* `layers.dataPlane.drain`, losing `extendedMasking`
+drain: { simTh: 0.7 } })` used to _replace_ `layers.dataPlane.drain`, losing `extendedMasking`
   silently: the caller received the unwrapped drain-ts chain, a materially weaker parser than the
   documented default, and no benchmark could see it because the harness always passes every field.
   The explicit object is now applied field by field over the layer config.
 
 - **A model answer may widen a template, never narrow it.** Adoption checked only
-  coverage — every recorded member had to match the answer — and a *more specific*
+  coverage — every recorded member had to match the answer — and a _more specific_
   template satisfies that trivially, because it still matches the members it was
   derived from. The first hybrid readback answered with
   `BLOCK* ask <*>:50010 to delete blk_<NUM> …` where the template in force was
