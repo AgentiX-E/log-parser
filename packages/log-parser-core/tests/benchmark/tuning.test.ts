@@ -1,0 +1,80 @@
+/**
+ * Control-plane configuration used by the benchmark.
+ *
+ * This object is the only difference between systems that share a name, so it is
+ * tested directly instead of being observed through a corpus run: a sweep that
+ * silently failed to change `epsilon` would look like "the knob does not matter",
+ * which is the most expensive possible false conclusion.
+ */
+import { describe, it, expect } from 'vitest';
+import {
+  controlPlaneLayers,
+  DEFAULT_TUNING,
+  FULL_SWITCHES,
+  type ControlSwitches,
+} from '../../src/benchmark/tuning.js';
+
+describe('controlPlaneLayers', () => {
+  it('builds the measured defaults', () => {
+    const layers = controlPlaneLayers();
+
+    expect(layers.enabled).toBe(true);
+    expect(layers.partitioning).toEqual({
+      method: 'dbscan',
+      dbscan: { epsilon: 0.5, minPoints: 3 },
+      keepNoiseAsSingletons: true,
+    });
+    expect(layers.sampling).toEqual({ method: 'entropy-dpp', samplesPerBatch: 5 });
+    expect(layers.batch).toEqual({
+      maxSize: 50,
+      maxWaitMs: 5000,
+      maxClustersPerCall: 8,
+      maxEstimatedTokensPerCall: 6000,
+    });
+    expect(layers.looseMatchPolicy).toBe('adopt');
+  });
+
+  it('keeps every review threshold when review is switched off', () => {
+    const off = controlPlaneLayers({ ...FULL_SWITCHES, templateReview: false });
+    expect(off.templateReview.enabled).toBe(false);
+    // The other thresholds must survive: switching a stage off is not a licence to
+    // forget how it was configured, and a re-enable would otherwise silently use
+    // whatever the defaults happen to be.
+    expect(off.templateReview.minClusterSize).toBe(4);
+    expect(off.templateReview.maxClusters).toBe(512);
+  });
+
+  it('carries reflection iterations through a switch', () => {
+    const off = controlPlaneLayers({ ...FULL_SWITCHES, selfReflection: false });
+    expect(off.selfReflection).toEqual({ enabled: false, maxIterations: 3 });
+  });
+
+  it('disables DBSCAN when the ablation says so', () => {
+    const single: ControlSwitches = { ...FULL_SWITCHES, partitioningMethod: 'single' };
+    expect(controlPlaneLayers(single).partitioning.method).toBe('single');
+  });
+
+  it('applies each tuning knob to its own field', () => {
+    const layers = controlPlaneLayers(FULL_SWITCHES, {
+      ...DEFAULT_TUNING,
+      dbscanEpsilon: 0.3,
+      dbscanMinPoints: 5,
+      samplesPerBatch: 3,
+      maxClustersPerCall: 16,
+    });
+
+    expect(layers.partitioning.dbscan).toEqual({ epsilon: 0.3, minPoints: 5 });
+    expect(layers.sampling.samplesPerBatch).toBe(3);
+    expect(layers.batch.maxClustersPerCall).toBe(16);
+  });
+
+  it('omits the budget key unless a ceiling is given', () => {
+    expect('budget' in controlPlaneLayers()).toBe(false);
+
+    const capped = controlPlaneLayers(FULL_SWITCHES, DEFAULT_TUNING, {
+      maxUsd: 0.05,
+      maxTokens: 1000,
+    });
+    expect(capped.budget).toEqual({ maxUsd: 0.05, maxTokens: 1000 });
+  });
+});

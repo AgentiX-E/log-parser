@@ -193,6 +193,14 @@ export type {
 
 // ── Benchmark harness ──
 export {
+  controlPlaneLayers,
+  DEFAULT_TUNING,
+  FULL_SWITCHES,
+  type ControlSwitches,
+  type ControlTuning,
+} from './benchmark/tuning.js';
+
+export {
   DEFAULT_PROMPT_SHARE,
   ZERO_COST,
   estimateCost,

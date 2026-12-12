@@ -23,7 +23,6 @@
 
 import {
   LogParserPipeline,
-  defaultPipelineConfig,
   toAbstractTemplate,
   type BenchmarkCorpus,
   type BenchmarkSystem,
@@ -33,6 +32,11 @@ import {
   type ParseRunResult,
   type PipelineBudget,
   type RunUsage,
+  controlPlaneLayers,
+  DEFAULT_TUNING,
+  FULL_SWITCHES,
+  type ControlSwitches,
+  type ControlTuning,
 } from '@agentix-e/log-parser-core';
 import {
   DEFAULT_MASKING_INSTRUCTIONS,
@@ -79,11 +83,20 @@ export const DRAIN_TUNING: Readonly<Record<string, DrainTuning>> = {};
 /**
  * Global similarity threshold.
  *
- * Measured over all 16 corpora: 0.4 → FTA 58.6%, 0.5 → 58.6%, 0.6 → 59.3%.
- * A higher threshold means *less* merging, and over-merging was the dominant
- * error mode at 0.4. This is one global hyperparameter, not a per-dataset fit.
+ * Measured over all 16 corpora with the conformant metrics and the enhanced
+ * masking chain (macro FTA):
+ *
+ * | simTh | 0.60 | 0.70 | 0.75 | 0.80 | 0.85 | 0.90 |
+ * |-------|------|------|------|------|------|------|
+ * | FTA   | 59.0 | 60.6 | 60.5 | 61.0 | 58.8 | 57.4 |
+ *
+ * A higher threshold means *less* merging, and over-merging is the dominant error
+ * mode. 0.8 measures highest but is a knife edge: OpenSSH scores 60.0 up to 0.80
+ * and 21.8 at 0.85, because five clusters merge into one. 0.7 keeps most of the
+ * gain on a flat neighbourhood, so it is the default — a peak that depends on
+ * being exactly right is not a default, it is a fit to this corpus set.
  */
-export const DEFAULT_SIM_TH = 0.6;
+export const DEFAULT_SIM_TH = 0.7;
 
 /** Build the Drain configuration for one dataset. */
 export function drainConfigFor(
@@ -109,27 +122,11 @@ export function drainConfigFor(
 /** One mechanism that an ablation can switch off. */
 export type AblatedFeature = 'partitioning' | 'sampling' | 'self-reflection' | 'review';
 
-/** Control-plane overrides applied during an ablation. */
-export interface AblationSwitches {
-  readonly partitioningMethod: 'dbscan' | 'single';
-  readonly samplingMethod: 'entropy-dpp' | 'random';
-  readonly selfReflection: boolean;
-  readonly templateReview: boolean;
-}
-
-/** The full configuration, i.e. every mechanism on. */
-export const FULL_SWITCHES: AblationSwitches = {
-  partitioningMethod: 'dbscan',
-  samplingMethod: 'entropy-dpp',
-  selfReflection: true,
-  templateReview: true,
-};
-
 /** Turn one mechanism off, leaving the rest untouched. */
 export function ablate(
   feature: AblatedFeature,
-  base: AblationSwitches = FULL_SWITCHES,
-): AblationSwitches {
+  base: ControlSwitches = FULL_SWITCHES,
+): ControlSwitches {
   switch (feature) {
     case 'partitioning':
       return { ...base, partitioningMethod: 'single' };
@@ -150,11 +147,13 @@ export interface SystemOptions {
   readonly budget?: PipelineBudget;
 }
 
+/** Token and call accounting for one corpus run. */
 function usageOf(pipeline: LogParserPipeline): RunUsage {
   const stats = pipeline.stats;
   return { totalTokens: stats.llmTokensConsumed, llmCalls: stats.llmCalls };
 }
 
+/** Abstract form of a parse result, falling back to the typed template. */
 function abstractOf(result: LogParseResult): string {
   return result.abstractTemplate ?? toAbstractTemplate(result.template);
 }
@@ -204,8 +203,9 @@ export function engineSystem(
   id: string,
   label: string,
   family: BenchmarkSystem['family'],
-  switches: AblationSwitches,
+  switches: ControlSwitches,
   options: SystemOptions = {},
+  tuning: ControlTuning = DEFAULT_TUNING,
 ): BenchmarkSystem {
   return {
     id,
@@ -217,28 +217,7 @@ export function engineSystem(
         llmProvider: options.provider,
         drain: drainConfigFor(corpus.name),
         layers: {
-          controlPlane: {
-            enabled: options.provider !== undefined,
-            partitioning: {
-              method: switches.partitioningMethod,
-              dbscan: { epsilon: 0.5, minPoints: 3 },
-              keepNoiseAsSingletons: true,
-            },
-            sampling: { method: switches.samplingMethod, samplesPerBatch: 5 },
-            looseMatchPolicy: 'adopt',
-            templateReview: {
-              ...defaultPipelineConfig().controlPlane.templateReview,
-              enabled: switches.templateReview,
-            },
-            selfReflection: { enabled: switches.selfReflection, maxIterations: 3 },
-            batch: {
-              maxSize: 50,
-              maxWaitMs: 5000,
-              maxClustersPerCall: 8,
-              maxEstimatedTokensPerCall: 6000,
-            },
-            ...(options.budget === undefined ? {} : { budget: options.budget }),
-          },
+          controlPlane: controlPlaneLayers(switches, tuning, options.budget),
         },
       });
 
@@ -289,6 +268,43 @@ export const ABLATIONS: readonly AblationDefinition[] = [
   },
 ];
 
+/**
+ * A tuning sweep: one numeric knob moved, every mechanism left on.
+ *
+ * These runs exist to defend the defaults rather than to find a lucky setting.
+ * A knob whose neighbourhood is flat is a knob nobody has to tune; a knob with a
+ * cliff is a risk that belongs in the documentation, not only in the code.
+ */
+export interface SweepDefinition {
+  readonly id: string;
+  readonly label: string;
+  readonly tuning: ControlTuning;
+}
+
+/** Tuning sweeps of the hybrid engine. */
+export const SWEEPS: readonly SweepDefinition[] = [
+  {
+    id: 'engine+llm-eps03',
+    label: 'Hybrid, DBSCAN epsilon 0.3',
+    tuning: { ...DEFAULT_TUNING, dbscanEpsilon: 0.3 },
+  },
+  {
+    id: 'engine+llm-eps07',
+    label: 'Hybrid, DBSCAN epsilon 0.7',
+    tuning: { ...DEFAULT_TUNING, dbscanEpsilon: 0.7 },
+  },
+  {
+    id: 'engine+llm-samples3',
+    label: 'Hybrid, 3 samples per group',
+    tuning: { ...DEFAULT_TUNING, samplesPerBatch: 3 },
+  },
+  {
+    id: 'engine+llm-pack16',
+    label: 'Hybrid, 16 groups per call',
+    tuning: { ...DEFAULT_TUNING, maxClustersPerCall: 16 },
+  },
+];
+
 /** Build the system list requested by the CLI. */
 export function buildSystems(
   requested: readonly string[],
@@ -314,10 +330,20 @@ export function buildSystems(
         );
         break;
       default: {
+        const sweep = SWEEPS.find((candidate) => candidate.id === id);
+        if (sweep) {
+          if (!options.provider) throw new Error(`${id} requires an LLM provider`);
+          systems.push(
+            engineSystem(sweep.id, sweep.label, 'hybrid', FULL_SWITCHES, options, sweep.tuning),
+          );
+          break;
+        }
+
         const ablation = ABLATIONS.find((candidate) => candidate.id === id);
         if (!ablation)
           throw new Error(
-            `unknown system: ${id}. Known: ${SYSTEM_IDS.join(', ')}, ${ABLATIONS.map((a) => a.id).join(', ')}`,
+            `unknown system: ${id}. Known: ${SYSTEM_IDS.join(', ')}, ` +
+              `${ABLATIONS.map((a) => a.id).join(', ')}, ${SWEEPS.map((s) => s.id).join(', ')}`,
           );
         if (!options.provider) throw new Error(`${id} requires an LLM provider`);
         systems.push(
