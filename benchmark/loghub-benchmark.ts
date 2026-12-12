@@ -23,6 +23,7 @@
  *   --cache-dir path         corpus cache directory (default: .cache/loghub)
  *   --refresh                ignore the corpus cache
  *   --min-fta value          exit non-zero when the best system scores below it
+ *   --strict                 exit non-zero when any system failed a dataset
  *   --quiet                  only print the final tables
  */
 
@@ -63,6 +64,14 @@ interface CliArgs {
   readonly cacheDir: string;
   readonly refresh: boolean;
   readonly minFta: number | null;
+  /**
+   * Fail the run when any system could not complete a dataset.
+   *
+   * A macro average is taken over completed datasets only, so a system that
+   * crashed on the hard corpora is ranked on the easy ones. On by default in CI;
+   * a locally-exploratory run can leave it off.
+   */
+  readonly strict: boolean;
   readonly quiet: boolean;
 }
 
@@ -89,6 +98,7 @@ function parseArgs(argv: readonly string[]): CliArgs {
     cacheDir: get('--cache-dir') ?? '.cache/loghub',
     refresh: argv.includes('--refresh'),
     minFta: minFta === undefined ? null : Number(minFta),
+    strict: argv.includes('--strict'),
     quiet: argv.includes('--quiet'),
   };
 }
@@ -275,6 +285,19 @@ async function main(): Promise<void> {
   console.log(leaderboard);
   if (ablation) console.log(ablation);
   console.log(`wrote ${args.out}, ${args.md} and ${args.svg}`);
+
+  const failed = suite.results.filter((result) => result.failures.length > 0);
+  if (failed.length > 0) {
+    for (const result of failed) {
+      for (const failure of result.failures) {
+        console.error(`incomplete: ${result.system}/${failure.dataset}: ${failure.reason}`);
+      }
+    }
+    if (args.strict) {
+      console.error('strict mode: at least one system did not complete every dataset');
+      process.exit(1);
+    }
+  }
 
   if (args.minFta !== null) {
     if (best === undefined || best.macro.fta < args.minFta) {

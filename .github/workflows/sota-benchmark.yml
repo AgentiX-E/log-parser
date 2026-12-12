@@ -155,6 +155,7 @@ jobs:
           npx tsx benchmark/loghub-benchmark.ts \
             --datasets "${{ inputs.datasets || 'all' }}" \
             --systems drain-ts-default,engine,engine+llm,engine+llm-no-review,engine+llm-no-partitioning,engine+llm-random-sampling,engine+llm-no-reflection \
+            --strict \
             --out benchmark/results/hybrid.json \
             --md benchmark/results/hybrid.md
 

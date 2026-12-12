@@ -201,6 +201,7 @@ export {
   formatUsd,
   gapToSota,
   rankSystems,
+  datasetCoverage,
   renderDatasetMatrixMarkdown,
   renderLeaderboardMarkdown,
   ablationVariantFrom,

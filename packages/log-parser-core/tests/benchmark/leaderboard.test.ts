@@ -16,6 +16,7 @@ import {
   rankSystems,
   renderDatasetMatrixMarkdown,
   renderLeaderboardMarkdown,
+  datasetCoverage,
 } from '../../src/benchmark/leaderboard.js';
 import { estimateCost } from '../../src/benchmark/cost.js';
 import type { TemplateMetrics } from '../../src/evaluation/templateMetrics.js';
@@ -48,6 +49,7 @@ function system(
     readonly fta?: number;
     readonly tokens?: number;
     readonly datasets?: SystemResult['datasets'];
+    readonly failures?: SystemResult['failures'];
   } = {},
 ): SystemResult {
   return {
@@ -63,7 +65,7 @@ function system(
     }),
     elapsedMs: 1500,
     datasets: overrides.datasets ?? [],
-    failures: [],
+    failures: overrides.failures ?? [],
   };
 }
 
@@ -272,5 +274,44 @@ describe('renderDatasetMatrixMarkdown', () => {
 
   it('returns nothing when there are no results', () => {
     expect(renderDatasetMatrixMarkdown([])).toBe('');
+  });
+});
+
+describe('dataset coverage', () => {
+  it('counts completed and intended datasets', () => {
+    expect(
+      datasetCoverage(
+        system('a', {
+          failures: [{ dataset: 'BGL', reason: 'boom' }],
+        }),
+      ),
+    ).toEqual({ covered: 0, total: 1 });
+  });
+
+  it('leaves the table untouched when every system completed', () => {
+    const markdown = renderLeaderboardMarkdown([system('a'), system('b')]);
+    expect(markdown).not.toContain('Coverage');
+    expect(markdown).not.toContain('Incomplete runs');
+  });
+
+  it('adds a coverage column and names the failures when a system did not finish', () => {
+    // The exact defect this exists for: a system that crashed on the hard corpus
+    // was ranked on the easier five, so its macro looked comparable when it was not.
+    const markdown = renderLeaderboardMarkdown([
+      system('ours', {
+        label: 'log-parser (hybrid)',
+        family: 'hybrid',
+        fta: 0.438,
+        datasets: [],
+        failures: [{ dataset: 'BGL', reason: 'Cannot read properties of undefined' }],
+      }),
+      system('engine', { label: 'engine', fta: 0.469 }),
+    ]);
+
+    expect(markdown).toContain('| Coverage |');
+    expect(markdown).toContain('| 0/1 |');
+    expect(markdown).toContain(
+      'log-parser (hybrid): 0/1 — BGL (Cannot read properties of undefined)',
+    );
   });
 });

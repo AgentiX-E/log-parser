@@ -6,6 +6,7 @@ export {
   formatTokens,
   formatUsd,
   gapToSota,
+  datasetCoverage,
   rankSystems,
   renderDatasetMatrixMarkdown,
   renderLeaderboardMarkdown,

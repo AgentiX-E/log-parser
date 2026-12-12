@@ -113,10 +113,26 @@ export function gapToSota(result: SystemResult, sota: SotaReference): SotaGap {
   };
 }
 
+/**
+ * How much of the intended corpus set a system actually completed.
+ *
+ * A macro average over the datasets that succeeded is only comparable with
+ * another macro average over the *same* datasets. When a system crashes on the
+ * hard corpora it would otherwise look better than it is, so an incomplete run is
+ * labelled instead of silently averaged.
+ */
+export function datasetCoverage(result: SystemResult): { covered: number; total: number } {
+  return {
+    covered: result.datasets.length,
+    total: result.datasets.length + result.failures.length,
+  };
+}
+
 function leaderboardRow(
   rank: number,
   result: SystemResult,
   baseline: SystemResult | undefined,
+  withCoverage: boolean,
 ): string {
   const cells = [
     String(rank),
@@ -129,6 +145,10 @@ function leaderboardRow(
     result.cost.priced ? formatUsd(result.cost.usdPerThousandLines) : 'n/a',
     `${(result.elapsedMs / 1000).toFixed(1)}s`,
   ];
+  if (withCoverage) {
+    const { covered, total } = datasetCoverage(result);
+    cells.push(`${covered}/${total}`);
+  }
   return `| ${cells.join(' | ')} |`;
 }
 
@@ -159,13 +179,36 @@ export function renderLeaderboardMarkdown(
     '$/1k',
     'Time',
   ];
+  // Coverage only appears when it is not complete: an unconditional column would
+  // be noise on every run that worked, and the runs that worked are the norm.
+  const incomplete = ranked.filter((entry) => entry.failures.length > 0);
+  if (incomplete.length > 0) header.push('Coverage');
+
   const lines: string[] = [];
 
   lines.push(`## ${options.title ?? 'Leaderboard (macro average)'}`);
   lines.push('');
   lines.push(`| ${header.join(' | ')} |`);
   lines.push(`|${header.map(() => '---').join('|')}|`);
-  ranked.forEach((entry, index) => lines.push(leaderboardRow(index + 1, entry, baseline)));
+  ranked.forEach((entry, index) =>
+    lines.push(leaderboardRow(index + 1, entry, baseline, incomplete.length > 0)),
+  );
+
+  if (incomplete.length > 0) {
+    lines.push('');
+    lines.push(
+      '> **Incomplete runs.** A macro average is taken over completed datasets only, so it is',
+    );
+    lines.push('> not comparable across systems that did not complete the same set:');
+    for (const entry of ranked) {
+      if (entry.failures.length === 0) continue;
+      const detail = entry.failures
+        .map((failure) => `${failure.dataset} (${failure.reason})`)
+        .join(', ');
+      const { covered, total } = datasetCoverage(entry);
+      lines.push(`> - ${entry.label}: ${covered}/${total} — ${detail}`);
+    }
+  }
 
   if (options.sota) {
     lines.push('');
