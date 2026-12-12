@@ -11,7 +11,12 @@ import type { LogInputAdapter } from '../preprocessing/adapters/LogInputAdapter.
 import type { VariableTypeClassifier } from '../classifier/VariableTypeClassifier.js';
 import { PartitioningEngine, type MissEvent } from '../control/PartitioningEngine.js';
 import { MissAccumulator } from '../control/MissAccumulator.js';
-import { selectAdoptionTargets, type ClusterEvidence } from '../control/ClusterAdoption.js';
+import {
+  collidesWithEvent,
+  selectAdoptionTargets,
+  type ClusterEvidence,
+  type EventShape,
+} from '../control/ClusterAdoption.js';
 import { ModelRouter } from '../control/ModelRouter.js';
 import {
   BatchLLMParser,
@@ -198,6 +203,7 @@ export class LogParserPipeline {
   private reviewAccepted = 0;
   private adoptedClusters = 0;
   private refusedClusters = 0;
+  private reviewCollisions = 0;
 
   /** Review judge, bound to the data plane's own tokenizer. */
   private readonly reviewer: TemplateReviewer;
@@ -698,6 +704,12 @@ export class LogParserPipeline {
 
     this.reviewedTemplates += selected.length;
     const packSize = Math.max(1, this.config.controlPlane.batch.maxClustersPerCall);
+    // Every cluster's shape, computed once per flush: the collision guard asks the
+    // same question of every answer, and rebuilding this list per candidate would
+    // turn a linear scan of a few thousand clusters into a cubic one.
+    const shapes: EventShape[] = [...this.drain.miner.drain.idToCluster.entries()].map(
+      ([clusterId, cluster]) => ({ clusterId, tokens: cluster.logTemplateTokens }),
+    );
 
     for (let start = 0; start < selected.length; start += packSize) {
       const pack = selected.slice(start, start + packSize);
@@ -709,7 +721,7 @@ export class LogParserPipeline {
 
       const groups = pack.map((candidate) => this.reviewer.samples(candidate));
       const answers = await this.askForReview(provider, pack, groups);
-      this.applyReviewDecisions(pack, answers);
+      this.applyReviewDecisions(pack, answers, shapes);
     }
   }
 
@@ -790,10 +802,17 @@ export class LogParserPipeline {
     });
   }
 
-  /** Install the answers that cleared every gate. */
+  /**
+   * Install the answers that cleared every gate.
+   *
+   * The gate that is not in the reviewer is the collision check: a reviewer judges one
+   * cluster against its own members, and cannot see that the answer also describes a
+   * sibling. Measured on HDFS, that blind spot cost 33.3pp of FTA on one corpus.
+   */
   private applyReviewDecisions(
     pack: readonly ReviewCandidate[],
     answers: readonly LlmTemplateResult[],
+    shapes: readonly EventShape[],
   ): void {
     for (let index = 0; index < pack.length; index++) {
       const candidate = pack[index]!;
@@ -802,6 +821,18 @@ export class LogParserPipeline {
 
       const decision = this.reviewer.decide(candidate, answer);
       if (decision.reason !== 'accepted') continue;
+
+      if (
+        collidesWithEvent(
+          decision.template,
+          (text) => this.drain.tokenize(text),
+          shapes,
+          candidate.clusterId,
+        )
+      ) {
+        this.reviewCollisions++;
+        continue;
+      }
 
       const tokens = this.drain.tokenize(decision.template);
       if (!this.drain.retemplate(candidate.clusterId, tokens)) continue;
@@ -875,6 +906,7 @@ export class LogParserPipeline {
       reviewAccepted: this.reviewAccepted,
       adoptedClusters: this.adoptedClusters,
       refusedClusters: this.refusedClusters,
+      reviewCollisions: this.reviewCollisions,
       modelStats: totals.byModel.size > 0 ? new Map(totals.byModel) : undefined,
     };
   }
@@ -906,6 +938,7 @@ export class LogParserPipeline {
         reviewAccepted: this.reviewAccepted,
         adoptedClusters: this.adoptedClusters,
         refusedClusters: this.refusedClusters,
+        reviewCollisions: this.reviewCollisions,
       },
       clusterAlias: [...this.clusterAlias.entries()],
       nextLogId: this.nextLogId,
@@ -956,6 +989,7 @@ export class LogParserPipeline {
       this.reviewAccepted = totals.reviewAccepted ?? this.reviewAccepted;
       this.adoptedClusters = totals.adoptedClusters ?? this.adoptedClusters;
       this.refusedClusters = totals.refusedClusters ?? this.refusedClusters;
+      this.reviewCollisions = totals.reviewCollisions ?? this.reviewCollisions;
     }
 
     const alias = state.clusterAlias as Array<[number, number]> | undefined;

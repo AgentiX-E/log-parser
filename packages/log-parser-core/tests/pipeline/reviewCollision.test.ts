@@ -1,0 +1,125 @@
+/**
+ * Review must not merge two events.
+ *
+ * Measured on the six-corpus paid run: template review raised FTA on Proxifier by
+ * 15pp and destroyed HDFS, 60.0% → 26.7%. The mechanism is the same in both cases —
+ * the model widens a literal into a placeholder — and the difference is whether the
+ * widened template also describes a *sibling* cluster. When it does, one answer
+ * collapses two events and both lose their identity.
+ *
+ * These tests pin the guard at the pipeline boundary: a widening that swallows a
+ * sibling is refused, a widening that does not is installed.
+ */
+import { describe, it, expect } from 'vitest';
+import { LogParserPipeline } from '../../src/pipeline/LogParserPipeline.js';
+import type {
+  IBatchLLMProvider,
+  ILLMProvider,
+  LlmBatchExtractionResult,
+  LlmTemplateResult,
+} from '../../src/llm/ILLMProvider.js';
+
+const A_LINES = Array.from({ length: 6 }, (_unused, index) => `disk read ${index} bytes from sda`);
+const B_LINES = Array.from({ length: 6 }, (_unused, index) => `disk read ${index} bytes from sdb`);
+
+/**
+ * A provider that fails its first call and answers every later one with a fixed
+ * template.
+ *
+ * The first call is the miss-resolution stage, which would otherwise adopt the same
+ * answer before review ever runs; failing it isolates review, which is the stage
+ * under test.
+ */
+class FailFirstProvider implements ILLMProvider, IBatchLLMProvider {
+  readonly modelId = 'test/fail-first';
+  readonly supportsBatching = true as const;
+  calls = 0;
+
+  constructor(private readonly answer: string) {}
+
+  async extractTemplate(): Promise<LlmTemplateResult> {
+    return this.answerOnce();
+  }
+
+  async extractTemplateBatches(
+    groups: readonly (readonly string[])[],
+  ): Promise<LlmBatchExtractionResult> {
+    this.calls += 1;
+    if (this.calls === 1) throw new Error('test: first call fails on purpose');
+    return {
+      templates: groups.map(() => ({
+        template: this.answer,
+        variables: [],
+        confidence: 0.95,
+      })),
+      usage: { promptTokens: 20, completionTokens: 8 },
+    };
+  }
+
+  private answerOnce(): LlmTemplateResult {
+    this.calls += 1;
+    if (this.calls === 1)
+      return Promise.reject(new Error('test: first call fails on purpose')) as never;
+    return Promise.resolve({
+      template: this.answer,
+      variables: [],
+      confidence: 0.95,
+      usage: { promptTokens: 10, completionTokens: 4 },
+    });
+  }
+}
+
+function buildPipeline(answer: string): LogParserPipeline {
+  return new LogParserPipeline({
+    llmProvider: new FailFirstProvider(answer),
+    // Two shapes that only differ in the device: close enough for a partitioner to
+    // merge, far enough that they are distinct events.
+    drain: { simTh: 0.9, depth: 4, maxChildren: 100 },
+    layers: {
+      controlPlane: {
+        enabled: true,
+        partitioning: { method: 'single', keepNoiseAsSingletons: true },
+        sampling: { method: 'entropy-dpp', samplesPerBatch: 5 },
+        batch: { maxSize: 50, maxWaitMs: 5000, maxClustersPerCall: 8 },
+        templateReview: {
+          enabled: true,
+          minClusterSize: 2,
+          maxClusters: 32,
+          samplesPerCluster: 3,
+          minConfidence: 0.1,
+          minCoverage: 0.9,
+        },
+        selfReflection: { enabled: false, maxIterations: 3 },
+      },
+    },
+  });
+}
+
+describe('LogParserPipeline — review collisions', () => {
+  it('refuses a widening that would swallow a sibling cluster', async () => {
+    const pipeline = buildPipeline('disk read <*> bytes from <*>');
+    pipeline.parseBatch([...A_LINES, ...B_LINES]);
+    await pipeline.flush();
+
+    expect(pipeline.stats.reviewCollisions).toBeGreaterThan(0);
+    expect(pipeline.stats.reviewAccepted).toBe(0);
+    expect(pipeline.match('disk read 3 bytes from sda')?.abstractTemplate).toBe(
+      'disk read <*> bytes from sda',
+    );
+    expect(pipeline.match('disk read 3 bytes from sdb')?.abstractTemplate).toBe(
+      'disk read <*> bytes from sdb',
+    );
+  });
+
+  it('installs a widening that leaves the sibling untouched', async () => {
+    const pipeline = buildPipeline('disk read <*> <*> from sda');
+    pipeline.parseBatch([...A_LINES, ...B_LINES]);
+    await pipeline.flush();
+
+    expect(pipeline.stats.reviewCollisions).toBe(0);
+    expect(pipeline.stats.reviewAccepted).toBeGreaterThan(0);
+    expect(pipeline.match('disk read 3 bytes from sda')?.abstractTemplate).toBe(
+      'disk read <*> <*> from sda',
+    );
+  });
+});

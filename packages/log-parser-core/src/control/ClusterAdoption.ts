@@ -62,3 +62,73 @@ export function selectAdoptionTargets(
 
   return targets;
 }
+
+/** A cluster's template, already tokenized by the data plane. */
+export interface EventShape {
+  readonly clusterId: number;
+  readonly tokens: readonly string[];
+}
+
+/** A token that stands for a variable. */
+function isPlaceholder(token: string): boolean {
+  return token.length > 2 && token.startsWith('<') && token.endsWith('>');
+}
+
+/**
+ * Would this template capture a different cluster's event?
+ *
+ * This is the guard review was missing. A review answer may generalise a template —
+ * that is the whole point, and it is what raises parsing accuracy when a literal is
+ * really a value. But a generalisation can also swallow a *sibling* event:
+ *
+ * ```text
+ * cluster A  Received block blk_<*> of size <*> from <IP>
+ * cluster B  Received <*> of size <*> from <IP>        ← proposed for A
+ * ```
+ *
+ * Cluster B's template now describes A's lines too, so one model answer merges two
+ * events and both lose their identity. Measured on HDFS: 60.0% FTA without review,
+ * 26.7% with it — a single corpus losing a third of its score to this mechanism.
+ *
+ * The check is deliberately structural rather than statistical: it asks whether the
+ * proposed shape is compatible, position by position, with a shape another cluster
+ * actually owns, and whether the two differ at all. Identical shapes are not a
+ * collision — adopting a template that already exists changes nothing.
+ *
+ * @param template - Proposed template.
+ * @param tokenize - Data-plane tokenizer, so shapes are compared the way Drain sees them.
+ * @param shapes - Templates of every other cluster, tokenized.
+ * @param selfId - Cluster the answer is for; its own shape cannot collide with itself.
+ */
+export function collidesWithEvent(
+  template: string,
+  tokenize: (text: string) => string[],
+  shapes: readonly EventShape[],
+  selfId: number,
+): boolean {
+  const proposed = tokenize(template);
+  if (proposed.length === 0) return false;
+
+  for (const shape of shapes) {
+    if (shape.clusterId === selfId) continue;
+    if (shape.tokens.length !== proposed.length) continue;
+
+    let compatible = true;
+    let different = false;
+
+    for (let index = 0; index < proposed.length; index++) {
+      const mine = proposed[index]!;
+      const theirs = shape.tokens[index]!;
+      if (mine === theirs) continue;
+      different = true;
+      if (!isPlaceholder(mine)) {
+        compatible = false;
+        break;
+      }
+    }
+
+    if (compatible && different) return true;
+  }
+
+  return false;
+}

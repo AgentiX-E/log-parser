@@ -191,6 +191,8 @@ export interface PipelineStats {
   readonly adoptedClusters: number;
   /** Clusters a model answer did not account for, and therefore left untouched. */
   readonly refusedClusters: number;
+  /** Review answers refused because they would have merged a sibling cluster. */
+  readonly reviewCollisions: number;
   /** Per-model statistics when a router or several models are in play. */
   readonly modelStats?: ReadonlyMap<string, { calls: number; tokens: number }>;
 }

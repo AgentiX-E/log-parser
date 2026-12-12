@@ -8,7 +8,7 @@
  * necessarily one event.
  */
 import { describe, it, expect } from 'vitest';
-import { selectAdoptionTargets } from '../../src/control/ClusterAdoption.js';
+import { collidesWithEvent, selectAdoptionTargets } from '../../src/control/ClusterAdoption.js';
 
 const evidence = [
   { clusterId: 1, members: ['disk read 10 bytes', 'disk read 20 bytes'] },
@@ -57,5 +57,39 @@ describe('selectAdoptionTargets', () => {
       { clusterId: 4, members: ['a b'] },
     ];
     expect(selectAdoptionTargets('a b', ordered)).toEqual([5, 4]);
+  });
+});
+
+describe('collidesWithEvent', () => {
+  const tokenize = (text: string): string[] => text.trim().split(/\s+/).filter(Boolean);
+  const shapes = [
+    { clusterId: 1, tokens: ['received', 'block', 'blk_<*>', 'of', 'size', '<*>'] },
+    { clusterId: 2, tokens: ['received', 'packet', '<*>', 'of', 'size', '<*>'] },
+  ];
+
+  it('reports a collision when the proposal swallows a sibling event', () => {
+    // `received <*> <*> of size <*>` matches cluster 2's shape position by position.
+    expect(collidesWithEvent('received <*> <*> of size <*>', tokenize, shapes, 1)).toBe(true);
+  });
+
+  it('does not report a collision with the cluster the answer is for', () => {
+    // Cluster 1's own shape is a collision by construction; selfId excludes it.
+    expect(collidesWithEvent('received block <*> of size <*>', tokenize, shapes, 1)).toBe(false);
+  });
+
+  it('does not report a collision with an identical shape', () => {
+    expect(collidesWithEvent('received packet <*> of size <*>', tokenize, shapes, 9)).toBe(false);
+  });
+
+  it('does not report a collision when the literals disagree', () => {
+    expect(collidesWithEvent('sent block <*> of size <*>', tokenize, shapes, 9)).toBe(false);
+  });
+
+  it('ignores shapes of a different length', () => {
+    expect(collidesWithEvent('received <*>', tokenize, shapes, 9)).toBe(false);
+  });
+
+  it('treats an empty answer as no collision', () => {
+    expect(collidesWithEvent('', tokenize, shapes, 9)).toBe(false);
   });
 });
