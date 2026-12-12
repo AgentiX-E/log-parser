@@ -25,7 +25,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-import { MaskingInstruction } from '@agentix-e/drain-ts';
 import {
   ENHANCED_MASKING_INSTRUCTIONS,
   LogParserPipeline,

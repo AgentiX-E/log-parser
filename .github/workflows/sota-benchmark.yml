@@ -80,11 +80,24 @@ jobs:
             --out benchmark/results/deterministic.json \
             --md benchmark/results/deterministic.md
 
+      # Zero-token, six seconds, sixteen corpora: every masking rule is justified
+      # by measurement, so the measurement runs before merge rather than after a
+      # regression is reported by a user.
+      - name: Masking rule ablation
+        run: |
+          npx tsx benchmark/masking-ablation.ts \
+            --datasets all \
+            --out benchmark/results/masking-ablation.json \
+            --md benchmark/results/masking-ablation.md
+
       - name: Publish job summary
         if: always()
         run: |
           if [ -f benchmark/results/deterministic.md ]; then
             cat benchmark/results/deterministic.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -f benchmark/results/masking-ablation.md ]; then
+            cat benchmark/results/masking-ablation.md >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - uses: actions/upload-artifact@v7
