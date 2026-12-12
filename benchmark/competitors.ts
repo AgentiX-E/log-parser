@@ -26,22 +26,65 @@ export type ReferencePoint = Omit<CostPoint, 'fta'> & {
 };
 
 /**
- * Systems with at least one published accuracy figure on Loghub-2.0.
+ * Systems with at least one published accuracy figure on the same corpora we score.
  *
- * LILAC is the current open-source SOTA on the Loghub-2.0 macro average. Its
- * cost is genuinely unknown: the paper reports 279.7 LLM queries per dataset on
- * corpora of 3.6M messages, which bounds the query rate but not the tokens,
- * because the prompt carries few-shot demonstrations whose size varies per
- * dataset.
+ * Scale matters more than any other detail here. LILAC (FSE'24) reports on the
+ * **Loghub-2k** files — 2,000 lines per corpus — and its baseline columns
+ * reproduce Loghub-2.0's published 2k numbers row for row (Drain on Hadoop:
+ * FGA 78.5 / PA 54.1 / FTA 38.4 in both). That is the same scale this harness
+ * scores, so those numbers are comparable and the gap to them is real. The same
+ * paper's full-dataset numbers (Drain FTA 28.0% on 14 corpora of 3.6M lines) are
+ * *not* the reference for a 2k run and are not used here.
+ *
+ * Cost is `null` for every one of them: the papers report LLM *queries*, and a
+ * query count is not a token count — it depends on prompt size, which they do not
+ * state per dataset. Those points are drawn in the chart's "not disclosed" gutter
+ * rather than assigned a plausible-looking x position.
+ *
+ * Source: LILAC, FSE 2024, Table "Average accuracy comparison"; the same 2k
+ * figures are tabulated per parser in loghub-2.0's `RQ2/effectiveness_results.csv`.
  */
 export const REFERENCE_POINTS: readonly ReferencePoint[] = [
   {
     name: 'LILAC',
     kind: 'open-source',
-    url: 'https://github.com/LogAIBox/LILAC',
+    url: 'https://github.com/logpai/LILAC',
     fta: 0.81,
     tokensPerThousandLines: null,
-    note: 'FSE 2024; GA 92.7 / PA 84.2 / FTA 81.0; 279.7 queries per dataset',
+    note: "FSE'24; 2k corpora, same scale as here; GA 92.7 / PA 84.2 / FTA 81.0; cost undisclosed",
+  },
+  {
+    name: 'LogPPT',
+    kind: 'open-source',
+    // No maintained public repository; the paper is the citable artefact.
+    url: 'https://arxiv.org/abs/2302.07435',
+    fta: 0.478,
+    tokensPerThousandLines: null,
+    note: "ICSE'23; semantic, fine-tuned; GA 61.2 / PA 73.6 / FTA 47.8",
+  },
+  {
+    name: 'UniParser',
+    kind: 'open-source',
+    url: 'https://arxiv.org/abs/2202.06569',
+    fta: 0.317,
+    tokensPerThousandLines: null,
+    note: "WWW'22; NER-based, fine-tuned; GA 71.6 / PA 73.0 / FTA 31.7",
+  },
+  {
+    name: 'Drain',
+    kind: 'open-source',
+    url: 'https://github.com/logpai/Drain3',
+    fta: 0.282,
+    tokensPerThousandLines: null,
+    note: "ICSE'17; the algorithm drain-ts implements; GA 84.3 / PA 46.8 / FTA 28.2",
+  },
+  {
+    name: 'AEL',
+    kind: 'open-source',
+    url: 'https://github.com/logpai/logparser',
+    fta: 0.252,
+    tokensPerThousandLines: null,
+    note: "ICSE'08; GA 85.6 / PA 44.2 / FTA 25.2",
   },
 ];
 
@@ -61,5 +104,9 @@ export const UNDISCLOSED_PRODUCTS: readonly { readonly name: string; readonly ur
 /** Footnote text for the chart, derived from `UNDISCLOSED_PRODUCTS`. */
 export function undisclosedFootnote(): string {
   const names = UNDISCLOSED_PRODUCTS.map((product) => product.name).join(', ');
-  return `Closed-source cloud services (${names}) publish neither Loghub-2.0 accuracy nor tokens per line, so they are not plotted.`;
+  return (
+    `Closed-source cloud services (${names}) publish neither Loghub-2.0 accuracy nor tokens per line, so they are not plotted. ` +
+    'Published points are 14-corpus macros from the Loghub-2k release; ours are 16-corpus macros that add Android and ' +
+    'Windows, which Loghub-2.0 does not annotate and which use the original Loghub labels.'
+  );
 }

@@ -86,6 +86,36 @@ function percentPoints(value: number): string {
   return Number.isInteger(scaled) ? String(scaled) : scaled.toFixed(1);
 }
 
+/** Approximate advance width of one 10px system-ui glyph, used only to break the footnote. */
+const NOTE_CHAR_WIDTH = 5.1;
+/** Baseline spacing between footnote lines. */
+const NOTE_LINE_HEIGHT = 13;
+
+/**
+ * Break a footnote into lines that fit the chart width.
+ *
+ * A single unwrapped line was silently clipped at the right edge, which is the
+ * worst possible failure for a caption whose entire purpose is to state what the
+ * chart leaves out. Wrapping is approximate — no text metrics are available in a
+ * string renderer — so the estimate deliberately errs on the narrow side.
+ */
+export function wrapFootnote(text: string, maxWidth: number): string[] {
+  const words = text.split(/\s+/).filter((word) => word.length > 0);
+  const lines: string[] = [];
+  let line = '';
+  for (const word of words) {
+    const candidate = line.length === 0 ? word : `${line} ${word}`;
+    if (line.length === 0 || candidate.length * NOTE_CHAR_WIDTH <= maxWidth) {
+      line = candidate;
+    } else {
+      lines.push(line);
+      line = word;
+    }
+  }
+  if (line.length > 0) lines.push(line);
+  return lines;
+}
+
 /**
  * Map tokens/1k onto a pixel column.
  *
@@ -114,11 +144,24 @@ export function renderAccuracyCostChart(
   options: CostChartOptions = {},
 ): string {
   const width = options.width ?? DEFAULT_WIDTH;
-  const height = options.height ?? DEFAULT_HEIGHT;
+  const noteLines =
+    options.note === undefined ? [] : wrapFootnote(options.note, width - MARGIN.left - 12);
+  // The footnote grows the canvas rather than being clipped by it, and it starts
+  // below the axis title instead of on top of it.
+  const baseHeight = options.height ?? DEFAULT_HEIGHT;
+  const axisTitleY = baseHeight - 12;
+  const noteTop = axisTitleY + 18;
+  const height =
+    noteLines.length === 0
+      ? baseHeight
+      : Math.max(baseHeight, noteTop + (noteLines.length - 1) * NOTE_LINE_HEIGHT + 6);
+  // The plot area is sized from the *base* height: a wrapped footnote grows the
+  // canvas below the axis, it must not stretch the plot and drag the tick labels
+  // down onto the axis title.
   const plot = {
     left: MARGIN.left,
     width: width - MARGIN.left - MARGIN.right,
-    height: height - MARGIN.top - MARGIN.bottom,
+    height: baseHeight - MARGIN.top - MARGIN.bottom,
   };
   const yOf = (fta: number): number =>
     MARGIN.top + (1 - Math.min(Math.max(fta, 0), 1)) * plot.height;
@@ -162,15 +205,16 @@ export function renderAccuracyCostChart(
   }
 
   parts.push(
-    `<text x="${(plot.left + plot.width / 2).toFixed(1)}" y="${height - 24}" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">tokens per 1,000 lines (log scale)</text>`,
+    `<text x="${(plot.left + plot.width / 2).toFixed(1)}" y="${axisTitleY}" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">tokens per 1,000 lines (log scale)</text>`,
   );
   parts.push(
     `<text transform="translate(20,${(MARGIN.top + plot.height / 2).toFixed(1)}) rotate(-90)" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">template F1 (FTA)</text>`,
   );
 
-  if (options.note) {
+  for (const [index, line] of noteLines.entries()) {
+    const y = noteTop + index * NOTE_LINE_HEIGHT;
     parts.push(
-      `<text x="${MARGIN.left}" y="${height - 6}" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">${escapeXml(options.note)}</text>`,
+      `<text x="${MARGIN.left}" y="${y}" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">${escapeXml(line)}</text>`,
     );
   }
 

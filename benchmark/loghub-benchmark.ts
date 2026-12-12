@@ -149,7 +149,15 @@ export function resolveProvider(
 const SOTA_REFERENCES: Readonly<Record<string, SotaReference>> = {
   lilac: {
     system: 'LILAC',
-    source: 'Jiang et al., "LILAC: Log Parsing using LLMs with Adaptive Parsing Cache", FSE 2024',
+    // Same 2k corpora this harness scores (its baseline columns reproduce the
+    // published Loghub-2k numbers row for row), so the gap is like for like. It
+    // reports 14 datasets; ours adds Android and Windows, which Loghub-2.0 does
+    // not annotate.
+    ga: 0.927,
+    pa: 0.842,
+    fta: 0.81,
+    source:
+      'Jiang et al., "LILAC: Log Parsing using LLMs with Adaptive Parsing Cache", FSE 2024, Table 3',
   },
 };
 
@@ -214,7 +222,9 @@ async function main(): Promise<void> {
   const ranked = [...suite.results].sort((a, b) => b.macro.fta - a.macro.fta);
   const best = ranked[0];
 
-  const sotaKey = process.env.LOG_PARSER_BENCH_SOTA;
+  // Defaulted rather than optional: a leaderboard that does not show the gap is a
+  // list of numbers with no answer to "and so what".
+  const sotaKey = process.env.LOG_PARSER_BENCH_SOTA ?? 'lilac';
   const sota = sotaKey ? SOTA_REFERENCES[sotaKey] : undefined;
 
   const leaderboard = renderLeaderboardMarkdown(suite.results, {

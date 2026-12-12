@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   renderAccuracyCostChart,
   tokenToX,
+  wrapFootnote,
   type CostPoint,
 } from '../../src/benchmark/costChart.js';
 
@@ -141,6 +142,32 @@ describe('renderAccuracyCostChart', () => {
   it('renders the footnote under the axis, escaped', () => {
     const svg = renderAccuracyCostChart(POINTS, { note: 'Splunk & Datadog do not disclose' });
     expect(svg).toContain('>Splunk &amp; Datadog do not disclose<');
+  });
+
+  it('wraps a long footnote instead of clipping it at the right edge', () => {
+    // The caption is where the chart states what it deliberately omits, so a
+    // clipped caption is a failed caption. It used to be a single <text> line.
+    const note = 'a '.repeat(400).trim();
+    const svg = renderAccuracyCostChart(POINTS, { note });
+    const lines = svg.match(/fill="#868e96">a( a)*</g) ?? [];
+    expect(lines.length).toBeGreaterThan(1);
+    // The invariant that matters: every line's baseline sits inside the canvas.
+    const canvasHeight = Number(/viewBox="0 0 860 (\d+)"/.exec(svg)?.[1]);
+    expect(canvasHeight).toBeGreaterThan(520);
+    for (const baseline of svg.matchAll(
+      /<text x="76" y="(\d+)" font-family="system-ui, sans-serif" font-size="10"/g,
+    )) {
+      expect(Number(baseline[1])).toBeLessThanOrEqual(canvasHeight);
+    }
+  });
+
+  it('never emits a footnote line wider than the canvas', () => {
+    const note = 'the quick brown fox jumps over the lazy dog '.repeat(8).trim();
+    const svg = renderAccuracyCostChart(POINTS, { note, width: 600 });
+    for (const line of wrapFootnote(note, 600 - 12)) {
+      expect(line.length * 5.1).toBeLessThanOrEqual(600);
+    }
+    expect(svg).toContain('viewBox="0 0 600');
   });
 
   it('orders points sharing a token count by name, so the output is stable', () => {
