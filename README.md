@@ -174,10 +174,21 @@ parser (Drain, FTA 28.2%) this is +42.9pp at zero tokens, and against the best p
 one (LogPPT, 47.8%) +23.5pp.
 
 The hybrid stage (LLM on misses, then template review) exists for the second row. It is opt-in and
-**currently behind the deterministic engine** on every measured corpus, so the numbers above are the
-ones the package ships with: a provider that returns the template already in force unchanged is now
-a provable no-op, which isolates any remaining loss to the model's answers rather than to the
-wiring. Token cost and every ablation are published with each run rather than asserted here.
+**behind the deterministic engine on every measured corpus**, so the numbers above are the ones the
+package ships with. The last readback, on the four corpora the hybrid job covers, is unambiguous:
+
+| System                    |    GA |    PA |   FTA | tokens/1k |   $/1k |
+| ------------------------- | ----: | ----: | ----: | --------: | -----: |
+| deterministic data plane  | 65.6% | 68.9% | 69.1% |         0 |     $0 |
+| hybrid, with partitioning | 62.7% | 58.0% | 58.2% |    12,482 | $0.006 |
+| hybrid, partitioning off  | 65.6% | 68.9% | 69.1% |     5,124 | $0.002 |
+
+With partitioning off the model is still called, and every answer leaves the score exactly where it
+was: adoption now refuses anything that would narrow a template, so the safety gate is what turns a
+19.4% HDFS into 93.3%. What remains is not a wiring problem — an identity adjudicator is a provable
+no-op — but a design one: while a model may only widen, its upside is bounded by what the data plane
+already found, and its downside is merging events the annotation keeps apart. Treat the control plane
+as an experiment with a published cost, not as an upgrade.
 
 > Provider-agnostic. Any OpenAI-compatible endpoint works via
 > `LOG_PARSER_BENCH_LLM_URL` + `LOG_PARSER_BENCH_LLM_MODEL` + `LOG_PARSER_BENCH_LLM_API_KEY`.
