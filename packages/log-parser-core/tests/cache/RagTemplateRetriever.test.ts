@@ -118,6 +118,33 @@ describe('RagTemplateRetriever — removal and degenerate similarity', () => {
 });
 
 describe('RagTemplateRetriever — index hygiene', () => {
+  it('removes a template that repeats a literal token', () => {
+    // BGL line shape: `Node card VPD ... VPD ecid ...`. The index holds one set
+    // per token, so iterating the raw token list deleted the set on the first
+    // occurrence and dereferenced nothing on the second — a crash on every
+    // refinement of such a cluster, not a slow leak.
+    const retriever = new RagTemplateRetriever();
+    retriever.addTemplate(createTemplate('dup', ['node', 'card', 'VPD', 'slot', 'VPD', '<*>']));
+
+    expect(() => retriever.removeTemplate('dup')).not.toThrow();
+    expect(retriever.templateCount).toBe(0);
+    expect(retriever.findSimilar(['node', 'card', 'VPD'])).toBeNull();
+  });
+
+  it('keeps the index consistent when a template is replaced by a different one', () => {
+    // The registry re-registers a cluster id when its template is refined, so the
+    // id is reused with new tokens. Ignoring the known id left the index holding
+    // the old tokens and made the next removal walk tokens that were never added.
+    const retriever = new RagTemplateRetriever();
+    retriever.addTemplate(createTemplate('tpl-1', ['alpha', 'beta']));
+    retriever.addTemplate(createTemplate('tpl-1', ['gamma', 'delta']));
+
+    expect(retriever.templateCount).toBe(1);
+    expect(retriever.findSimilar(['gamma', 'delta'])?.id).toBe('tpl-1');
+    expect(() => retriever.removeTemplate('tpl-1')).not.toThrow();
+    expect(retriever.findSimilar(['alpha', 'beta'])).toBeNull();
+  });
+
   it('drops a token from the index when its last holder is removed', () => {
     const retriever = new RagTemplateRetriever();
     retriever.addTemplate(createTemplate('only', ['unique', 'token']));

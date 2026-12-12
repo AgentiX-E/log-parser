@@ -14,8 +14,18 @@ export class RagTemplateRetriever {
   private readonly tokenIndex = new Map<string, Set<string>>();
   private templateList: LogTemplate[] = [];
 
+  /**
+   * Add or replace a template.
+   *
+   * Replacing matters: the registry re-registers a cluster id when its template is
+   * refined, and the refined template has different tokens. Returning early on a
+   * known id left the token index describing the *old* token list while
+   * `templates` held the new one, and the next removal walked tokens that had
+   * never been indexed and dereferenced a missing set. That is a crash on the
+   * review path, i.e. exactly where refinement happens.
+   */
   addTemplate(template: LogTemplate): void {
-    if (this.templates.has(template.id)) return;
+    if (this.templates.has(template.id)) this.removeTemplate(template.id);
     this.templates.set(template.id, template);
     this.templateList.push(template);
     for (const token of template.tokens) {
@@ -37,8 +47,13 @@ export class RagTemplateRetriever {
     if (!template) return false;
     this.templates.delete(id);
     this.templateList = this.templateList.filter((entry) => entry.id !== id);
-    for (const token of template.tokens) {
-      // Registration indexed every token, so the entry is present.
+    // Deduplicate: a template may repeat a literal (`Node card VPD ... VPD ...`),
+    // and the index holds one set per token. Iterating the raw list deleted the
+    // set on the first occurrence and dereferenced nothing on the second, which
+    // crashed every refinement of such a cluster.
+    for (const token of new Set(template.tokens)) {
+      // Every stored template was indexed by {@link addTemplate}, which replaces
+      // rather than ignores a known id, so the entry is present.
       const ids = this.tokenIndex.get(token)!;
       ids.delete(id);
       if (ids.size === 0) this.tokenIndex.delete(token);

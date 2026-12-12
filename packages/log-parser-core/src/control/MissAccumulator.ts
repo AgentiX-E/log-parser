@@ -34,7 +34,11 @@ export class MissAccumulator {
     this.onError =
       config.onError ??
       ((error: Error) => {
-        console.error('[MissAccumulator] Batch processing error:', error.message);
+        // The stack, not just the message. A message-only line is what turned a
+        // production crash into an afternoon of local reproduction: the CI log
+        // said "Cannot read properties of undefined (reading 'delete')" and
+        // nothing about which call site.
+        console.error('[MissAccumulator] Batch processing error:', error.stack ?? error.message);
       });
   }
 
