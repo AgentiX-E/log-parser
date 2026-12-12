@@ -52,6 +52,15 @@ import { defaultPipelineConfig } from './types.js';
  */
 const MAX_MEMBERS_PER_CLUSTER = 32;
 
+/** Lines kept per cluster as evidence for discriminator detection. */
+const MAX_DISCRIMINATOR_EVIDENCE = 4096;
+
+/** Occurrences a discriminator value needs before it is trusted. */
+const MIN_DISCRIMINATOR_MEMBERS = 3;
+
+/** Largest closed vocabulary a wildcard may stand for and still be a discriminator. */
+const MAX_DISCRIMINATOR_VALUES = 8;
+
 /**
  * Configuration for constructing a LogParserPipeline.
  *
@@ -99,6 +108,10 @@ function mergeLayerConfig(partial: Partial<PipelineLayerConfig>): PipelineLayerC
       templateEnrichment: {
         ...base.dataPlane.templateEnrichment,
         ...partial.dataPlane?.templateEnrichment,
+      },
+      eventSeparation: {
+        ...base.dataPlane.eventSeparation,
+        ...partial.dataPlane?.eventSeparation,
       },
       drain: partial.dataPlane?.drain
         ? { ...base.dataPlane.drain, ...partial.dataPlane.drain }
@@ -231,6 +244,10 @@ export class LogParserPipeline {
   private reviewAccepted = 0;
   private adoptedClusters = 0;
   private frameEnriched = 0;
+  /** Cluster templates whose one varying literal is restored per line. */
+  private discriminators = new Map<number, { position: number; values: Set<string> }>();
+  /** Clusters that gained a discriminator in the last consolidation. */
+  private eventsSeparated = 0;
   private frameRefused = 0;
   /**
    * Template a cluster had before its frame was completed.
@@ -280,21 +297,17 @@ export class LogParserPipeline {
           })
         : undefined);
 
-    // Explicit `drain` config wins; otherwise the layer config is the source of
-    // truth, so `layers.dataPlane.drain` is not a dead knob.
-    const drainConfig: DrainDataPlaneConfig =
-      pipelineConfig.drain ??
-      (this.config.dataPlane.drain
-        ? {
-            engine: this.config.dataPlane.drain.engine as DrainDataPlaneConfig['engine'],
-            simTh: this.config.dataPlane.drain.simTh,
-            depth: this.config.dataPlane.drain.depth,
-            maxChildren: this.config.dataPlane.drain.maxChildren,
-            maxClusters: this.config.dataPlane.drain.maxClusters,
-            extendedMasking: this.config.dataPlane.drain.extendedMasking,
-            enableParamBinning: this.config.dataPlane.drain.enableParamBinning,
-          }
-        : {});
+    // The layer config is the base and an explicit `drain` object is applied on top.
+    // Replacing instead of merging was a silent trap: a caller who passed
+    // `{ drain: { simTh: 0.7 } }` lost `extendedMasking` with it and silently received
+    // the unwrapped drain-ts chain — a weaker default than the one this package
+    // documents, and invisible to a benchmark that always passes every field.
+    const drainConfig: DrainDataPlaneConfig = {
+      ...this.config.dataPlane.drain,
+      ...pipelineConfig.drain,
+      engine: (pipelineConfig.drain?.engine ??
+        this.config.dataPlane.drain?.engine) as DrainDataPlaneConfig['engine'],
+    };
     this.drain = new DrainDataPlane(drainConfig);
     this.lexicon = this.drain.placeholderLexicon;
     this.registry = new TemplateRegistry({
@@ -347,7 +360,7 @@ export class LogParserPipeline {
 
   /** Parse a single log message. Synchronous for single-threaded use. */
   parse(logMessage: string): LogParseResult {
-    return this.parseSync(logMessage);
+    return this.specialize(this.parseSync(logMessage), logMessage);
   }
 
   /** Concurrency-safe parse via internal serialization promise chain. */
@@ -526,14 +539,25 @@ export class LogParserPipeline {
   /** Parse a batch of log messages efficiently. Synchronous — uses internal serialization. */
   parseBatch(logs: readonly string[]): LogParseResult[] {
     const results = logs.map((log) => this.parseSync(log));
-    // Deterministic and free, so it runs before the paid stages: a frame the
-    // engine can recover from its own evidence must not be bought from a model.
+    // Separating the events one wildcard merged is a precondition for reading a frame:
+    // two events sharing a cluster have no frame in common, and a cluster that is one
+    // event has nothing to separate. Both are deterministic and free, so both run
+    // before the paid stages.
+    if (this.config.dataPlane.enabled && this.config.dataPlane.eventSeparation.enabled) {
+      this.consolidate(logs);
+    }
     this.enrichTemplates();
     return results;
   }
 
   /** Inference mode: classify logs without modifying state. */
   match(logMessage: string): LogParseResult | null {
+    const result = this.matchSync(logMessage);
+    return result === null ? null : this.specialize(result, logMessage);
+  }
+
+  /** The classification itself, before event specialisation. */
+  private matchSync(logMessage: string): LogParseResult | null {
     const text = this.normalizeText(logMessage);
     const strict = this.registry.matchStrict(text);
     if (strict) {
@@ -841,6 +865,116 @@ export class LogParserPipeline {
       return;
     }
     if (existing.length < MAX_MEMBERS_PER_CLUSTER) existing.push(logMessage);
+  }
+
+  /**
+   * Separate the events a single wildcard is standing for.
+   *
+   * A cluster is built by similarity, and one differing token out of nine is 0.89 —
+   * above any threshold that still merges what should be merged. So an event set whose
+   * statements differ only in one *literal* collapses into one cluster, and the
+   * literal that distinguishes them is wildcarded away:
+   *
+   * ```text
+   * 10.11.10.1 "GET    /v2/…/servers/detail HTTP/1.1" status: 200 …
+   * 10.11.10.1 "POST   /v2/…/os-server-events  HTTP/1.1" status: 200 …
+   * 10.11.10.1 "DELETE /v2/…/servers/<id>      HTTP/1.1" status: 204 …
+   * → <*> <*> <*> HTTP/<*>" status: <*> …            (one template, three events)
+   * ```
+   *
+   * Masking already decided that the varying token is a literal — it left it alone. A
+   * wildcard over a small closed vocabulary of unmasked literals is therefore not a
+   * value, it is a **discriminator**: the annotation keeps it, and so should the
+   * template. This pass finds those positions, and {@link specialize} puts a line's own
+   * literal back when it is classified.
+   *
+   * Three conditions keep the rule from inventing structure:
+   *
+   * 1. the position must be the **only** one that varies among the cluster's lines,
+   *    otherwise separating on it does not isolate an event;
+   * 2. every value must repeat {@link MIN_DISCRIMINATOR_MEMBERS} times inside a
+   *    vocabulary of at most {@link MAX_DISCRIMINATOR_VALUES} — a genuine value that
+   *    masking missed appears in far more spellings than that;
+   * 3. the token before it must not end in `:` or `=` — a literal that belongs to a
+   *    key is a value, and the annotation writes `EventType: <*>`, not
+   *    `EventType: CONTAINER_REMOTE_LAUNCH`. Syntax has no key, which is why `"GET`
+   *    survives this test and a keyed enum does not.
+   *
+   * Only the batch path calls this: it needs the lines, and `parse()` does not keep
+   * them. Deterministic and free — no provider, no tokens.
+   *
+   * @param lines - Lines the caller just parsed, used as evidence.
+   * @returns How many clusters gained a discriminator.
+   */
+  consolidate(lines: readonly string[]): number {
+    const members = new Map<number, string[]>();
+    for (const line of lines) {
+      const result = this.matchSync(line) ?? this.parseSync(line);
+      const bucket = members.get(result.templateId);
+      if (bucket === undefined) members.set(result.templateId, [line]);
+      else if (bucket.length < MAX_DISCRIMINATOR_EVIDENCE) bucket.push(line);
+    }
+
+    let separated = 0;
+    for (const [clusterId, recorded] of members) {
+      if (recorded.length < MIN_DISCRIMINATOR_MEMBERS) continue;
+      const rows = recorded.map((line) => this.drain.maskedTokens(line));
+      const width = rows[0]!.length;
+      if (!rows.every((row) => row.length === width)) continue;
+
+      const varying: { position: number; values: Map<string, number> }[] = [];
+      for (let position = 0; position < width; position++) {
+        const values = new Map<string, number>();
+        for (const row of rows) {
+          const token = row[position]!;
+          values.set(token, (values.get(token) ?? 0) + 1);
+        }
+        if (values.size > 1) varying.push({ position, values });
+      }
+      if (varying.length !== 1) continue;
+
+      const { position, values } = varying[0]!;
+      if (values.size > MAX_DISCRIMINATOR_VALUES) continue;
+      const tokens = [...values.keys()];
+      if (tokens.some((token) => isPlaceholder(token, this.lexicon))) continue;
+      // A literal that belongs to a key is a value, not a discriminator: the
+      // annotation writes `EventType: <*>`, not `EventType: CONTAINER_REMOTE_LAUNCH`.
+      // Syntax has no key, which is why `"GET` stays and `EventType:`'s value does not.
+      const before = rows[0]![position - 1];
+      if (before !== undefined && /[:=]$/.test(before)) continue;
+      if ([...values.values()].some((count) => count < MIN_DISCRIMINATOR_MEMBERS)) continue;
+
+      this.discriminators.set(clusterId, { position, values: new Set(tokens) });
+      separated++;
+    }
+    this.eventsSeparated = separated;
+    return separated;
+  }
+
+  /**
+   * Put a line's own discriminator literal back into its template.
+   *
+   * The template is shared by every member of the cluster, so this rewrites one
+   * position and nothing else. When a line carries a spelling the cluster never showed,
+   * nothing changes: the wildcard stays, which is the safe direction.
+   */
+  private specialize(result: LogParseResult, line: string): LogParseResult {
+    const record = this.discriminators.get(result.templateId);
+    if (record === undefined) return result;
+
+    const tokens = this.drain.maskedTokens(line);
+    const value = tokens[record.position];
+    if (value === undefined || !record.values.has(value)) return result;
+
+    const templateTokens = result.template.split(' ');
+    if (templateTokens.length !== tokens.length) return result;
+    templateTokens[record.position] = value;
+    const template = templateTokens.join(' ');
+    return {
+      ...result,
+      template,
+      abstractTemplate: toAbstractTemplate(template, { lexicon: this.lexicon }),
+    };
   }
 
   /**
@@ -1208,6 +1342,7 @@ export class LogParserPipeline {
       reviewUnsupported: this.reviewUnsupported,
       frameEnriched: this.frameEnriched,
       frameRefused: this.frameRefused,
+      eventsSeparated: this.eventsSeparated,
       modelStats: totals.byModel.size > 0 ? new Map(totals.byModel) : undefined,
     };
   }
@@ -1241,6 +1376,9 @@ export class LogParserPipeline {
         refusedClusters: this.refusedClusters,
         reviewCollisions: this.reviewCollisions,
         reviewUnsupported: this.reviewUnsupported,
+        frameEnriched: this.frameEnriched,
+        frameRefused: this.frameRefused,
+        eventsSeparated: this.eventsSeparated,
       },
       clusterAlias: [...this.clusterAlias.entries()],
       nextLogId: this.nextLogId,
@@ -1295,6 +1433,7 @@ export class LogParserPipeline {
       this.reviewUnsupported = totals.reviewUnsupported ?? this.reviewUnsupported;
       this.frameEnriched = totals.frameEnriched ?? this.frameEnriched;
       this.frameRefused = totals.frameRefused ?? this.frameRefused;
+      this.eventsSeparated = totals.eventsSeparated ?? this.eventsSeparated;
     }
 
     const alias = state.clusterAlias as Array<[number, number]> | undefined;

@@ -45,6 +45,7 @@ describe('instruction order', () => {
     // cost across 16 corpora (removing it raised HDFS FTA by 6.6pp, lowered
     // nothing). The order it leaves behind is still specificity-first.
     expect(ENHANCED_MASKING_INSTRUCTIONS.map((instruction) => instruction.maskName)).toStrictEqual([
+      'HTTP_TARGET',
       'PATH',
       'IP',
       'BLOCK_ID',
@@ -57,6 +58,20 @@ describe('instruction order', () => {
       'NUM', // DECIMAL
       'NUM',
     ]);
+  });
+
+  it('masks a quoted request target with its protocol, and keeps the method', () => {
+    // The annotation writes `<*> "GET <*>" status: …`: the target and the protocol are
+    // one value, the method is syntax. Masking the whole quoted span would eat the
+    // method too, and then no template can carry it.
+    expect(mask('10.0.0.1 "GET /v2/servers/detail HTTP/1.1" status: 200')).toBe(
+      '<IP> "GET <HTTP_TARGET>" status: <NUM>',
+    );
+    expect(mask('10.0.0.1 "POST /v2/events?all=true HTTP/1.1" status: 200')).toBe(
+      '<IP> "POST <HTTP_TARGET>" status: <NUM>',
+    );
+    // Not a request line: no quoted method in front, so the rule stays out of the way.
+    expect(mask('GET /v2/servers HTTP/1.1')).not.toContain('HTTP_TARGET');
   });
 
   it('masks a decimal as one token, not as two integers around a dot', () => {

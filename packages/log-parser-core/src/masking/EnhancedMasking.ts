@@ -52,6 +52,33 @@
 
 import { MaskingInstruction, DEFAULT_MASKING_INSTRUCTIONS } from '@agentix-e/drain-ts';
 
+/**
+ * A quoted request target with its protocol, kept as one value: `"GET /v2/x HTTP/1.1"`.
+ *
+ * A request line is three whitespace tokens, but the annotation treats the target and
+ * the protocol as a single value and keeps the method literal:
+ *
+ * ```text
+ * 10.11.10.1 "GET /v2/…/servers/detail HTTP/1.1" status: 200 …
+ * → <*> "GET <*>" status: <*> …
+ * ```
+ *
+ * The lookbehind is what preserves the method: `"GET` stays a literal because the rule
+ * starts one character after the space that follows it. Running before `PATH` is what
+ * lets the rule see the target and the protocol together — after `PATH` the target is
+ * already `<PATH>` and the span is gone.
+ *
+ * Measured over 16 corpora: zero effect on its own (a cluster still wildcards the
+ * method, see below), and +2.2pp FTA / +2.5pp PA together with
+ * `LogParserPipeline.consolidate()`, which separates the events the method
+ * discriminates. Kept as a rule because the span is a value in the annotation, and it
+ * is the only way to say so without also eating the method.
+ */
+export const HTTP_TARGET_MASK = new MaskingInstruction(
+  String.raw`(?<=(?:"|')(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) )(\S+ HTTP/\d+(?:\.\d+)?)(?=")`,
+  'HTTP_TARGET',
+);
+
 /** Dotted quad; a trailing `:port` is left to `NUM`, matching oracle templates. */
 export const IP_MASK = new MaskingInstruction(
   String.raw`((?<=[^A-Za-z0-9])|^)(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})((?=[^A-Za-z0-9])|$)`,
@@ -236,6 +263,7 @@ export const NUM_MASK = new MaskingInstruction(
  * without PII is the wrong trade.
  */
 export const ENHANCED_MASKING_INSTRUCTIONS: readonly MaskingInstruction[] = Object.freeze([
+  HTTP_TARGET_MASK,
   PATH_MASK,
   IP_MASK,
   BLOCK_ID_MASK,

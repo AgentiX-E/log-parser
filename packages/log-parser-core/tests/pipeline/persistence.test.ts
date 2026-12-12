@@ -66,6 +66,34 @@ describe('LogParserPipeline Persistence', () => {
     expect(totals.totalProcessed).toBe(5);
   });
 
+  /**
+   * Every counter a caller can read has to survive a round trip, or a pipeline that
+   * is restored mid-stream reports less work than it did — and a dashboard built on
+   * `stats` silently resets to zero while the templates stay.
+   */
+  it('round-trips every counter it reports', () => {
+    const pipeline = new LogParserPipeline();
+    pipeline.parseBatch(LOGS);
+    const before = pipeline.stats;
+
+    const restored = LogParserPipeline.deserialize(JSON.stringify(pipeline.exportState()));
+    const after = restored.stats;
+
+    for (const key of [
+      'totalProcessed',
+      'drainHits',
+      'drainMisses',
+      'batches',
+      'frameEnriched',
+      'frameRefused',
+      'eventsSeparated',
+      'adoptedClusters',
+      'refusedClusters',
+    ] as const) {
+      expect(after[key], key).toBe(before[key]);
+    }
+  });
+
   it('deserialize with empty JSON creates fresh pipeline', () => {
     const pipeline = LogParserPipeline.deserialize('{"version":"1.0.0","totalProcessed":0}');
     const result = pipeline.parseBatch(['new log message'])[0]!;

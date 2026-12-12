@@ -2,7 +2,30 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Event separation: one wildcard, several events.** A cluster is built by similarity, so
+  statements that differ in one token out of nine land in the same cluster and the differing
+  literal is wildcarded — `"GET`, `"POST` and `"DELETE` request families became one template.
+  `pipeline.consolidate()` (called by `parseBatch`) finds a position that is the only one varying,
+  whose values are unmasked literals, each repeated at least three times, in a vocabulary of at
+  most eight, and whose preceding token is not a key (`EventType:`), and then restores each line's
+  own literal. Measured over 16 Loghub-2.0 corpora: **PA 74.4% → 78.1%, FTA 69.0% → 71.1%**, GA
+  82.1% → 83.5%, OpenStack FTA 67.5% → 92.0%, no corpus lower. Kept out of the streaming path, and
+  switchable with `layers.dataPlane.eventSeparation.enabled`.
+- **`HTTP_TARGET` masking rule.** A quoted request target and its protocol are one value in the
+  annotation (`<*> "GET <*>" status: …`), while a whitespace tokenizer sees three. The rule masks
+  the span and leaves the method literal via a zero-width lookbehind; it runs before `PATH`, which
+  would otherwise consume the target. On its own it moves nothing (a cluster still wildcards the
+  method); with event separation it is what makes the OpenStack request family score.
+
 ### Fixed
+
+- **A partial `drain` config no longer discards the layer defaults.** `new LogParserPipeline({
+  drain: { simTh: 0.7 } })` used to *replace* `layers.dataPlane.drain`, losing `extendedMasking`
+  silently: the caller received the unwrapped drain-ts chain, a materially weaker parser than the
+  documented default, and no benchmark could see it because the harness always passes every field.
+  The explicit object is now applied field by field over the layer config.
 
 - **A model answer may widen a template, never narrow it.** Adoption checked only
   coverage — every recorded member had to match the answer — and a *more specific*

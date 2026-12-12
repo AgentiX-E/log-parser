@@ -79,6 +79,9 @@ const PLACEHOLDER_PATTERNS: Readonly<Record<string, string>> = {
   // An identifier that carries a digit or an underscore, which is what makes it a
   // value rather than a level tag. The brackets around it are literal and stay.
   BRACKET_ID: String.raw`[A-Za-z][\w.-]*(?:_|\d)[\w.-]*`,
+  // A request target plus its protocol, produced by the `HTTP_TARGET` masking rule.
+  // Recognised so `toAbstractTemplate` reads it as a value rather than as literal text.
+  HTTP_TARGET: String.raw`\S+ HTTP/\d+(?:\.\d+)?`,
   UUID: String.raw`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32}`,
   EMAIL: String.raw`[\w.+-]+@[\w-]+(?:\.[\w-]+)+`,
   // `0x`-prefixed, or at least four hex digits with a letter in them. The letter

@@ -51,7 +51,9 @@ const pipeline = new LogParserPipeline({
 > `disableMasking` are then ignored.
 >
 > **Order is part of the policy.** The chain runs
-> `PATH → IP → BLOCK_ID → BRACKET_ID → UUID → EMAIL → HEX → HOSTNAME → HOSTNAME (hyphenated) → DECIMAL → NUM`, and `PATH` must stay
+> `HTTP_TARGET → PATH → IP → BLOCK_ID → BRACKET_ID → UUID → EMAIL → HEX → HOSTNAME → HOSTNAME (hyphenated) → DECIMAL → NUM`, and `HTTP_TARGET` must stay
+> first: it claims a request target together with its protocol, and after `PATH` has run the
+> target is `<PATH>` and the span is gone. `PATH` in turn must stay
 > ahead of `IP`: a token that begins with `/` is a path, and letting `IP` claim the address first
 > leaves a dangling `/` in `src: /<IP>:<NUM>`, which no oracle template contains. Moving `PATH`
 > back after `IP` costs 3.3pp of macro FTA in the ablation harness and 4.2pp in the benchmark
@@ -69,6 +71,32 @@ const pipeline = new LogParserPipeline({
 > of those three guards cost BGL −5.8pp, HPC −2.1pp and Zookeeper −4.0pp in turn. Measured: macro
 > PA 72.4% → 74.4%, Hadoop PA 35.3% → 66.4%, no corpus lower.
 >
+### Event separation
+
+A cluster is built by similarity, so statements that differ in one token out of nine land in the
+same cluster (0.89 similarity) and the differing literal is wildcarded. When that position is the
+**only** one that varies, its values are **unmasked** literals, each occurs at least three times,
+the vocabulary is at most eight wide, and the token before it does not end in `:` or `=` — then the
+wildcard is standing for a discriminator, not a value, and each spelling keeps its own template:
+
+```text
+10.11.10.1 "GET    /v2/…/servers/detail HTTP/1.1" status: 200 …
+10.11.10.1 "POST   /v2/…/os-server-events  HTTP/1.1" status: 200 …
+→ <*> "GET <*>"  status: <*> …          (two events, two templates)
+→ <*> "POST <*>" status: <*> …
+```
+
+Measured over 16 corpora: PA 74.4% → **78.1%**, FTA 69.0% → **71.1%**, OpenStack FTA 67.5% →
+92.0%, no corpus lower. The key exclusion is the fourth condition: `EventType: <TYPE>` is a value of
+a key and the annotation wildcards it, so a keyed literal is never treated as a discriminator.
+
+```ts
+new LogParserPipeline({ layers: { dataPlane: { eventSeparation: { enabled: false } } } });
+```
+
+It runs on `parseBatch()`, which is where the lines are in hand; the streaming `parse()` path is
+unaffected, and `pipeline.stats.eventsSeparated` reports how many clusters gained a discriminator.
+
 > If a corpus parses badly, run `npx tsx benchmark/pa-diagnosis.ts --datasets <name>` before
 > changing a threshold: it attributes every parsing-accuracy loss to `shape`, `over-mask`,
 > `under-mask` or `literal`, which is the difference between fixing a mask and retuning a knob.

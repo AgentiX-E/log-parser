@@ -108,8 +108,7 @@ numbers this project compares itself to, and the reason each one is admissible:
 | UniParser                      | WWW'22  | Loghub-2k  | 71.6% | 73.0% | 31.7%     | LILAC Table 3          |
 | LogPPT                         | ICSE'23 | Loghub-2k  | 61.2% | 73.6% | 47.8%     | LILAC Table 3          |
 | LILAC                          | FSE'24  | Loghub-2k  | 92.7% | 84.2% | 81.0%     | LILAC Table 3          |
-| **log-parser (deterministic)** | —       | 14 corpora | 82.5% | 73.9% | **68.7%** | this harness, 0 tokens |
-| **log-parser (deterministic)** | —       | 16 corpora | 82.1% | 74.4% | **69.0%** | this harness, 0 tokens |
+| **log-parser (deterministic)** | —       | 16 corpora | 83.5% | 78.1% | **71.1%** | this harness, 0 tokens |
 
 > **Why the deterministic baseline moved by 0.1pp.** Abstraction used to rewrite _any_
 > angle-bracketed token to `<*>`, so a literal `<ok>` became a wildcard on both sides of the
@@ -170,13 +169,17 @@ guard it cost 6.8pp of macro PA), and it was removed rather than documented as a
 `benchmark/pa-diagnosis.ts` explains every line whose template is wrong, and the explanation is
 actionable rather than descriptive:
 
-| Kind         | Wrong lines, before | after | Reading                                                       |
-| ------------ | ------------------: | ----: | ------------------------------------------------------------- |
-| `shape`      |               3,180 | 3,180 | the value spans several whitespace tokens; no threshold helps |
-| `over-mask`  |               5,300 | 2,373 | a literal the event keeps was replaced by a wildcard          |
-| `under-mask` |               1,043 | 1,044 | a value was kept as a literal                                 |
-| `literal`    |               2,216 | 1,601 | two aligned literals disagree                                 |
-| **total**    |              11,739 | 8,198 | out of 32,000 scored lines                                    |
+| Kind         | Wrong lines at 63.3% PA | Now | Reading                                                       |
+| ------------ | ----------------------: | --: | ------------------------------------------------------------- |
+| `shape`      |                   3,180 | 2,163 | the value spans several whitespace tokens; no threshold helps |
+| `over-mask`  |                   5,300 | 1,952 | a literal the event keeps was replaced by a wildcard          |
+| `under-mask` |                   1,043 | 1,252 | a value was kept as a literal                                 |
+| `literal`    |                   2,216 | 1,653 | two aligned literals disagree                                 |
+| **total**    |                  11,739 | 7,020 | out of 32,000 scored lines                                    |
+
+`under-mask` grew while the total fell by 4,719 lines: separating the events one wildcard merged
+turns a silent grouping error into a visible literal mismatch, so the taxonomy moves lines between
+buckets as it gets more honest. Every other bucket shrank.
 
 Two mechanisms produced that, both deterministic and both measured one at a time:
 
@@ -186,6 +189,8 @@ Two mechanisms produced that, both deterministic and both measured one at a time
 | **`BRACKET_ID` mask**                                | mask the identifier _inside_ square brackets with zero-width boundaries, so `[Thunderbird_A8]` becomes `[<BRACKET_ID>]` and reads as `[<*>]` — the brackets survive, the value does not | PA 67.4 → 72.4, FTA 68.2 → 68.8, no corpus lower |
 | **Param binning**                                    | drain-ts's root-layer param-count binning, off by default upstream                                                                                                                      | FTA +0.7 (Proxifier +7.4, OpenStack −0.9)        |
 | **`HYPHEN_HOST` mask**                               | a node name with no domain (`msra-sa-41`, `mesos-slave-07`) is one value when it stands in an address position, so 623 `literal` lines stop being literals                          | PA 72.4 → 74.4, FTA 68.8 → 69.0, Hadoop PA 35.3 → 66.4 |
+| **Event separation** (`consolidate()`)               | a wildcard over a small vocabulary of _unmasked_ literals is a discriminator, not a value: the position is the only one that varies, so each spelling gets its own template        | PA 74.4 → 78.1, FTA 69.0 → 71.1, OpenStack FTA 67.5 → 92.0, no corpus lower |
+| **`HTTP_TARGET` mask**                               | `"GET /v2/… HTTP/1.1"` is one value plus a literal method; masking the span keeps `"GET` and binds target to protocol                                                              | PA ±0.0, FTA +0.1, and it is a precondition for event separation on request lines |
 
 Two candidates were measured and rejected, and the numbers are kept so they are not retried:
 
