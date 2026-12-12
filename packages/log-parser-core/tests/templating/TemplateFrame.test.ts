@@ -112,6 +112,57 @@ describe('enrichWildcard — skeletons', () => {
   });
 });
 
+describe('enrichWildcard — trailing delimiters', () => {
+  it('keeps the comma after a value whose own text never repeats', () => {
+    // Windows, 558 lines: 277 distinct package identities, every one of them ending
+    // with the comma the annotation keeps. No skeleton can match here, because the
+    // unmasked part of the value differs, yet the comma is not part of that value.
+    expect(
+      enrichWildcard([
+        'Package_for_KB3121255~<HEX>~amd64~~<IP>,',
+        'Microsoft-Hyper-V-Integration-Services-Package~<HEX>~amd64~~<NUM>.<NUM>.<NUM>.<NUM>,',
+      ]),
+    ).toBe('<*>,');
+  });
+
+  it('does not keep the bracket that closes a placeholder', () => {
+    // `<IP>` and `<HOSTNAME>` share a trailing `>`, but that `>` is the marker's, and
+    // `a<IP>`/`b<IP>` share it too: keeping it would invent `<*>>`.
+    expect(enrichWildcard(['<IP>', '<HOSTNAME>'])).toBe('<*>');
+    expect(enrichWildcard(['a<IP>', 'b<IP>'])).toBe('<*>');
+    expect(enrichWildcard(['Package~<HEX>~<IP>', 'Other~<HEX>~<HOSTNAME>'])).toBe('<*>');
+  });
+
+  it('keeps only the delimiter that follows the marker', () => {
+    // The run the observations share is `>,`; only the comma is structure.
+    expect(enrichWildcard(['Package~<HEX>~<IP>,', 'Other~<HEX>~<HOSTNAME>,'])).toBe('<*>,');
+  });
+
+  it('refuses when the observations end differently', () => {
+    expect(enrichWildcard(['a<IP>,', 'b<IP>;'])).toBe('<*>');
+    expect(enrichWildcard(['a<IP>,', 'b<IP>'])).toBe('<*>');
+  });
+
+  it('refuses a token that is nothing but delimiters', () => {
+    // A value must keep at least one character of its own, or there is nothing left
+    // for the wildcard to stand for.
+    expect(enrichWildcard([',', ','])).toBe('<*>');
+    expect(enrichWildcard([',', ';'])).toBe('<*>');
+  });
+
+  it('keeps at most four delimiters', () => {
+    expect(enrichWildcard(['a;;;;;;', 'b;;;;;;'])).toBe('<*>;;;;');
+  });
+
+  it('leaves the closing brackets and the colon to the value', () => {
+    // Measured, not assumed: admitting `:` and the closing brackets cost Thunderbird
+    // 1.1pp GA and Proxifier 1.6pp FTA, because there those characters are part of
+    // the value's own shape rather than delimiters around it.
+    expect(enrichWildcard(['A:<NUM>]', 'B:<NUM>]'])).toBe('<*>');
+    expect(enrichWildcard(['A:<NUM>', 'B:<NUM>'])).toBe('<*>');
+  });
+});
+
 describe('enrichTemplateTokens', () => {
   it('only rewrites wildcard positions', () => {
     const tokens = ['session', 'from', '<*>', 'to', 'rhost=<*>', '<IP>'];

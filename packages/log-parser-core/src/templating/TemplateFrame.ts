@@ -44,6 +44,25 @@ const KEY_FRAME = /^([^=\s<]{1,40}=)(?=.)/;
 /** A balanced placeholder at the start of a string: `<IP>`, `<*>`. */
 const LEADING_PLACEHOLDER = /^<[A-Za-z_*]+>/;
 
+/**
+ * Delimiters that are structure rather than value text.
+ *
+ * Measured, not assumed: `,` and `;` are the list separators an annotation keeps
+ * outside the value, and admitting them is what recovers the Windows package family
+ * (+27.9pp PA there, +0.2pp on BGL, every other corpus unchanged). Widening the set
+ * to the closing brackets and the colon was measured and rejected — Thunderbird lost
+ * 1.1pp GA and 1.0pp FTA because `:` and `]` are part of the value's own shape there,
+ * and Proxifier lost 1.6pp FTA on `]`. The rule stays at the one class of character
+ * the evidence supports.
+ */
+const DELIMITERS = new Set([',', ';']);
+
+/** Longest delimiter run a frame will keep: `),` and `].` are common, `...` is not. */
+const MAX_DELIMITER_RUN = 4;
+
+/** Any placeholder-shaped span, used to tell a delimiter from a closing bracket. */
+const PLACEHOLDER_SPAN = /<[A-Za-z_*]+>/g;
+
 /** Split a token into literal segments and placeholder markers. */
 function segments(token: string, lexicon: PlaceholderLexicon): string[] {
   return token
@@ -115,6 +134,68 @@ function skeleton(values: readonly string[], lexicon: PlaceholderLexicon): strin
 }
 
 /**
+ * Longest run of trailing delimiters every observation shares.
+ *
+ * The skeleton rule requires the literal segments to be identical, which is right when
+ * the frame is a key and too strict when the delimiter sits *after* a value whose own
+ * text is unmasked. Windows has a 558-line family
+ *
+ * ```text
+ * observed   package: Package_for_KB3121255~…~6.1.1.0,   ApplicableState: …
+ *            package: Microsoft-Hyper-V-…~6.1.1.0,      ApplicableState: …
+ * template   package: <*>                                 ← the comma is gone
+ * oracle     package: <*>,                                ← the comma is structure
+ * ```
+ *
+ * with 277 distinct identities at that position, so no skeleton can match, yet every
+ * one of them ends with the same comma. Punctuation is not value text: a token that
+ * ends with the same delimiter for every observation ends with structure, and the
+ * delimiter belongs to the template rather than to the value that was widened.
+ *
+ * The rule is deliberately narrow — punctuation only, at most four characters, and it
+ * never keeps a delimiter that closes a placeholder, because the `>` that ends `<IP>`
+ * and `<HOSTNAME>` belongs to the marker rather than to the event.
+ */
+function punctuationFrame(values: readonly string[]): string | null {
+  // One observation is not evidence that a delimiter is shared. A wildcard means at
+  // least two values by construction, so this only guards the degenerate call.
+  if (values.length < 2) return null;
+
+  const shortest = values.reduce(
+    (min, value) => Math.min(min, value.length),
+    Number.MAX_SAFE_INTEGER,
+  );
+  // A value must keep at least one character of its own: a token made only of
+  // delimiters is not a value that was widened.
+  const limit = Math.min(shortest - 1, MAX_DELIMITER_RUN);
+  let length = 0;
+  while (length < limit) {
+    const char = values[0]![values[0]!.length - 1 - length]!;
+    if (!DELIMITERS.has(char)) break;
+    if (!values.every((value) => value[value.length - 1 - length] === char)) break;
+    length++;
+  }
+
+  // Trim from the left while the run still touches a placeholder. `…~<IP>,` shares
+  // `>,` with its siblings, but only the comma is a delimiter of the event; the `>`
+  // closes the marker that the masking chain put there.
+  while (length > 0) {
+    const overlaps = values.some((value) => {
+      const start = value.length - length;
+      for (const match of value.matchAll(PLACEHOLDER_SPAN)) {
+        if (start < match.index + match[0].length) return true;
+      }
+      return false;
+    });
+    if (!overlaps) break;
+    length--;
+  }
+  if (length === 0) return null;
+
+  return `<*>${values[0]!.slice(values[0]!.length - length)}`;
+}
+
+/**
  * The token to put where a wildcard stood, given every value observed there.
  *
  * @param values - Masked tokens observed at one position. Duplicates are allowed
@@ -128,7 +209,7 @@ export function enrichWildcard(
 ): string {
   const distinct = [...new Set(values)].filter((value) => value.length > 0);
   if (distinct.length === 0) return '<*>';
-  return keyFrame(distinct) ?? skeleton(distinct, lexicon) ?? '<*>';
+  return keyFrame(distinct) ?? skeleton(distinct, lexicon) ?? punctuationFrame(distinct) ?? '<*>';
 }
 
 /**
