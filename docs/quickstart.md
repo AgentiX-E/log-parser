@@ -47,7 +47,15 @@ if (hit) console.log(hit.template, hit.templateId);
 ```
 
 `match()` is what you use in production after learning: it answers from the template table
-without teaching the model anything new.
+without teaching the model anything new. A `null` is not an error — it means the line was not
+recognised, and the answer is to parse it:
+
+```ts
+const result = pipeline.match(line) ?? pipeline.parse(line);
+```
+
+That fallback is cheap (one more data-plane pass) and it is the contract: `match()` never
+mutates, so it cannot learn the line it just failed to recognise.
 
 ## 3. Inspect what happened
 

@@ -128,10 +128,10 @@ A partition is a group of misses that looked similar to a clustering heuristic �
 claim that they are the same event. The model answers once per partition, and the pipeline
 then decides **per cluster** whether that answer applies. Two gates, both of which must pass:
 
-| Gate        | Question                                                             | Why it exists                                                                                                              |
-| ----------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| coverage    | does the answer match every recorded member of the cluster?          | an answer that cannot describe the lines it was derived from is a guess about a different event                            |
-| generality  | is the answer **at least as general** as the template in force?      | a more specific template still matches its own members, so coverage alone accepts an answer that replaces wildcards with literals |
+| Gate       | Question                                                        | Why it exists                                                                                                                     |
+| ---------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| coverage   | does the answer match every recorded member of the cluster?     | an answer that cannot describe the lines it was derived from is a guess about a different event                                   |
+| generality | is the answer **at least as general** as the template in force? | a more specific template still matches its own members, so coverage alone accepts an answer that replaces wildcards with literals |
 
 Generality is a partial order, not a similarity score: the answer may turn a literal into a
 placeholder, and may not turn a placeholder into a literal. The measurement behind the second
@@ -144,8 +144,8 @@ answer     BLOCK* ask <*>:50010 to delete blk_<NUM> …
 
 passed the coverage gate for every cluster they were derived from, were written back, and cost
 **73.9pp of FTA on HDFS** (93.3% → 19.4%). The direction of that edit is the whole problem: the evidence is a
-bounded sample of the cluster, so a sample can prove that a literal *appears* and never that it
-*always* appears. Widening is verifiable from a sample — one member the answer fails to match is
+bounded sample of the cluster, so a sample can prove that a literal _appears_ and never that it
+_always_ appears. Widening is verifiable from a sample — one member the answer fails to match is
 grounds for refusal — and narrowing is not, so it is refused by construction.
 
 Frame completion is the one mechanism allowed to narrow a wildcard, and it is allowed because
@@ -262,6 +262,38 @@ const pipeline = new LogParserPipeline({
 
 `ModelRouter` chooses per batch, and per-model token usage is reported in
 `stats.modelStats`, so the split is measurable rather than assumed.
+
+### What a reasoning endpoint actually does differently
+
+A reasoning model is not a slower chat model, and the differences are all at the wire, not
+in the interface. `deepseek-reasoner` is the reference case:
+
+- **It refuses `response_format`.** The structured-output attempt comes back `400`, so the
+  provider falls back to a text call and parses the JSON out of the answer. That refusal is
+  remembered for the life of the provider instance: without the memory, every batch pays for
+  a request that cannot succeed and then pays again for the answer.
+- **It writes `reasoning_content` before it writes the answer.** The provider reads only
+  `content`, so a brace inside the reasoning cannot be mistaken for the payload.
+- **It can run out of budget mid-object.** `finish_reason: "length"` means the completion
+  stopped inside the JSON, and the provider returns _no template_ rather than the truncated
+  text: a half-written template would be adopted as a literal and quoted back as an answer.
+  Set `maxOutputTokens` to leave room for both the reasoning and the answer.
+- **It answers in prose around a fence.** The payload is found as the first balanced JSON
+  object, fence-aware, with strings and escapes honoured — trailing prose containing a brace
+  no longer turns the whole message into the template.
+
+```ts
+const reasoner = new OpenAICompatibleProvider({
+  provider: 'deepseek',
+  model: 'deepseek-reasoner',
+  apiKey: process.env.DEEPSEEK_API_KEY,
+  maxOutputTokens: 2048, // room for the reasoning and the object
+});
+```
+
+Every one of those behaviours is pinned by `tests/contract/reasoningEndpoint.test.ts`, which
+stands up a real HTTP endpoint speaking chat-completions rather than mocking the SDK — the
+failure modes live in the exchange, so the test has to see the exchange.
 
 ## Measuring what the model bought you
 

@@ -13,6 +13,20 @@
   own literal. Measured over 16 Loghub-2.0 corpora: **PA 74.4% → 78.1%, FTA 69.0% → 71.1%**, GA
   82.1% → 83.5%, OpenStack FTA 67.5% → 92.0%, no corpus lower. Kept out of the streaming path, and
   switchable with `layers.dataPlane.eventSeparation.enabled`.
+- **A key frame no longer drops the literal that closes its value.** `keyFrame()` returned
+  `key<*>` and threw away everything after the value, so a widened token came back shorter
+  than the token it replaced: `(uid=<NUM>)` became `(uid=<*>` (122 Linux lines), and
+  `rhost=<IP>.dynamic-<HOSTNAME>` became `<*>` (384 OpenSSH lines). A remainder that carries
+  another placeholder is a value with internal structure, so the frame is the key alone.
+  Measured: **PA 79.8% → 80.2%**, Linux PA 40.2% → 46.3%, FTA and GA flat, no corpus lower.
+- **A reasoning endpoint is now a tested contract.** `tests/contract/reasoningEndpoint.test.ts`
+  runs the real provider against a real HTTP endpoint that refuses `response_format`, returns
+  `reasoning_content` and truncates at `finish_reason: "length"`. It found three defects in the
+  text fallback: a brace in trailing prose broke the JSON match, a truncated answer was adopted
+  as a template at 0.5 confidence, and an envelope without a `template` field was adopted as its
+  own JSON text. Refusals are now remembered per provider instance (one prompt per batch instead
+  of two on endpoints without structured output), transient failures are not, and
+  `maxOutputTokens` is configurable so reasoning cannot crowd out the answer.
 - **A trailing list separator is structure, not part of the value.** Drain widens a whole token, so
   a token that carries a delimiter loses it: Windows has a 558-line family whose package identity
   differs on every line and whose comma does not, and the annotation keeps that comma. The frame

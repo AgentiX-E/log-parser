@@ -108,7 +108,7 @@ numbers this project compares itself to, and the reason each one is admissible:
 | UniParser                      | WWW'22  | Loghub-2k  | 71.6% | 73.0% | 31.7%     | LILAC Table 3          |
 | LogPPT                         | ICSE'23 | Loghub-2k  | 61.2% | 73.6% | 47.8%     | LILAC Table 3          |
 | LILAC                          | FSE'24  | Loghub-2k  | 92.7% | 84.2% | 81.0%     | LILAC Table 3          |
-| **log-parser (deterministic)** | —       | 16 corpora | 83.5% | 79.8% | **71.3%** | this harness, 0 tokens |
+| **log-parser (deterministic)** | —       | 16 corpora | 83.5% | 80.2% | **71.3%** | this harness, 0 tokens |
 
 > **Why the deterministic baseline moved by 0.1pp.** Abstraction used to rewrite _any_
 > angle-bracketed token to `<*>`, so a literal `<ok>` became a wildcard on both sides of the
@@ -177,21 +177,30 @@ actionable rather than descriptive:
 | `under-mask` |                   1,043 | 1,252 | a value was kept as a literal                                 |
 | **total**    |                  11,739 | 6,460 | out of 32,000 scored lines                                    |
 
+One behaviour is deliberately _not_ in this taxonomy: `match()` can return `null` for a line
+the batch just parsed (33 of 32,000 lines, 31 Android / 2 Linux). The data plane's matcher
+accepts a wildcard position only when the token there is a mask token, and a token Drain
+widened without masking — `tag="*launch*",` — is invisible to it. `parse()` returns the right
+template for the same line, so the contract is "null means unrecognised, parse it", which is
+what the harness does and what `quickstart.md` now says. Closing it inside the matcher would
+mean re-verifying every candidate template against the masked tokens on the hot path.
+
 `under-mask` grew while the total fell by 5,279 lines: separating the events one wildcard merged
 turns a silent grouping error into a visible literal mismatch, so the taxonomy moves lines between
 buckets as it gets more honest. Every other bucket shrank.
 
 Two mechanisms produced that, both deterministic and both measured one at a time:
 
-| Mechanism                                            | What it does                                                                                                                                                                                                                                    | Δ macro                                                                                   |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| **Frame completion** (`templating/TemplateFrame.ts`) | when a token position is wildcarded, keep the literal frame every observation shares — `rhost=<IP>` + `rhost=<HOSTNAME>` → `rhost=<*>`, `<IP>,` → `<*>,`, `(<IP>)` → `(<*>)`                                                                    | PA 63.8 → 67.4, FTA 68.1 → 68.2, GA flat                                                  |
-| **`BRACKET_ID` mask**                                | mask the identifier _inside_ square brackets with zero-width boundaries, so `[Thunderbird_A8]` becomes `[<BRACKET_ID>]` and reads as `[<*>]` — the brackets survive, the value does not                                                         | PA 67.4 → 72.4, FTA 68.2 → 68.8, no corpus lower                                          |
-| **Param binning**                                    | drain-ts's root-layer param-count binning, off by default upstream                                                                                                                                                                              | FTA +0.7 (Proxifier +7.4, OpenStack −0.9)                                                 |
-| **`HYPHEN_HOST` mask**                               | a node name with no domain (`msra-sa-41`, `mesos-slave-07`) is one value when it stands in an address position, so 623 `literal` lines stop being literals                                                                                      | PA 72.4 → 74.4, FTA 68.8 → 69.0, Hadoop PA 35.3 → 66.4                                    |
-| **Event separation** (`consolidate()`)               | a wildcard over a small vocabulary of _unmasked_ literals is a discriminator, not a value: the position is the only one that varies, so each spelling gets its own template                                                                     | PA 74.4 → 78.1, FTA 69.0 → 71.1, OpenStack FTA 67.5 → 92.0, no corpus lower               |
-| **`HTTP_TARGET` mask**                               | `"GET /v2/… HTTP/1.1"` is one value plus a literal method; masking the span keeps `"GET` and binds target to protocol                                                                                                                           | PA ±0.0, FTA +0.1, and it is a precondition for event separation on request lines         |
-| **Trailing list separator** (`punctuationFrame()`)   | when every observation at a wildcarded position ends with the same `,` or `;`, that separator is structure and stays outside the wildcard — `package: <*>`,` — while a run that touches a placeholder is trimmed back to the delimiter after it | PA 78.1 → 79.8, FTA 71.1 → 71.3, FGA 84.7 → 85.0, Windows PA 40.2 → 68.1, no corpus lower |
+| Mechanism                                              | What it does                                                                                                                                                                                                                                                                            | Δ macro                                                                                   |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| **Frame completion** (`templating/TemplateFrame.ts`)   | when a token position is wildcarded, keep the literal frame every observation shares — `rhost=<IP>` + `rhost=<HOSTNAME>` → `rhost=<*>`, `<IP>,` → `<*>,`, `(<IP>)` → `(<*>)`                                                                                                            | PA 63.8 → 67.4, FTA 68.1 → 68.2, GA flat                                                  |
+| **`BRACKET_ID` mask**                                  | mask the identifier _inside_ square brackets with zero-width boundaries, so `[Thunderbird_A8]` becomes `[<BRACKET_ID>]` and reads as `[<*>]` — the brackets survive, the value does not                                                                                                 | PA 67.4 → 72.4, FTA 68.2 → 68.8, no corpus lower                                          |
+| **Param binning**                                      | drain-ts's root-layer param-count binning, off by default upstream                                                                                                                                                                                                                      | FTA +0.7 (Proxifier +7.4, OpenStack −0.9)                                                 |
+| **`HYPHEN_HOST` mask**                                 | a node name with no domain (`msra-sa-41`, `mesos-slave-07`) is one value when it stands in an address position, so 623 `literal` lines stop being literals                                                                                                                              | PA 72.4 → 74.4, FTA 68.8 → 69.0, Hadoop PA 35.3 → 66.4                                    |
+| **Event separation** (`consolidate()`)                 | a wildcard over a small vocabulary of _unmasked_ literals is a discriminator, not a value: the position is the only one that varies, so each spelling gets its own template                                                                                                             | PA 74.4 → 78.1, FTA 69.0 → 71.1, OpenStack FTA 67.5 → 92.0, no corpus lower               |
+| **`HTTP_TARGET` mask**                                 | `"GET /v2/… HTTP/1.1"` is one value plus a literal method; masking the span keeps `"GET` and binds target to protocol                                                                                                                                                                   | PA ±0.0, FTA +0.1, and it is a precondition for event separation on request lines         |
+| **Key frame keeps its closing literal** (`keyFrame()`) | a token that Drain widened is reassembled as `key + <*> + closing literal` when every observation shares the literal — `(uid=<*>)` instead of `(uid=<*>` — and a remainder carrying another placeholder is a value with internal structure, so the frame is the key alone (`rhost=<*>`) | PA 79.8 → 80.2, Linux PA 40.2 → 46.3, OpenSSH held at 92.8, no corpus lower               |
+| **Trailing list separator** (`punctuationFrame()`)     | when every observation at a wildcarded position ends with the same `,` or `;`, that separator is structure and stays outside the wildcard — `package: <*>`,` — while a run that touches a placeholder is trimmed back to the delimiter after it                                         | PA 78.1 → 79.8, FTA 71.1 → 71.3, FGA 84.7 → 85.0, Windows PA 40.2 → 68.1, no corpus lower |
 
 Candidates that were measured and rejected, with the numbers kept so they are not retried:
 
@@ -218,6 +227,11 @@ Candidates that were measured and rejected, with the numbers kept so they are no
   −0.8 and GA −1.2. A dominant value is not evidence that the annotation keeps it: OpenSSH's
   repetitive families are exactly where one spelling dominates and the oracle still wants `<*>`.
   The 608 Windows lines stay wrong.
+- **A key frame that refuses the literal after its value** (the first version of the rule
+  above): `(uid=<*>)` came back as a bare `<*>`, which cost OpenSSH 19.2pp of PA on its
+  384-line `rhost=` family, because `rhost=<IP>.dynamic-<HOSTNAME>` is a value with internal
+  structure rather than a key over a literal tail. Keeping the key and dropping the tail is
+  the correct half of that trade; keeping neither is not.
 - **`:` and closing brackets as trailing delimiters**, i.e. `A:<NUM>` → `<*>:`, `X]` → `<*>]`:
   Thunderbird GA 96.0 → 94.9, PA −0.5, FTA −1.0, and Proxifier FTA 44.4 → 42.9. There those
   characters belong to the value's shape rather than to the line's structure, so the delimiter
