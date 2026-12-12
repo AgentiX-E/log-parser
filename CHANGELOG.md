@@ -4,6 +4,20 @@
 
 ### Changed
 
+- **`dataPlane.drain.maskingInstructions` actually applies.** The field did not exist on
+  `DrainDataPlaneConfig`, so a caller's curated chain was silently dropped and the preset
+  ran instead. It now takes precedence over `extendedMasking` and `disableMasking`, and an
+  empty array means "no masking" without asserting intent twice.
+- **`SYSLOG_NUM` removed from the extended chain.** A per-rule ablation over 16 corpora
+  shows the rule only ever cost accuracy: removing it raised HDFS FTA 46.7% → 53.3% and
+  BGL 72.5% → 73.4%, and lowered nothing. `NUM` already masks the digits while keeping the
+  underscore literal, which is the shape the oracle templates carry. The instruction stays
+  exported for callers that want it. Macro baseline moves to GA 78.4 / PA 52.2 / FTA 59.0
+  at zero tokens, with two corpora up and none down.
+- **Self-reflection is packed.** `groups × rounds` calls became
+  `ceil(failing / maxGroupsPerCall)` per round, and an answer that carries fewer
+  placeholders than the current template is now refused — the same monotonicity gate that
+  review already had.
 - **Template review replaces the regex refiner.** `SynLogTemplateRefiner` and
   `LogParserPipeline.refineTemplates()` are removed. Measured over all 16 Loghub-2.0
   corpora the stage changed nothing with its own guard enabled and lost 6.8pp of macro
@@ -18,6 +32,14 @@
   single-group shortcut from dropping the hint.
 - **Benchmark stages are explicit.** The paid stage runs on `workflow_dispatch` with
   `run_llm: true`; pushes and pull requests run the zero-token stage only.
+
+### Added
+
+- `benchmark/masking-ablation.ts` — removes one masking rule at a time and re-scores all
+  16 corpora, so every rule in the chain is justified by measurement rather than by
+  intuition. Numbers in `docs/` and this file come from it.
+- `renderAccuracyCostChart` — accuracy against token cost as a self-contained SVG, with
+  undisclosed cost kept in a separate gutter instead of being guessed.
 
 ### Fixed
 

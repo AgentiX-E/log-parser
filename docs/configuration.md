@@ -37,10 +37,10 @@ const pipeline = new LogParserPipeline({
 | `clusterMergePercent`   |         — | Share of clusters the merge pass may touch.                                                  |
 | `drainExtraDelimiters`  |         — | Additional delimiters, for formats with unusual punctuation.                                 |
 
-> `simTh` is the single most consequential knob. Measured over 16 Loghub-2.0 corpora, the
-> FTA at 0.4 and 0.5 was 58.6% and at 0.6 it was 59.3%: raising it helps because
-> over-merging, not under-merging, is the dominant failure mode. If your logs have many
-> short messages that differ in one word, raise it further.
+> `simTh` is the single most consequential knob. Measured over 16 Loghub-2.0 corpora, macro
+> FTA is 57.8% at both 0.4 and 0.5, and 59.0% at 0.6: raising it helps because over-merging,
+> not under-merging, is the dominant failure mode. If your logs have many short messages
+> that differ in one word, raise it further.
 
 ## Control plane (`layers.controlPlane`)
 

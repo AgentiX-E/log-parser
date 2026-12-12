@@ -140,7 +140,7 @@ published Loghub-2.0 oracle. 16 corpora, 32,000 lines.
 
 | System                            |        GA |        PA |       FTA | tokens/1k | $/1k |
 | --------------------------------- | --------: | --------: | --------: | --------: | ---: |
-| **log-parser** (tuned data plane) | **78.4%** | **51.8%** | **58.6%** |         0 |   $0 |
+| **log-parser** (tuned data plane) | **78.4%** | **52.2%** | **59.0%** |         0 |   $0 |
 | drain-ts (library defaults)       |     56.3% |     41.2% |     43.0% |         0 |   $0 |
 
 15 of 16 corpora improve on the library defaults at equal cost; OpenStack gains 45.1pp of
