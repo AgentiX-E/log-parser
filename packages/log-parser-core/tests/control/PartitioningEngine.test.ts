@@ -108,8 +108,13 @@ describe('PartitioningEngine', () => {
       event('node two reports load 2'),
       event('node three reports load 3'),
     ];
-    const tight = await new PartitioningEngine(provider, { epsilon: 0.001, minPoints: 2 }).partition(events);
-    const loose = await new PartitioningEngine(provider, { epsilon: 0.99, minPoints: 2 }).partition(events);
+    const tight = await new PartitioningEngine(provider, {
+      epsilon: 0.001,
+      minPoints: 2,
+    }).partition(events);
+    const loose = await new PartitioningEngine(provider, { epsilon: 0.99, minPoints: 2 }).partition(
+      events,
+    );
     expect(loose.length).toBeLessThan(tight.length);
   });
 

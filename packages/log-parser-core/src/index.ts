@@ -91,7 +91,12 @@ export { ModelRouter } from './control/ModelRouter.js';
 export { PostProcessor } from './control/PostProcessor.js';
 export { SynLogTemplateRefiner } from './control/SynLogTemplateRefiner.js';
 export type { RefinementInput, RefinementResult } from './control/SynLogTemplateRefiner.js';
-export { BatchLLMParser, packGroups, estimateTokens } from './control/BatchLLMParser.js';
+export {
+  BatchLLMParser,
+  attributeUsage,
+  packGroups,
+  estimateTokens,
+} from './control/BatchLLMParser.js';
 export type {
   BatchLLMParserConfig,
   GroupParseOutcome,

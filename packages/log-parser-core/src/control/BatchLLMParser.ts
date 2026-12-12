@@ -106,8 +106,13 @@ export function packGroups(
   return packs;
 }
 
-/** Split a batch's usage proportionally to each group's estimated input size. */
-function attributeUsage(
+/**
+ * Split a batch's usage proportionally to each group's estimated input size.
+ *
+ * Exported because the split is part of the cost contract: a caller that wants
+ * per-group accounting outside the parser must get the same numbers.
+ */
+export function attributeUsage(
   groups: readonly SampleGroup[],
   promptTokens: number,
   completionTokens: number,

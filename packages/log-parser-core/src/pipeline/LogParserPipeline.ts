@@ -122,6 +122,18 @@ function mergeLayerConfig(partial: Partial<PipelineLayerConfig>): PipelineLayerC
  * const pipeline = new LogParserPipeline({ llmProvider: myLlm });
  * ```
  */
+/**
+ * Control-plane collaborators.
+ *
+ * They are created together or not at all, so the invariant is structural
+ * instead of being re-checked (and half-defended) on every batch.
+ */
+interface ControlPlaneRuntime {
+  readonly provider: ILLMProvider;
+  readonly partitioner: PartitioningEngine;
+  readonly batcher: BatchLLMParser;
+}
+
 export class LogParserPipeline {
   private readonly drain: DrainDataPlane;
   private readonly config: PipelineLayerConfig;
@@ -132,8 +144,6 @@ export class LogParserPipeline {
 
   // Control plane (wired when an LLM provider is present and enabled)
   private readonly accumulator?: MissAccumulator;
-  private readonly partitioner?: PartitioningEngine;
-  private readonly batcher?: BatchLLMParser;
   private readonly sampler = new EntropyDppSampler();
 
   // Template memory and cost accounting
@@ -205,29 +215,31 @@ export class LogParserPipeline {
     this.ledger = new TokenLedger(pipelineConfig.ledgerCapacity ?? 1000, pipelineConfig.pricing);
     this.budgetGuard = new BudgetGuard(this.config.controlPlane.budget ?? {}, this.ledger);
 
-    const controlPlaneActive =
-      this.llmProvider !== undefined && this.config.controlPlane.enabled === true;
-
-    if (controlPlaneActive) {
+    const provider = this.llmProvider;
+    if (provider && this.config.controlPlane.enabled === true) {
       const partitioning = this.config.controlPlane.partitioning;
-      this.partitioner = new PartitioningEngine(this.embeddingProvider, {
-        method: partitioning.method,
-        epsilon: partitioning.dbscan.epsilon,
-        minPoints: partitioning.dbscan.minPoints,
-        keepNoiseAsSingletons: partitioning.keepNoiseAsSingletons,
-      });
-      this.batcher = new BatchLLMParser(this.llmProvider, this.ledger, {
-        maxGroupsPerCall: this.config.controlPlane.batch.maxClustersPerCall,
-        maxEstimatedTokensPerCall: this.config.controlPlane.batch.maxEstimatedTokensPerCall,
-        selfReflectionIterations: this.config.controlPlane.selfReflection.maxIterations,
-        disableSelfReflection: !this.config.controlPlane.selfReflection.enabled,
-      });
+      const runtime: ControlPlaneRuntime = {
+        provider,
+        partitioner: new PartitioningEngine(this.embeddingProvider, {
+          method: partitioning.method,
+          epsilon: partitioning.dbscan.epsilon,
+          minPoints: partitioning.dbscan.minPoints,
+          keepNoiseAsSingletons: partitioning.keepNoiseAsSingletons,
+        }),
+        batcher: new BatchLLMParser(provider, this.ledger, {
+          maxGroupsPerCall: this.config.controlPlane.batch.maxClustersPerCall,
+          maxEstimatedTokensPerCall: this.config.controlPlane.batch.maxEstimatedTokensPerCall,
+          selfReflectionIterations: this.config.controlPlane.selfReflection.maxIterations,
+          disableSelfReflection: !this.config.controlPlane.selfReflection.enabled,
+        }),
+      };
+
       this.accumulator = new MissAccumulator(
         {
           maxSize: this.config.controlPlane.batch.maxSize,
           maxWaitMs: this.config.controlPlane.batch.maxWaitMs,
         },
-        (batch) => this.processControlBatch(batch),
+        (batch) => this.processControlBatch(batch, runtime),
       );
     }
   }
@@ -244,6 +256,19 @@ export class LogParserPipeline {
         resolve(this.parseSync(logMessage));
       });
     });
+  }
+
+  /**
+   * Queue a miss for the control plane.
+   *
+   * No budget check happens here on purpose: the guard is enforced once, at the
+   * head of {@link processControlBatch}, before partitioning, embedding or any
+   * provider call. Duplicating it here used to make the same refusal countable
+   * twice (once per line, once per batch) and left the two miss paths behaving
+   * differently.
+   */
+  private queueMiss(event: MissEvent): void {
+    this.accumulator?.push(event);
   }
 
   /** Resolve a possibly aliased cluster id to its canonical form. */
@@ -270,13 +295,11 @@ export class LogParserPipeline {
         };
       }
       this.drainMisses++;
-      if (this.accumulator && this.budgetGuard.check(this.totalProcessed).allowed) {
-        this.accumulator.push({
-          logMessage,
-          tokens: this.drain.tokenize(logMessage),
-          timestamp: Date.now(),
-        });
-      }
+      this.queueMiss({
+        logMessage,
+        tokens: this.drain.tokenize(logMessage),
+        timestamp: Date.now(),
+      });
       return {
         logId,
         template: toAbstractTemplate(logMessage),
@@ -310,6 +333,26 @@ export class LogParserPipeline {
 
     this.drainMisses++;
 
+    // Template memory is the authority. Drain can miss an event it has already
+    // accepted when a template was widened by refinement or when the cluster was
+    // evicted; the registry still knows it exactly, and an exact structural match
+    // must never become an LLM call.
+    const remembered = this.registry.matchStrict(logMessage);
+    if (remembered) {
+      this.cacheHits++;
+      if (result.templateId !== remembered.clusterId) {
+        this.clusterAlias.set(result.templateId, remembered.clusterId);
+      }
+      return {
+        logId,
+        template: remembered.typedTemplate,
+        abstractTemplate: remembered.abstractTemplate,
+        templateId: remembered.clusterId,
+        parameters: result.parameters,
+        source: 'cache-hit',
+      };
+    }
+
     // Loose tier: identical structure, different placeholder type. Adopting the
     // known template is cheaper than an LLM call and keeps the event identity.
     const adoptLoose = this.config.controlPlane.looseMatchPolicy === 'adopt';
@@ -330,14 +373,12 @@ export class LogParserPipeline {
       }
     }
 
-    if (this.accumulator) {
-      this.accumulator.push({
-        logMessage,
-        tokens: result.tokens,
-        timestamp: Date.now(),
-        clusterId: result.templateId,
-      });
-    }
+    this.queueMiss({
+      logMessage,
+      tokens: result.tokens,
+      timestamp: Date.now(),
+      clusterId: result.templateId,
+    });
 
     return {
       logId,
@@ -388,8 +429,10 @@ export class LogParserPipeline {
    * packed batch extraction → deterministic post-processing → write-through to
    * Drain + registry.
    */
-  private async processControlBatch(batch: readonly MissEvent[]): Promise<void> {
-    if (!this.llmProvider || !this.partitioner || !this.batcher) return;
+  private async processControlBatch(
+    batch: readonly MissEvent[],
+    runtime: ControlPlaneRuntime,
+  ): Promise<void> {
     this.batches++;
 
     const decision = this.budgetGuard.check(this.totalProcessed);
@@ -415,7 +458,7 @@ export class LogParserPipeline {
     if (cacheMisses.length === 0) return;
 
     // Step 2: partition cache misses into clusters
-    const partitions = await this.partitioner.partition(cacheMisses);
+    const partitions = await runtime.partitioner.partition(cacheMisses);
     if (partitions.length === 0) return;
 
     // Step 3: information-aware sampling per partition
@@ -442,10 +485,10 @@ export class LogParserPipeline {
 
     // Step 4: route to a model, then extract templates in as few calls as possible
     const allSamples = groups.flatMap((group) => group.samples);
-    const provider = this.modelRouter?.select(allSamples) ?? this.llmProvider;
+    const provider = this.modelRouter?.select(allSamples) ?? runtime.provider;
     const batcher =
-      provider === this.llmProvider
-        ? this.batcher
+      provider === runtime.provider
+        ? runtime.batcher
         : new BatchLLMParser(provider, this.ledger, {
             maxGroupsPerCall: this.config.controlPlane.batch.maxClustersPerCall,
             maxEstimatedTokensPerCall: this.config.controlPlane.batch.maxEstimatedTokensPerCall,
@@ -480,37 +523,32 @@ export class LogParserPipeline {
 
     const decision = this.registry.decide(corrected.template);
     let canonicalClusterId: number;
+    let typedTemplate: string;
 
     if (decision.action === 'merge') {
+      // The extracted template refines a known event rather than creating a
+      // second one: widen the existing template and reuse its event id.
       canonicalClusterId = decision.target.clusterId;
-      const mergedTokens = this.drain.tokenize(decision.merged);
-      this.drain.retemplate(canonicalClusterId, mergedTokens);
+      typedTemplate = decision.merged;
       this.registry.register({
         clusterId: canonicalClusterId,
-        typedTemplate: decision.merged,
+        typedTemplate,
         id: decision.target.id,
       });
+      this.drain.retemplate(canonicalClusterId, this.drain.tokenize(typedTemplate));
     } else {
+      typedTemplate = corrected.template;
       const representative = partition[0]!;
       const clusterId = representative.clusterId ?? -1;
       const retemplated = clusterId >= 0 ? this.drain.retemplate(clusterId, tokens) : false;
 
-      if (retemplated) {
-        canonicalClusterId = clusterId;
-      } else {
-        canonicalClusterId = this.drain.registerTemplate(tokens);
-      }
-
-      this.registry.register({
-        clusterId: canonicalClusterId,
-        typedTemplate: corrected.template,
-      });
+      canonicalClusterId = retemplated ? clusterId : this.drain.registerTemplate(tokens);
+      this.registry.register({ clusterId: canonicalClusterId, typedTemplate });
     }
 
-    const registered = this.registry.getByClusterId(canonicalClusterId);
     this.cache.put({
       id: `llm-${canonicalClusterId}`,
-      template: registered?.abstractTemplate ?? toAbstractTemplate(corrected.template),
+      template: toAbstractTemplate(typedTemplate),
       tokens,
     });
 
@@ -544,7 +582,7 @@ export class LogParserPipeline {
 
     for (const [clusterId, logs] of this.clusterLogs) {
       if (logs.length < 4) continue;
-      const drainTemplate = this.resolveClusterTemplate(clusterId);
+      const drainTemplate = this.resolveClusterTemplate(clusterId, logs);
       if (!drainTemplate) continue;
       refinementInputs.push({ logs, drainTemplate });
       clusterIds.push(clusterId);
@@ -574,12 +612,16 @@ export class LogParserPipeline {
     return changedCount;
   }
 
-  /** Resolve the current template string for a drain cluster ID. */
-  private resolveClusterTemplate(clusterId: number): string | null {
+  /**
+   * Resolve the current template string for a drain cluster ID.
+   *
+   * Drain is the authority; the observed-log fallback only runs when the cluster
+   * has been evicted from the miner (bounded cluster counts), and it uses the
+   * cluster's own first log so the template still describes this event.
+   */
+  private resolveClusterTemplate(clusterId: number, logs: readonly string[]): string | null {
     const cluster = this.drain.miner.drain.idToCluster.get(clusterId);
     if (cluster) return cluster.getTemplate();
-    const logs = this.clusterLogs.get(clusterId);
-    if (!logs || logs.length === 0) return null;
     const match = this.drain.match(logs[0]!);
     return match?.template ?? null;
   }

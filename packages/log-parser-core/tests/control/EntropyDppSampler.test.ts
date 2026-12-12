@@ -114,7 +114,11 @@ describe('EntropyDppSampler', () => {
   });
 
   it('handles empty vectors without dividing by zero', () => {
-    const picks = sampler.select(PARTITION, 2, PARTITION.map(() => []));
+    const picks = sampler.select(
+      PARTITION,
+      2,
+      PARTITION.map(() => []),
+    );
     expect(picks.length).toBe(2);
     expect(Number.isNaN(picks[0]!.score)).toBe(false);
   });

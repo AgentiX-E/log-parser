@@ -127,7 +127,9 @@ describe('TemplateCanonicalizer', () => {
   });
 
   it('keeps aggregation identity independent of placeholder type', () => {
-    expect(templateIdentity('User <*> from <IP>')).toBe(templateIdentity('User <*> from <HOSTNAME>'));
+    expect(templateIdentity('User <*> from <IP>')).toBe(
+      templateIdentity('User <*> from <HOSTNAME>'),
+    );
     expect(templateIdentity('User <*> from <IP>')).not.toBe(templateIdentity('User <*> to <IP>'));
   });
 

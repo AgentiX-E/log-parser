@@ -341,3 +341,84 @@ describe('SynLogTemplateRefiner', () => {
     expect(result).toContain('<*>');
   });
 });
+
+describe('SynLogTemplateRefiner refinement', () => {
+  const refiner = new SynLogTemplateRefiner();
+
+  it('skips groups that are too small to compare', () => {
+    const [result] = refiner.refine([
+      { logs: ['Loading config file', 'Loading config file'], drainTemplate: 'Loading <*> file' },
+    ]);
+    expect(result!.changed).toBe(false);
+  });
+
+  it('refines a group with a single distinct sample using heuristics alone', () => {
+    const logs = Array<string>(5).fill('Loading config file');
+    const [result] = refiner.refine([{ logs, drainTemplate: 'Loading config complete' }]);
+
+    expect(result!.refinedTemplate).toBe('Loading config file');
+    expect(result!.changed).toBe(true);
+  });
+
+  it('reports no change when refinement reproduces the drain template', () => {
+    const [result] = refiner.refine([
+      {
+        logs: ['user alice logged in', 'user bob logged in', 'user alice logged in'],
+        drainTemplate: 'user <*> logged in',
+      },
+    ]);
+
+    expect(result!.refinedTemplate).toBe('user <*> logged in');
+    expect(result!.changed).toBe(false);
+  });
+
+  it('drops a constant that one group member does not contain', () => {
+    const [result] = refiner.refine([
+      {
+        logs: [
+          'svc alpha started',
+          'svc beta started',
+          'svc alpha started',
+          'svc beta started',
+          'svc gamma STARTED',
+        ],
+        drainTemplate: 'svc <*> started',
+      },
+    ]);
+
+    // `started` survives the two-sample comparison but the fifth member writes
+    // it in another case, so cross-group verification must demote it.
+    expect(result!.refinedTemplate).not.toContain('started');
+  });
+
+  it('splits a trailing period into its own token', () => {
+    expect(refiner.tokenize('Loading config.')).toEqual(['Loading', ' ', 'config', '.']);
+  });
+
+  it('keeps an interior dot inside its token', () => {
+    expect(refiner.tokenize('config.yaml loaded')).toEqual(['config.yaml', ' ', 'loaded']);
+  });
+
+  it('treats a digit-dominant alphanumeric token as a variable', () => {
+    expect(refiner.isNumber('xyz12345')).toBe(true);
+    expect(refiner.isNumber('abcdefgh1')).toBe(false);
+  });
+
+  it('refines several groups independently and in order', () => {
+    const results = refiner.refine([
+      {
+        logs: ['job a done', 'job b done', 'job a done', 'job b done'],
+        drainTemplate: 'job <*> done',
+      },
+      { logs: Array<string>(4).fill('disk full'), drainTemplate: 'disk capacity' },
+    ]);
+
+    expect(results).toHaveLength(2);
+    expect(results[0]!.refinedTemplate).toBe('job <*> done');
+    expect(results[1]!.refinedTemplate).toBe('disk full');
+  });
+
+  it('returns nothing for no input', () => {
+    expect(refiner.refine([])).toEqual([]);
+  });
+});

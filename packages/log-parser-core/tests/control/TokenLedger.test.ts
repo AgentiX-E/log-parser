@@ -7,11 +7,7 @@
  * claims in the reports depend on.
  */
 import { describe, it, expect } from 'vitest';
-import {
-  BudgetGuard,
-  DEFAULT_MODEL_PRICING,
-  TokenLedger,
-} from '../../src/control/TokenLedger.js';
+import { BudgetGuard, DEFAULT_MODEL_PRICING, TokenLedger } from '../../src/control/TokenLedger.js';
 
 describe('TokenLedger', () => {
   it('starts empty', () => {
@@ -84,7 +80,12 @@ describe('TokenLedger', () => {
 
   it('returns null cost when a model has no price entry', () => {
     const ledger = new TokenLedger(1000, {});
-    ledger.record({ modelId: 'unknown/model', tier: 'batch', promptTokens: 10, completionTokens: 10 });
+    ledger.record({
+      modelId: 'unknown/model',
+      tier: 'batch',
+      promptTokens: 10,
+      completionTokens: 10,
+    });
     expect(ledger.estimatedCostUsd()).toBeNull();
     expect(ledger.costPerThousandLines(1000)).toBeNull();
   });

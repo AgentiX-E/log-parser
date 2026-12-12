@@ -88,10 +88,7 @@ export class BatchEchoProvider extends LongestCommonPrefixProvider implements IB
       variables: [],
       confidence: 0.9,
     }));
-    const totalChars = groups.reduce(
-      (sum, samples) => sum + samples.join('\n').length,
-      0,
-    );
+    const totalChars = groups.reduce((sum, samples) => sum + samples.join('\n').length, 0);
     return {
       templates,
       usage: {
@@ -99,6 +96,43 @@ export class BatchEchoProvider extends LongestCommonPrefixProvider implements IB
         completionTokens: 12 * groups.length,
       },
     };
+  }
+}
+
+/**
+ * A batch provider that answers for the first group only and omits usage.
+ *
+ * Real models do both: they return a short array when a group is unreadable, and
+ * not every gateway reports token usage. The engine has to stay correct.
+ */
+export class SparseBatchProvider extends LongestCommonPrefixProvider implements IBatchLLMProvider {
+  readonly supportsBatching = true as const;
+
+  async extractTemplateBatches(
+    groups: readonly (readonly string[])[],
+  ): Promise<LlmBatchExtractionResult> {
+    const first = groups[0] ?? [];
+    return {
+      templates: [{ template: deriveUnisonTemplate(first), variables: [], confidence: 0.8 }],
+    };
+  }
+}
+
+/** A batch provider that reports no templates at all. */
+export class EmptyBatchProvider extends LongestCommonPrefixProvider implements IBatchLLMProvider {
+  readonly supportsBatching = true as const;
+
+  async extractTemplateBatches(): Promise<LlmBatchExtractionResult> {
+    return { templates: [] };
+  }
+}
+
+/** A provider that rejects with a non-Error value, which real gateways also do. */
+export class NonErrorRejectingProvider implements ILLMProvider {
+  readonly modelId = 'reference/non-error';
+
+  async extractTemplate(): Promise<LlmTemplateResult> {
+    return Promise.reject('gateway returned 502 with an HTML body');
   }
 }
 

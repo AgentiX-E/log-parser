@@ -7,7 +7,11 @@
  */
 import { describe, it, expect } from 'vitest';
 import { LogParserPipeline } from '../../src/pipeline/LogParserPipeline.js';
-import { LongestCommonPrefixProvider, FailingProvider, BatchEchoProvider } from '../support/referenceProvider.js';
+import {
+  LongestCommonPrefixProvider,
+  FailingProvider,
+  BatchEchoProvider,
+} from '../support/referenceProvider.js';
 
 const LOGS = [
   'alpha node 1 ready',
@@ -122,7 +126,12 @@ describe('control plane — budget', () => {
         controlPlane: {
           // Two lines per batch, so the run needs several batches: the first is
           // allowed (nothing spent yet), every later one must be blocked.
-          batch: { maxSize: 2, maxWaitMs: 1000, maxClustersPerCall: 8, maxEstimatedTokensPerCall: 6000 },
+          batch: {
+            maxSize: 2,
+            maxWaitMs: 1000,
+            maxClustersPerCall: 8,
+            maxEstimatedTokensPerCall: 6000,
+          },
           budget: { maxTotalTokens: 1 },
         },
       },
@@ -199,8 +208,17 @@ describe('control plane — batching', () => {
       llmProvider: provider,
       layers: {
         controlPlane: {
-          batch: { maxSize: 50, maxWaitMs: 1000, maxClustersPerCall: 8, maxEstimatedTokensPerCall: 6000 },
-          partitioning: { method: 'single', dbscan: { epsilon: 0.5, minPoints: 3 }, keepNoiseAsSingletons: true },
+          batch: {
+            maxSize: 50,
+            maxWaitMs: 1000,
+            maxClustersPerCall: 8,
+            maxEstimatedTokensPerCall: 6000,
+          },
+          partitioning: {
+            method: 'single',
+            dbscan: { epsilon: 0.5, minPoints: 3 },
+            keepNoiseAsSingletons: true,
+          },
         },
       },
     });
@@ -233,7 +251,19 @@ describe('configuration', () => {
 
   it('takes drain parameters from the layer config', () => {
     const pipeline = new LogParserPipeline({
-      layers: { dataPlane: { enabled: true, drain: { simTh: 0.7, depth: 5, maxChildren: 50, engine: 'Drain', maxClusters: null, extendedMasking: false } } },
+      layers: {
+        dataPlane: {
+          enabled: true,
+          drain: {
+            simTh: 0.7,
+            depth: 5,
+            maxChildren: 50,
+            engine: 'Drain',
+            maxClusters: null,
+            extendedMasking: false,
+          },
+        },
+      },
     });
     expect(pipeline.layerConfig.dataPlane.drain?.simTh).toBe(0.7);
   });

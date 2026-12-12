@@ -9,12 +9,20 @@
 import { describe, it, expect } from 'vitest';
 import {
   BatchLLMParser,
+  attributeUsage,
   estimateTokens,
   packGroups,
   type SampleGroup,
 } from '../../src/control/BatchLLMParser.js';
 import { TokenLedger } from '../../src/control/TokenLedger.js';
-import { BatchEchoProvider, FailingProvider, LongestCommonPrefixProvider } from '../support/referenceProvider.js';
+import {
+  BatchEchoProvider,
+  EmptyBatchProvider,
+  FailingProvider,
+  LongestCommonPrefixProvider,
+  NonErrorRejectingProvider,
+  SparseBatchProvider,
+} from '../support/referenceProvider.js';
 
 const GROUP_A: SampleGroup = {
   partitionId: 0,
@@ -216,5 +224,76 @@ describe('BatchLLMParser', () => {
     const [outcome] = await parser.parseGroups([{ partitionId: 0, samples: [] }]);
     expect(outcome!.template).toBe('');
     expect(outcome!.coverage).toBe(0);
+  });
+});
+
+describe('degraded provider responses', () => {
+  it('leaves groups empty when the batch answers for fewer of them', async () => {
+    const parser = new BatchLLMParser(new SparseBatchProvider(), new TokenLedger(100), {
+      maxGroupsPerCall: 8,
+      disableSelfReflection: true,
+    });
+
+    const outcomes = await parser.parseGroups([GROUP_A, GROUP_B, GROUP_C], {
+      batchId: 'sparse',
+      modelId: 'reference/sparse',
+    });
+
+    expect(outcomes).toHaveLength(3);
+    expect(outcomes[0]!.template).toBe('user <*> login ok');
+    expect(outcomes[1]).toMatchObject({ template: '', variables: [], confidence: 0 });
+    expect(outcomes[1]!.coverage).toBe(0);
+  });
+
+  it('records an empty outcome when the batch returns no templates', async () => {
+    const ledger = new TokenLedger(100);
+    const parser = new BatchLLMParser(new EmptyBatchProvider(), ledger, {
+      maxGroupsPerCall: 8,
+      disableSelfReflection: true,
+    });
+
+    // Two groups are needed to take the batched path at all.
+    const outcomes = await parser.parseGroups([GROUP_A, GROUP_B], {
+      batchId: 'empty',
+      modelId: 'reference/empty',
+    });
+
+    expect(outcomes.map((outcome) => outcome.template)).toEqual(['', '']);
+    expect(ledger.totals.calls).toBe(1);
+  });
+
+  it('treats a missing usage block as zero tokens instead of failing', async () => {
+    const ledger = new TokenLedger(100);
+    const parser = new BatchLLMParser(new SparseBatchProvider(), ledger, {
+      maxGroupsPerCall: 8,
+      disableSelfReflection: true,
+    });
+
+    await parser.parseGroups([GROUP_A, GROUP_B], { batchId: 'b', modelId: 'm' });
+
+    expect(ledger.totals.promptTokens).toBe(0);
+    expect(ledger.totals.completionTokens).toBe(0);
+  });
+
+  it('stringifies a non-Error rejection', async () => {
+    const parser = new BatchLLMParser(new NonErrorRejectingProvider(), new TokenLedger(100), {});
+    const outcomes = await parser.parseGroups([GROUP_A], { batchId: 'b', modelId: 'm' });
+
+    expect(outcomes[0]!.template).toBe('');
+    expect(outcomes[0]!.error).toContain('502');
+  });
+});
+
+describe('usage attribution with empty samples', () => {
+  it('splits usage evenly when every sample is empty', () => {
+    const groups: SampleGroup[] = [
+      { partitionId: 0, samples: [''] },
+      { partitionId: 1, samples: [''] },
+    ];
+    const shares = attributeUsage(groups, 10, 4);
+    expect(shares).toEqual([
+      { promptTokens: 5, completionTokens: 2 },
+      { promptTokens: 5, completionTokens: 2 },
+    ]);
   });
 });
