@@ -210,7 +210,11 @@ export function defaultPipelineConfig(): PipelineLayerConfig {
         depth: 4,
         maxChildren: 100,
         maxClusters: null,
-        extendedMasking: false,
+        // On by default: every published number is produced with the enhanced
+        // chain, and shipping the weaker one made the product score ~35pp of FTA
+        // below its own benchmark. A default that does not match the measurement
+        // is a discrepancy waiting to be discovered by a user.
+        extendedMasking: true,
       },
     },
     controlPlane: {

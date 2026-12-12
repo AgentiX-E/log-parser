@@ -22,11 +22,11 @@ const pipeline = new LogParserPipeline({
 | Option                  |   Default | What it does                                                                     |
 | ----------------------- | --------: | -------------------------------------------------------------------------------- |
 | `engine`                | `'Drain'` | Clustering algorithm.                                                            |
-| `simTh`                 |     `0.4` | Similarity needed to join an existing cluster. Higher = fewer merges.            |
+| `simTh`                 |     `0.7` | Similarity needed to join an existing cluster. Higher = fewer merges.            |
 | `depth`                 |       `4` | Prefix-tree depth (minimum 3).                                                   |
 | `maxChildren`           |     `100` | Fan-out per level.                                                               |
 | `maxClusters`           |    `null` | LRU ceiling on clusters; `null` = unlimited.                                     |
-| `extendedMasking`       |   `false` | Adds `BLOCK_ID`, UUID, PATH, HEX and hostnames. **Recommended for real logs.**   |
+| `extendedMasking`       |    `true` | Adds `BLOCK_ID`, UUID, PATH, HEX and hostnames. On by default: it is worth 35.3pp of macro FTA over 16 corpora. |
 | `disableMasking`        |   `false` | Turns all masking off. Almost always wrong: it costs parsing accuracy.           |
 | `maskingInstructions`   |         — | Your own ordered chain, applied instead of either preset. `[]` means no masking. |
 | `enableAELSimilarity`   |   `false` | Cluster merging by aggregate similarity.                                         |
@@ -45,9 +45,11 @@ const pipeline = new LogParserPipeline({
 > chain wholesale; `extendedMasking` and `disableMasking` are then ignored.
 
 > `simTh` is the single most consequential knob. Measured over 16 Loghub-2.0 corpora, macro
-> FTA is 57.8% at both 0.4 and 0.5, and 59.0% at 0.6: raising it helps because over-merging,
-> not under-merging, is the dominant failure mode. If your logs have many short messages
-> that differ in one word, raise it further.
+> FTA runs 57.8% at 0.4 and 0.5, 59.0% at 0.6, **60.6% at 0.7** (the default) and 61.0% at 0.8.
+> Raising it helps because over-merging, not under-merging, is the dominant failure mode.
+> 0.8 measures highest and is deliberately not the default: OpenSSH holds 60.0% up to 0.80 and
+> collapses to 21.8% at 0.85, so the peak sits on a cliff. If your logs have many short messages
+> that differ in one word, raise it — and check the cluster count, because that cliff is real.
 
 ## Control plane (`layers.controlPlane`)
 

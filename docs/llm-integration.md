@@ -122,6 +122,33 @@ packer refuses to exceed `maxEstimatedTokensPerCall` by splitting the pack. Answ
 an explicit `index` rather than relying on array order, so a model that drops or reorders
 groups produces a detectable misalignment instead of a silent one.
 
+## One answer, many clusters
+
+A partition is a group of misses that looked similar to a clustering heuristic — it is not a
+claim that they are the same event. The model answers once per partition, and the pipeline
+then decides **per cluster** whether that answer applies:
+
+| Cluster | Adopted when | Otherwise |
+| ------- | ------------ | --------- |
+| any | every recorded member of the cluster matches the answer | the cluster keeps its Drain template and its own identity |
+
+Two consequences worth knowing before you tune anything:
+
+- **A refusal is free, a wrong adoption is not.** The rule is one-sided on purpose: accepting
+  an answer cannot narrow a cluster, so an answer the model got wrong costs accuracy only
+  where it verifiably describes the lines. Rejections cost tokens, not quality.
+- **Only answers that cover several clusters can improve grouping.** That is the case worth
+  paying for — one template that unifies two spellings of the same event. If your corpus has
+  one cluster per partition, the control plane cannot help it, and the deterministic engine is
+  the cheaper correct answer.
+
+`pipeline.stats` reports the decision:
+
+```ts
+const { adoptedClusters, refusedClusters, llmCalls } = pipeline.stats;
+// adoptedClusters === 0 after a run means the model contributed nothing on this corpus.
+```
+
 ## Template review
 
 Review answers the question miss resolution cannot: _is this literal really a literal?_
