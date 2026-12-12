@@ -942,6 +942,12 @@ export class LogParserPipeline {
       // Syntax has no key, which is why `"GET` stays and `EventType:`'s value does not.
       const before = rows[0]![position - 1];
       if (before !== undefined && /[:=]$/.test(before)) continue;
+      // Every value must repeat, not just the majority one. Dropping this floor was
+      // measured: Windows +3.3 and Proxifier +7.5, but OpenSSH −4.1, Zookeeper −2.8,
+      // Linux −1.8, Thunderbird −1.4 and Hadoop −1.2 for +0.2pp of macro FTA, i.e. a
+      // few large families traded for many small ones. The case it would have fixed (609
+      // Windows lines sharing one literal, with a single outlier spelling) is a frame
+      // question, not a separation question.
       if ([...values.values()].some((count) => count < MIN_DISCRIMINATOR_MEMBERS)) continue;
 
       this.discriminators.set(clusterId, { position, values: new Set(tokens) });

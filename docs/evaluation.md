@@ -198,6 +198,11 @@ Two candidates were measured and rejected, and the numbers are kept so they are 
   but −1.5pp FTA on Proxifier, because `<*>:<*>` describes the _shape_ of a value rather than
   text the event spells out. The rule now requires exactly one placeholder, which keeps the
   first and refuses the second.
+- **Event separation without the per-value repetition floor**: Windows FTA 73.5 → 76.8 and
+  Proxifier 44.4 → 51.9, but OpenSSH −4.1, Zookeeper −2.8, Linux −1.8, Thunderbird −1.4 and
+  Hadoop −1.2, for +0.2pp of macro FTA. A few large families traded for many small ones, so the
+  floor stays; the case it would have fixed (609 Windows lines sharing one literal with a single
+  outlier spelling) is a frame question rather than a separation question.
 - **Hyphenated lowercase hostnames** (`msra-sa-41` → `<HOSTNAME>`) firing on every `a-b` token:
   −6.2pp macro FTA, because it destroys Proxifier (44.4 → 22.6) and OpenStack (67.5 → 25.8).
   The shipped rule keeps the hyphen _and_ a numeric last segment _and_ an address position;
