@@ -47,8 +47,8 @@
 <text x="684.0" y="361.2" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">AEL</text>
 <circle cx="76.0" cy="287.5" r="6" fill="#1c7ed6" fill-opacity="0.85"/>
 <text x="86.0" y="279.5" font-family="system-ui, sans-serif" font-size="11" fill="#212529">drain-ts (defaults) (43.0%)</text>
-<circle cx="76.0" cy="202.0" r="6" fill="#e8590c" fill-opacity="0.85"/>
-<text x="86.0" y="194.0" font-family="system-ui, sans-serif" font-size="11" fill="#212529">log-parser (Drain only) (64.8%)</text>
+<circle cx="76.0" cy="191.4" r="6" fill="#e8590c" fill-opacity="0.85"/>
+<text x="86.0" y="183.4" font-family="system-ui, sans-serif" font-size="11" fill="#212529">log-parser (Drain only) (67.5%)</text>
 <circle cx="684" cy="12" r="5" fill="#e8590c"/>
 <text x="696" y="16" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">this project</text>
 <circle cx="684" cy="30" r="5" fill="#1c7ed6"/>
