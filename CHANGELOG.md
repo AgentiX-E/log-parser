@@ -4,6 +4,22 @@
 
 ### Changed
 
+- **The default similarity threshold is the measured one (0.7, was 0.4).** Swept over 16
+  Loghub-2.0 corpora with the conformant metrics: 0.4 → 57.8, 0.5 → 57.8, 0.6 → 59.0,
+  0.7 → **60.6**, 0.8 → 61.0, 0.85 → 58.8. 0.8 measures highest and sits on a cliff
+  (OpenSSH 60.0 → 21.8 at 0.85), so the default takes the flat gain. Deterministic macro
+  becomes GA 81.7 / PA 55.2 / FTA 60.6 at zero tokens.
+- **`extendedMasking` is on by default.** Every published number was produced with the
+  enhanced chain while the shipped default was the basic one — worth 35.3pp of macro FTA.
+  With the basic chain a template containing `host:port` split into three clusters,
+  because the port was masked before the hostname rule could see the whole address.
+- **A model answer is adopted per cluster, not per partition.** A partition is a
+  similarity guess; writing one answer into all of its clusters asserted an identity the
+  evidence never supported, and measured −14.4pp on HDFS. A cluster now adopts the answer
+  only when every member the pipeline recorded is explained by it, so a wrong merge can
+  fail to help but cannot destroy an event Drain got right. `stats.adoptedClusters` and
+  `stats.refusedClusters` report the decision.
+
 - **`dataPlane.drain.maskingInstructions` actually applies.** The field did not exist on
   `DrainDataPlaneConfig`, so a caller's curated chain was silently dropped and the preset
   ran instead. It now takes precedence over `extendedMasking` and `disableMasking`, and an
@@ -33,22 +49,35 @@
 - **Benchmark stages are explicit.** The paid stage runs on `workflow_dispatch` with
   `run_llm: true`; pushes and pull requests run the zero-token stage only.
 
-### Added
-
-- `benchmark/masking-ablation.ts` — removes one masking rule at a time and re-scores all
-  16 corpora, so every rule in the chain is justified by measurement rather than by
-  intuition. Numbers in `docs/` and this file come from it.
-- `renderAccuracyCostChart` — accuracy against token cost as a self-contained SVG, with
-  undisclosed cost kept in a separate gutter instead of being guessed.
-
 ### Fixed
 
+- **A compiled template regex is refcounted.** Two clusters can hold the same template;
+  replacing one deleted the regex the other still needed, and the next lookup threw
+  `Cannot read properties of undefined (reading 'matchStrict')`.
+- **The WV post-processing rule no longer corrupts adjacent placeholders.** Its word class
+  matched the `*>` of a preceding placeholder, rewriting `<*><*>` into `<` + `<*>`, a
+  template that matches nothing. LogBatcher's DV rule is deleted with it: unreachable once
+  WV consumes `delim<*>`.
 - `pnpm audit` 102 advisories → 0. `natural` and `kuromoji` were declared and never
   imported; `nodejieba` was declared and unusable whenever its native build was skipped,
   and it dragged in `node-pre-gyp → tar/glob/rimraf`.
 - `ChineseTokenizer.getBackend()` reported `native` whenever `require('nodejieba')`
   succeeded, which is the case even when the compiled binding is missing. Availability is
   now decided by performing a segmentation.
+
+### Added
+
+- `controlPlaneLayers`, `DEFAULT_TUNING` and `FULL_SWITCHES` — the control-plane
+  configuration the benchmark runs is now a pure, tested function instead of object
+  literals inside the runner, so "the knob did not matter" can be distinguished from
+  "the knob was never applied".
+- Four tuning sweeps in the benchmark (`epsilon` 0.3 and 0.7, three samples per group,
+  sixteen groups per call) so the defaults are defended against their neighbours.
+- `benchmark/masking-ablation.ts` — removes one masking rule at a time and re-scores all
+  16 corpora, so every rule in the chain is justified by measurement rather than by
+  intuition. Numbers in `docs/` and this file come from it.
+- `renderAccuracyCostChart` — accuracy against token cost as a self-contained SVG, with
+  undisclosed cost kept in a separate gutter instead of being guessed.
 
 ## [1.0.0] — 2026-08-04
 
