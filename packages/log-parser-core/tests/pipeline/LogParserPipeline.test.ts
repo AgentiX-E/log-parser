@@ -103,6 +103,22 @@ describe('LogParserPipeline', () => {
       expect(pipeline.typeClassifier).toBeUndefined();
     });
 
+    it('accumulates granularity samples and exposes the calibration once it converges', () => {
+      // The human-in-the-loop path: no model, no batch, just samples the caller marked as
+      // correct. It has to reach the calibrator the pipeline actually uses, or a
+      // calibration request silently does nothing.
+      const pipeline = new LogParserPipeline();
+      expect(pipeline.granularityConfig).toBeNull();
+
+      const samples = Array.from({ length: 40 }, (_unused, index) => ({
+        log: `User user${index} logged in from 10.0.0.${index}`,
+        expectedTemplate: 'User <*> logged in from <*>',
+      }));
+      pipeline.calibrateGranularity(samples);
+
+      expect(pipeline.granularityConfig).not.toBeNull();
+    });
+
     it('returns layerConfig with defaults', () => {
       const pipeline = new LogParserPipeline();
       expect(pipeline.layerConfig.dataPlane.enabled).toBe(true);

@@ -74,6 +74,22 @@ describe('LogParserPipeline — event separation', () => {
     expect(run.stats.eventsSeparated).toBe(0);
   });
 
+  it('separates on the one closed vocabulary when the other varying position is open', () => {
+    // The OpenSSH shape: one method per line, one user name per line. The user name has 52
+    // spellings — a value — while the method is a two-word vocabulary, so the method is the
+    // only position that can be a discriminator.
+    const log = (method: string, user: string): string =>
+      `Failed ${method} for invalid user ${user} from 10.0.0.7 port 52311 ssh2`;
+    const users = Array.from({ length: 12 }, (_unused, index) => `user${index}`);
+    const lines = [...users.map((user) => log('password', user)), log('none', 'user0')];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(1);
+    expect(run.match(log('password', 'user3'))?.abstractTemplate).toContain('Failed password');
+    expect(run.match(log('none', 'user0'))?.abstractTemplate).toContain('Failed none');
+  });
+
   it('refuses a vocabulary too wide to be a discriminator', () => {
     const lines = Array.from({ length: 20 }, (_unused, index) => `shard ${index} replied ok`);
     const run = pipeline();
@@ -87,6 +103,40 @@ describe('LogParserPipeline — event separation', () => {
       ...Array.from({ length: 8 }, () => 'shard a replied ok'),
       'shard b replied ok',
       'shard c replied ok',
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(0);
+  });
+
+  it('separates on one value that is seen once, because one line is not evidence', () => {
+    // The Windows shape: 608 lines name one client, one line names another. The floor
+    // exists to stop a *distribution* being called a discriminator; a single sighting is
+    // the opposite of a distribution, and refusing it costs every other line its
+    // literal.
+    const lines = [
+      ...Array.from(
+        { length: 12 },
+        () => 'Session: 3f2a_1 initialized by client WindowsUpdateAgent.',
+      ),
+      'Session: 3f2a_1 initialized by client SPP.',
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(1);
+    expect(run.match(lines[0]!)?.abstractTemplate).toContain('WindowsUpdateAgent.');
+    expect(run.match(lines[12]!)?.abstractTemplate).toContain(' SPP.');
+  });
+
+  it('still refuses a value seen twice, which is a distribution and not an outlier', () => {
+    // One singleton is admissible; a value with a peer is not. `shard b` twice is a
+    // small vocabulary the log really uses, and splitting there costs the eight lines
+    // that agree.
+    const lines = [
+      ...Array.from({ length: 8 }, () => 'shard a replied ok'),
+      ...Array.from({ length: 2 }, () => 'shard b replied ok'),
     ];
     const run = pipeline();
     run.parseBatch(lines);

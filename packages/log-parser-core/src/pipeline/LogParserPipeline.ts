@@ -53,6 +53,9 @@ import { defaultPipelineConfig } from './types.js';
 const MAX_MEMBERS_PER_CLUSTER = 32;
 
 /** Lines kept per cluster as evidence for discriminator detection. */
+/** Any placeholder span inside a token: `<IP>`, `<*>`, `<BLOCK_ID>`. */
+const PLACEHOLDER_SPAN = /<[A-Za-z_*]+>/;
+
 const MAX_DISCRIMINATOR_EVIDENCE = 4096;
 
 /** Occurrences a discriminator value needs before it is trusted. */
@@ -931,16 +934,26 @@ export class LogParserPipeline {
         }
         if (values.size > 1) varying.push({ position, values });
       }
-      if (varying.length !== 1) continue;
+      // One position must be a closed vocabulary and every other varying position must be
+      // open. A cluster can hold both: OpenSSH's `Failed <method> for invalid user <name>`
+      // carries 127 `password` and one `none` at the method, and 52 spellings at the user.
+      // The name is a value — 52 spellings is not a vocabulary — so the method is the only
+      // candidate, and refusing the pair costs all 127 lines.
+      //
+      // Two closed positions stay ambiguous and are refused: `task 0 step 5` against
+      // `task 1 step 5` is a value at each of them, and nothing in the tokens says which
+      // one the event is about.
+      const closed = varying.filter((entry) => entry.values.size <= MAX_DISCRIMINATOR_VALUES);
+      if (closed.length !== 1) continue;
 
-      const { position, values } = varying[0]!;
-      if (values.size > MAX_DISCRIMINATOR_VALUES) continue;
+      const { position, values } = closed[0]!;
       const tokens = [...values.keys()];
       // A value the masker already replaced is a value: `(uid=<NUM>)` and
       // `LOGIN(uid=<NUM>)` would be a structural split, and relaxing this to compare
       // skeletons was measured at PA 78.1 → 78.0 (Mac −0.1) with no corpus gaining, so
       // the stricter rule is the one that ships.
-      if (tokens.some((token) => isPlaceholder(token, this.lexicon))) continue;
+      const isValue = tokens.some((token) => isPlaceholder(token, this.lexicon));
+      const carriesValue = tokens.some((token) => PLACEHOLDER_SPAN.test(token));
       // A literal that belongs to a key is a value, not a discriminator: the
       // annotation writes `EventType: <*>`, not `EventType: CONTAINER_REMOTE_LAUNCH`.
       // Syntax has no key, which is why `"GET` stays and `EventType:`'s value does not.
@@ -948,11 +961,37 @@ export class LogParserPipeline {
       if (before !== undefined && /[:=]$/.test(before)) continue;
       // Every value must repeat, not just the majority one. Dropping this floor was
       // measured: Windows +3.3 and Proxifier +7.5, but OpenSSH −4.1, Zookeeper −2.8,
-      // Linux −1.8, Thunderbird −1.4 and Hadoop −1.2 for +0.2pp of macro FTA, i.e. a
-      // few large families traded for many small ones. The case it would have fixed (609
-      // Windows lines sharing one literal, with a single outlier spelling) is a frame
-      // question, not a separation question.
-      if ([...values.values()].some((count) => count < MIN_DISCRIMINATOR_MEMBERS)) continue;
+      // Linux −1.8, Thunderbird −1.4 and Hadoop −1.2 for +0.2pp of macro FTA, because a
+      // position carrying a *value distribution* got split.
+      //
+      // There is one shape the floor is wrong about: **one literal and one outlier**.
+      // Windows writes `Session: … initialized by client WindowsUpdateAgent.` 608 times
+      // and names a different client once, and refusing to separate there costs all 608
+      // lines their literal and their grouping. A single sighting is the opposite of a
+      // distribution, so a two-spelling position admits it:
+      //
+      // | spelling counts | reading                                     | verdict  |
+      // |-----------------|---------------------------------------------|----------|
+      // | 608 / 1         | a literal, and one line that is not evidence | separate |
+      // | 8 / 2           | a two-word vocabulary                        | refuse   |
+      // | 43 / 43 / 36 / 1| a vocabulary, plus an outlier                | refuse   |
+      //
+      // The last row is measured, not hypothetical: Linux's `session closed for user …`
+      // separates into four spellings and costs 122 of its 123 lines (PA 46.2 → 40.1), so
+      // an outlier is only admissible when it is the *only* alternative spelling.
+      const counts = [...values.values()].sort((left, right) => right - left);
+      const singleOutlier =
+        counts.length === 2 && counts[1] === 1 && counts[0]! >= MIN_DISCRIMINATOR_MEMBERS;
+      if (singleOutlier) {
+        // The looser floor is paid for with a stricter token test: a literal that carries
+        // a placeholder is a value with structure (`rhost=<IP>`, `<IP>`, `<IP>:<NUM>`), and
+        // `rhost=<IP>` against one `rhost=<HOSTNAME>` is two maskings of one value, not an
+        // event difference.
+        if (isValue || carriesValue) continue;
+      } else {
+        if (isValue) continue;
+        if (counts.some((count) => count < MIN_DISCRIMINATOR_MEMBERS)) continue;
+      }
 
       this.discriminators.set(clusterId, { position, values: new Set(tokens) });
       separated++;
