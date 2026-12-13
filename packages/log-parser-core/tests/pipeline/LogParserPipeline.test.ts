@@ -65,6 +65,41 @@ describe('LogParserPipeline', () => {
       expect(result!.template).toContain('<IP>');
     });
 
+    it('recognises the line it parsed when the template wildcard carries an affix', () => {
+      // Frame completion narrows Drain's `<*>` back to `<*>,` — the comma every member
+      // shares. Drain's matcher counts a position as a parameter only when the token is
+      // exactly `<*>` (it does not read a placeholder inside a token), so the cluster
+      // stops admitting its own members and `match()` answered null for a line
+      // `parse()` had just templated.
+      const pipeline = new LogParserPipeline();
+      const lines = [
+        'release:lock=189667585, flg=0x0, tag="*launch*", name=android", ws=WorkSource{10113}, uid=1000, pid=1702',
+        'release:lock=62617001, flg=0x0, tag="WindowManager", name=android", ws=WorkSource{10114}, uid=1000, pid=1702',
+        'release:lock=226887582, flg=0x0, tag="SCREEN_FROZEN", name=android", ws=null, uid=1000, pid=1702',
+      ];
+      const parsed = pipeline.parseBatch(lines);
+
+      const same = pipeline.match(lines[0]!);
+      expect(same).not.toBeNull();
+      expect(same!.source).toBe('shape-recall');
+      expect(same!.templateId).toBe(parsed[0]!.templateId);
+      expect(same!.template).toContain('<*>,');
+
+      // A tag the cluster has never seen is the same event.
+      expect(
+        pipeline.match(
+          'release:lock=999, flg=0x0, tag="INPUT_METHOD", name=android", ws=null, uid=1000, pid=1702',
+        )?.templateId,
+      ).toBe(parsed[0]!.templateId);
+
+      // A different statement is still unknown.
+      expect(
+        pipeline.match(
+          'acquire:lock=189667585, flg=0x0, tag="*launch*", name=android", ws=null, uid=1000, pid=1702',
+        ),
+      ).toBeNull();
+    });
+
     it('has undefined llm/embedding when not injected', () => {
       const pipeline = new LogParserPipeline();
       expect(pipeline.llm).toBeUndefined();

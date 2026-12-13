@@ -7,6 +7,16 @@ export type DataPlaneChangeType = 'cluster_created' | 'cluster_template_changed'
 export interface DrainResult {
   /** The kind of match result. */
   readonly kind: 'match' | 'miss';
+  /**
+   * The cluster's template had to change to admit this line.
+   *
+   * Distinct from {@link kind}: a widened cluster is still a match, so the parsed
+   * template is the *new* one, and any structural index built from the previous
+   * template is stale. `drain-ts` reports this as `cluster_template_changed`; without
+   * it the two cases are indistinguishable and a cached shape silently keeps a
+   * wildcard that no longer describes the cluster.
+   */
+  readonly widened: boolean;
   /** Cluster ID assigned to this log message. */
   readonly templateId: number;
   /** The current template string of the assigned cluster. */
@@ -57,6 +67,8 @@ export interface LogTemplate {
  * - `llm-extracted` — the template was produced by the LLM control plane.
  * - `template-loose` — structure matched an existing template but a placeholder
  *   type did not; adopted per `looseMatchPolicy`.
+ * - `shape-recall` — a template in the data plane itself admits the line structurally,
+ *   at a position Drain's matcher could not read (see `ShapeMemory`).
  */
 export type ParseSource =
   | 'drain-strict'
@@ -64,6 +76,7 @@ export type ParseSource =
   | 'drain-synlog'
   | 'cache-hit'
   | 'template-loose'
+  | 'shape-recall'
   | 'llm-extracted';
 
 /** Final parsed log result returned to consumers. */

@@ -326,6 +326,7 @@ export class DrainDataPlane {
 
     return {
       kind: result.changeType === 'cluster_created' ? 'miss' : 'match',
+      widened: result.changeType === 'cluster_template_changed',
       templateId: result.clusterId,
       template: result.templateMined,
       parameters: params,

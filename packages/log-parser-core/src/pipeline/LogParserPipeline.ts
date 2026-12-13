@@ -33,6 +33,7 @@ import { AdaptiveTemplateCache } from '../cache/AdaptiveTemplateCache.js';
 import { TemplateRegistry, type RegisteredTemplate } from '../cache/TemplateRegistry.js';
 import { GranularityCalibrator } from '../granularity/GranularityCalibrator.js';
 import type { GranularityConfig } from '../granularity/GranularityDistance.js';
+import { ShapeMemory } from './ShapeMemory.js';
 import { toAbstractTemplate } from '../templating/TemplateCanonicalizer.js';
 import { enrichTemplateTokens } from '../templating/TemplateFrame.js';
 import type { PlaceholderLexicon } from '../templating/PlaceholderLexicon.js';
@@ -261,6 +262,19 @@ export class LogParserPipeline {
    * cluster, because that template is the model's, not this stage's.
    */
   private readonly frameBase = new Map<number, readonly string[]>();
+  /**
+   * The data plane's own templates, matched structurally.
+   *
+   * `match()` had two tiers and both read *memory*: the registry (templates an adoption
+   * path wrote) and Drain's matcher (which accepts a wildcard only where the line holds
+   * a mask token). Neither can recognise a cluster whose wildcard stands where the masker
+   * left a literal, so `parse()` returned a template for 33 of 32,000 Loghub-2.0 lines
+   * that `match()` called unknown. This is the third tier, and it is the only one that
+   * reads the data plane's templates rather than its memory.
+   */
+  private readonly shapeMemory: ShapeMemory;
+  /** Bumped whenever a cluster is created or its template changes. */
+  private shapeRevision = 0;
   private refusedClusters = 0;
   private reviewCollisions = 0;
   private reviewUnsupported = 0;
@@ -313,6 +327,7 @@ export class LogParserPipeline {
     };
     this.drain = new DrainDataPlane(drainConfig);
     this.lexicon = this.drain.placeholderLexicon;
+    this.shapeMemory = new ShapeMemory({ lexicon: this.lexicon });
     this.registry = new TemplateRegistry({
       lexicon: this.lexicon,
       tokenize: (text: string) => this.drain.tokenize(text),
@@ -461,6 +476,9 @@ export class LogParserPipeline {
     }
 
     const result = this.drain.train(text);
+    // A cluster that was created, or whose template had to change to admit this line,
+    // is a template the structural tier has not seen yet.
+    if (result.kind === 'miss' || result.widened) this.shapeRevision += 1;
 
     this.rememberMember(result.templateId, matchText);
 
@@ -575,7 +593,25 @@ export class LogParserPipeline {
     }
 
     const match = this.drain.match(text);
-    if (!match) return null;
+    if (!match) {
+      // Memory declined and the data plane's matcher missed — and that matcher misses
+      // more than memory does, because it requires a wildcard position to hold a *mask
+      // token*: a template token that carries a placeholder inside it (`<*>,`,
+      // `bytes<*>sent`) is compared as literal text against the value, so the cluster
+      // refuses the very lines that widened it. Structure is the only tier left, and
+      // the only one that reads the data plane's own templates rather than its memory.
+      this.shapeMemory.refresh(this.shapeRevision, this.drain.shapes());
+      const shape = this.shapeMemory.recall(this.drain.normalize(text));
+      if (!shape) return null;
+      return {
+        logId: String(this.nextLogId++),
+        template: shape.template,
+        abstractTemplate: toAbstractTemplate(shape.template, { lexicon: this.lexicon }),
+        templateId: this.canonicalId(shape.clusterId),
+        parameters: [],
+        source: 'shape-recall',
+      };
+    }
     const canonical = this.canonicalId(match.templateId);
     return {
       logId: String(this.nextLogId++),
@@ -1447,6 +1483,9 @@ export class LogParserPipeline {
     const state = JSON.parse(json) as Record<string, unknown>;
     if (Array.isArray(state.drainSnapshot)) {
       this.drain.loadSnapshot(new Uint8Array(state.drainSnapshot as number[]));
+      // A snapshot replaces every cluster at once, so the structural index built from
+      // the previous ones describes nothing that still exists.
+      this.shapeRevision += 1;
     }
 
     const registry = state.registry as
