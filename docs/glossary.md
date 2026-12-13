@@ -198,6 +198,10 @@ as a call target (`IOThunderboltSwitch<0>(0x0)::listenerCallback`), a `jvm_` wor
 file name a host-name rule must not claim (`idotransportmgr.cpp`). The parenthesis is the licence;
 the `::` separator on its own is _not_, which is why `CCFile::captureLogRun` stays literal.
 
+**Selector index** — the `__73` in `__73-[NetworkAnalyticsEngine …]_block_invoke`. It belongs to the
+method name, so the annotation writes `<*>-[…]`. The `-[` bracket is the licence; an underscored
+number anywhere else is still `<NUM>`.
+
 **Ablation** — running the same system with exactly one mechanism switched off, so that
 mechanism's contribution is a measured number instead of a claim.
 

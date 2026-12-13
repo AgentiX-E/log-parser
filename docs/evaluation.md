@@ -859,10 +859,19 @@ value on its own: the annotation keeps `CCFile::captureLogRun` on 53 Mac lines a
 positions won against 287 lost. What the annotation does mask is the name when the token _is_ a call,
 and the parenthesis is the discriminator that says so.
 
-Worth, measured against the engine without the reading: **PA 89.3812 → 89.8531, PTA 81.0628 →
-81.3499, RTA 81.1431 → 81.4330, FTA 80.9818 → 81.2701**, GA and FGA unchanged at 96.3625 / 92.2749.
-Mac PA 66.60 → 71.35 and FTA 63.25 → 64.46, Hadoop PA 95.85 → 96.90 and FTA 74.36 → 76.92, BGL PA
-96.70 → 98.45 and FTA 84.44 → 85.23; **the other thirteen corpora are bit-identical**.
+Worth, measured one switch at a time:
+
+| Switch off                   |      PA |     PTA |     RTA |     FTA | GA / FGA          |
+| ---------------------------- | ------: | ------: | ------: | ------: | ----------------- |
+| `engine` (both on)           | 89.9031 | 81.3692 | 81.4513 | 81.2889 | 96.3625 / 92.2749 |
+| `engine-no-value-namespaces` | 89.4312 | 81.0821 | 81.1614 | 81.0006 | 96.3625 / 92.2749 |
+| `engine-no-objc-selector`    | 89.8531 | 81.3499 | 81.4330 | 81.2701 | 96.3625 / 92.2749 |
+| delta, namespace reading     | +0.4719 | +0.2871 | +0.2899 | +0.2883 | ±0                |
+| delta, selector index        | +0.0500 | +0.0193 | +0.0183 | +0.0188 | ±0                |
+
+Per corpus, the namespace reading takes Mac PA 67.40 → 71.35 and FTA 63.55 → 64.46, Hadoop PA 95.85
+→ 96.90 and FTA 74.36 → 76.92, BGL PA 96.70 → 98.45 and FTA 84.44 → 85.23; the selector index adds
+Mac PA 71.35 → 72.15 and FTA 64.46 → 64.76. **Every other corpus is bit-identical under both.**
 
 Three more readings were measured in the same round and **refused**, and the numbers are why:
 
@@ -890,7 +899,7 @@ with one wildcard per token, and the rest need an annotation that no member line
 | ------------ | --------: | --------: | -----: | -----: |
 | Linux        |       954 |        43 |  52.3% |  77.6% |
 | Proxifier    |       949 |         2 |  52.5% |  77.8% |
-| Mac          |       573 |       521 |  71.4% |  64.5% |
+| Mac          |       557 |       505 |  72.2% |  64.8% |
 | Android      |       298 |       266 |  85.1% |  68.2% |
 | Thunderbird  |       126 |       111 |  93.7% |  66.4% |
 | HPC          |       111 |       105 |  94.5% |  78.7% |
@@ -903,9 +912,9 @@ with one wildcard per token, and the rest need an annotation that no member line
 | Spark        |        13 |        13 |  99.4% |  75.8% |
 | OpenSSH      |         5 |         3 |  99.8% |  88.5% |
 | HDFS, Apache |         0 |         0 | 100.0% | 100.0% |
-| **All**      | **3,247** | **1,266** |        |        |
+| **All**      | **3,231** | **1,250** |        |        |
 
-**1,266 of 3,247 wrong lines (39.0%) are reachable**, and the split between the two error taxonomies
+**1,250 of 3,231 wrong lines (38.7%) are reachable**, and the split between the two error taxonomies
 is exact rather than approximate — the cross-tab is printed by the tool itself
 (`benchmark/results/reachability.md`), so it cannot drift from the score:
 
@@ -914,12 +923,13 @@ is exact rather than approximate — the cross-tab is printed by the tool itself
 | `shape`      | 1,978 |     **0** | the annotation drops text no member line has, or writes a field narrower than the line |
 | `over-mask`  |   448 |   **448** | a name the annotation keeps that masking replaced                                      |
 | `under-mask` |   146 |   **146** | a literal masking kept that the annotation replaced                                    |
-| `literal`    |   675 |   **672** | the same number of tokens, a different literal frame                                   |
+| `literal`    |   659 |   **656** | the same number of tokens, a different literal frame                                   |
 
 The second table is the same tool at the current commit; the first is history. At `8d45a6e` the same
 ledger read 1,590 of 3,571, and the 173 lines the closer fixed are exactly the drop in `literal`
-(975 → 805) with `shape` untouched. The namespace reading moved the other two under-mask and
-over-mask buckets and `literal` again (805 → 675) — 151 lines, and `shape` still untouched at 1,978.
+(975 → 805) with `shape` untouched. The namespace and selector readings moved the other two
+under-mask and over-mask buckets and `literal` again (805 → 659) — 167 lines, and `shape` still
+untouched at 1,978.
 
 The three that fall outside are the annotations that _invent_ a wildcard rather than drop one: Mac
 writes `-_continuousScroll` as `<*>-_continuousScroll`, and Android writes an empty `vibrate=[]` as

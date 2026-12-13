@@ -14,11 +14,27 @@
   licenses the two new rules is the **call**, not the separator: 53 Mac lines keep
   `CCFile::captureLogRun` literal, so a blanket "the `::` qualifier is a value" rule stays refused.
   Worth **PA 89.3812% → 89.8531%, PTA 81.0628% → 81.3499%, FTA 80.9818% → 81.2701%**, GA and FGA
-  unchanged at 96.3625 / 92.2749; Mac PA 66.60 → 71.35 and FTA 63.25 → 64.46, Hadoop PA +1.05, BGL
+  unchanged at 96.3625 / 92.2749; Mac PA 67.40 → 71.35 and FTA 63.55 → 64.46, Hadoop PA +1.05, BGL
   PA +1.75, thirteen corpora bit-identical. Ablated in CI as `engine-no-value-namespaces`
   (`benchmark/results/annotation-conventions.*`), with `PRE_NAMESPACE_INSTRUCTIONS` rebuilding the
   two changed patterns rather than sharing them — a test asserts the two chains differ in exactly
   these four positions.
+
+- **The selector index belongs to the method name.** Mac writes `__73-[NetworkAnalyticsEngine
+observeValueForKeyPath:…]_block_invoke` and its annotation is `<*>-[…]` on all 26 lines that carry
+  one; `NUM` claimed only the digits and left `__` in front, a template no oracle contains. The
+  lookahead on `-[` is the licence — Objective-C's method-signature bracket — so an underscored
+  number anywhere else keeps the numeric reading. Worth **PA 89.8531% → 89.9031%, FTA 81.2701% →
+  81.2889%**, GA unchanged, Mac PA 71.35 → 72.15, every other corpus bit-identical. Ablated as
+  `engine-no-objc-selector`.
+
+- **A refusal now carries a verdict.** `annotation-claims` prints one per claim — `refused` while the
+  annotation reads the position the other way, `reversed` when the reading was implemented and lost at
+  the template level despite winning at the position level, `reopen` when a refused ratio flips — and
+  `--strict` fails the CI job on the last one. The two `reversed` rows carry the ablation that reversed
+  them (a keyed `null`, Android template F1 −0.58pp; a keyed decimal, macro +0.014pp by splitting the
+  corpora against themselves), so the table can no longer announce a reopen for a reading that has
+  already been priced.
 
 - **The structured bracket is closed as a mechanism, and two near-misses are recorded.** The last
   open candidate in the reachability ledger was a bracket whose interior is a structure rather than a
