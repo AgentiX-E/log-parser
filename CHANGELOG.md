@@ -4,6 +4,24 @@
 
 ### Added
 
+- **One dissenting line is not evidence.** Drain generalizes a position as soon as a new line
+  differs there, so a single line out of 609 replaced a literal the other 608 shared with `<*>`
+  — and the cluster then described two events, which costs grouping as well as parsing. Separation
+  now admits a position whose only alternative spelling is one line, provided the literal is
+  placeholder-free (a token carrying `<IP>` is a value, not structure) and each of the other
+  spellings repeats. Measured: **Windows GA 69.5% → 99.9%, PA 68.1% → 98.6%**, macro GA
+  86.4% → 88.7%, PA 83.5% → 85.8%, no corpus lower. The guard is the whole difference from the
+  dominant-literal variant refused in the previous release (OpenSSH −19.1pp then, +6.4pp now).
+- **One closed vocabulary beside an open one is still a discriminator.** `Failed <method> for
+  invalid user <name>` carries a two-word vocabulary at the method and 52 spellings at the name;
+  refusing the pair because *two* positions vary cost all 127 lines their literal. A position that
+  is the only closed vocabulary among open ones now separates: **OpenSSH PA 92.8% → 99.2%, GA
+  92.7% → 99.6%**.
+- **A subsystem id keeps its vendor namespace.** `com.apple.icloud.fmfd.heartbeat:` is
+  `com.apple.` plus a lower-case entity, and the hostname rule used to claim the whole token.
+  `LOGGER` frames it, while a capitalised entity stays with `NAMESPACE` and a bare one with
+  `HOSTNAME`. Measured: **Mac PA 61.1% → 64.3%**, macro PA 85.8% → 86.0%, no other corpus matches
+  the rule.
 - **A bundle id keeps its vendor namespace.** `com.apple.Safari.SafeBrowsing.Update` is
   `com.apple.` plus a value, and the chain masked the whole token, so 131 Mac lines lost the
   literal their annotation keeps. `NAMESPACE` frames the suffix — a `com.<vendor>.` prefix

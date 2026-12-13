@@ -108,7 +108,7 @@ numbers this project compares itself to, and the reason each one is admissible:
 | UniParser                      | WWW'22  | Loghub-2k  | 71.6% | 73.0% | 31.7%     | LILAC Table 3          |
 | LogPPT                         | ICSE'23 | Loghub-2k  | 61.2% | 73.6% | 47.8%     | LILAC Table 3          |
 | LILAC                          | FSE'24  | Loghub-2k  | 92.7% | 84.2% | 81.0%     | LILAC Table 3          |
-| **log-parser (deterministic)** | —       | 16 corpora | 86.4% | 83.5% | **73.5%** | this harness, 0 tokens |
+| **log-parser (deterministic)** | —       | 16 corpora | 88.7% | **86.0%** | **73.9%** | this harness, 0 tokens |
 
 > **Why the deterministic baseline moved by 0.1pp.** Abstraction used to rewrite _any_
 > angle-bracketed token to `<*>`, so a literal `<ok>` became a wildcard on both sides of the
@@ -172,10 +172,10 @@ actionable rather than descriptive:
 | Kind         | Wrong lines at 63.3% PA |   Now | Reading                                                       |
 | ------------ | ----------------------: | ----: | ------------------------------------------------------------- |
 | `shape`      |                   3,180 | 2,163 | the value spans several whitespace tokens; no threshold helps |
-| `over-mask`  |                   5,300 | 1,417 | a literal the event keeps was replaced by a wildcard          |
-| `literal`    |                   2,216 | 1,440 | two aligned literals disagree                                 |
+| `over-mask`  |                   5,300 |   671 | a literal the event keeps was replaced by a wildcard          |
+| `literal`    |                   2,216 | 1,439 | two aligned literals disagree                                 |
 | `under-mask` |                   1,043 |   271 | a value was kept as a literal                                 |
-| **total**    |                  11,739 | 5,291 | out of 32,000 scored lines                                    |
+| **total**    |                  11,739 | 4,544 | out of 32,000 scored lines                                    |
 
 One behaviour is deliberately _not_ in this taxonomy: `match()` can return `null` for a line
 the batch just parsed (33 of 32,000 lines, 31 Android / 2 Linux). The data plane's matcher
@@ -199,6 +199,8 @@ Two mechanisms produced that, both deterministic and both measured one at a time
 | **`BRACKET_ID` mask**                                  | mask the identifier _inside_ square brackets with zero-width boundaries, so `[Thunderbird_A8]` becomes `[<BRACKET_ID>]` and reads as `[<*>]` — the brackets survive, the value does not                                                                                                 | PA 67.4 → 72.4, FTA 68.2 → 68.8, no corpus lower                                          |
 | **Param binning**                                      | drain-ts's root-layer param-count binning, off by default upstream                                                                                                                                                                                                                      | FTA +0.7 (Proxifier +7.4, OpenStack −0.9)                                                 |
 | **`HYPHEN_HOST` mask**                                 | a node name with no domain (`msra-sa-41`, `mesos-slave-07`) is one value when it stands in an address position, so 623 `literal` lines stop being literals                                                                                                                              | PA 72.4 → 74.4, FTA 68.8 → 69.0, Hadoop PA 35.3 → 66.4                                    |
+| **Asymmetric evidence** (`consolidate()`)              | one dissenting line cannot generalize a position the other members agree on — `WindowsUpdateAgent.` ×608 against `SPP.` ×1 — and one closed vocabulary may be separated even when another position varies, as long as that other position is _open_ (52 user names) rather than a second vocabulary | PA 83.5 → 85.8, GA 86.4 → 88.7, Windows GA 69.5 → **99.9**, OpenSSH PA 92.8 → 99.2, no corpus lower |
+| **`LOGGER` mask**                                      | a subsystem id at the logger position is `com.<vendor>.` plus an all-lower-case entity, and the vendor is the namespace the event is filed under: `com.apple.icloud.fmfd.heartbeat:` → `com.apple.<*>:` — capitalised entities belong to `NAMESPACE`, and a bare one to `HOSTNAME` | Mac PA 61.1 → 64.3, macro PA 85.8 → 86.0, GA and FTA flat, no other corpus matches the rule |
 | **Event separation** (`consolidate()`)                 | a wildcard over a small vocabulary of _unmasked_ literals is a discriminator, not a value: the position is the only one that varies, so each spelling gets its own template                                                                                                             | PA 74.4 → 78.1, FTA 69.0 → 71.1, OpenStack FTA 67.5 → 92.0, no corpus lower               |
 | **`HTTP_TARGET` mask**                                 | `"GET /v2/… HTTP/1.1"` is one value plus a literal method; masking the span keeps `"GET` and binds target to protocol                                                                                                                                                                   | PA ±0.0, FTA +0.1, and it is a precondition for event separation on request lines         |
 | **Key frame keeps its closing literal** (`keyFrame()`) | a token that Drain widened is reassembled as `key + <*> + closing literal` when every observation shares the literal — `(uid=<*>)` instead of `(uid=<*>` — and a remainder carrying another placeholder is a value with internal structure, so the frame is the key alone (`rhost=<*>`) | PA 79.8 → 80.2, Linux PA 40.2 → 46.3, OpenSSH held at 92.8, no corpus lower               |
@@ -224,14 +226,19 @@ Candidates that were measured and rejected, with the numbers kept so they are no
 - **Event separation without the per-value repetition floor**: Windows FTA 73.5 → 76.8 and
   Proxifier 44.4 → 51.9, but OpenSSH −4.1, Zookeeper −2.8, Linux −1.8, Thunderbird −1.4 and
   Hadoop −1.2, for +0.2pp of macro FTA. A few large families traded for many small ones, so the
-  floor stays.
+  floor stayed. (Re-measured today on the current code: Linux PA 46.2 → 40.1, because
+  `session closed for user cyrus/news/test/root` is four spellings, one of which is a singleton,
+  and splitting it costs 122 of its 123 lines. What ships is the *narrow* form — a two-spelling
+  position where the minority is exactly one line — which this measurement does not touch.)
 - **A dominant literal waives that floor** (one value holding ≥90% of a cluster, e.g. 608 ×
   `WindowsUpdateAgent.` against 1 × `SPP.`): Windows PA 40.2 → 98.6 and FTA 75.5 → 78.8 — the
-  largest single-corpus gain measured so far — and rejected anyway, because OpenSSH PA 92.8 →
-  73.7 (−19.1pp), Zookeeper 98.8 → 96.8 and HPC 94.5 → 93.8 turn macro PA +0.5 into macro FTA
-  −0.8 and GA −1.2. A dominant value is not evidence that the annotation keeps it: OpenSSH's
-  repetitive families are exactly where one spelling dominates and the oracle still wants `<*>`.
-  The 608 Windows lines stay wrong.
+  largest single-corpus gain measured so far — and rejected as written, because it also fired on
+  `rhost=<IP>` ×383 against `rhost=<HOSTNAME>` ×1: OpenSSH PA 92.8 → 73.7 (−19.1pp), Zookeeper
+  98.8 → 96.8, HPC 94.5 → 93.8, macro FTA −0.8 and GA −1.2. The diagnosis was not that the idea
+  is wrong but that **a token carrying a placeholder is a value**, and that is the guard the
+  shipped rule carries: it separates only a placeholder-free, one-line minority at a two-spelling
+  position. With the guard, the same Windows gain arrives with OpenSSH at 99.2 and no corpus
+  lower (see *Asymmetric evidence* above).
 - **A key frame that refuses the literal after its value** (the first version of the rule
   above): `(uid=<*>)` came back as a bare `<*>`, which cost OpenSSH 19.2pp of PA on its
   384-line `rhost=` family, because `rhost=<IP>.dynamic-<HOSTNAME>` is a value with internal

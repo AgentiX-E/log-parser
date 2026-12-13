@@ -34,7 +34,7 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 - **ConfigAutoTuner** — staged grid search optimizing 9 hyperparameters; WeeklyReplay pipeline for offline-to-production config optimization
 - **Real WebLLM** — browser-local LLM inference via `@mlc-ai/web-llm` with WebGPU acceleration; zero data egress
 - **Any repeated line, not only logs** — `adapter` → `tokenizer` → `preprocessor` decide what the text is, and the placeholder vocabulary comes from the masking chain, so a custom `<ORDER_ID>` needs no code change; `<init>` and `<ok>` stay literal
-- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 86.4% / PA 83.5% / FTA 73.5% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
+- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 88.7% / PA 86.0% / FTA 73.9% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
 
 ## Documentation
 
@@ -154,10 +154,10 @@ published Loghub-2.0 oracle. 16 corpora, 32,000 lines.
 
 | System                            |        GA |        PA |       FTA | tokens/1k | $/1k |
 | --------------------------------- | --------: | --------: | --------: | --------: | ---: |
-| **log-parser** (tuned data plane) | **86.4%** | **83.5%** | **73.5%** |         0 |   $0 |
+| **log-parser** (tuned data plane) | **88.7%** | **86.0%** | **73.9%** |         0 |   $0 |
 | drain-ts (library defaults)       |     56.3% |     41.2% |     42.9% |         0 |   $0 |
 
-16 of 16 corpora improve on the library defaults at equal cost, by **+30.6pp of macro FTA**.
+16 of 16 corpora improve on the library defaults at equal cost, by **+31.0pp of macro FTA**.
 The gains are concentrated where the defaults fail outright — HDFS 0.0% → 93.3%, OpenStack
 4.3% → 93.0%, Proxifier 0.0% → 44.4%, Hadoop 35.1% → 61.1%.
 
@@ -165,13 +165,15 @@ The gains are concentrated where the defaults fail outright — HDFS 0.0% → 93
 
 | Gap           |                   Size | Cause                                                                                                                                                                            |
 | ------------- | ---------------------: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Grouping (GA) | 6.3pp vs LILAC (92.7%) | a prefix tree cannot merge value-diverse groups (Proxifier 3.9%); OpenStack rose to 100.0% once a comma-joined address run was read as one value                                   |
-| Parsing (PA)  | 0.73pp vs LILAC (84.2%) | measured, not guessed: of 5,291 wrong lines, 2,163 differ in token _count_, 1,440 differ in an aligned literal word, 1,417 mask a literal, 271 keep a literal the oracle masks |
+| Grouping (GA) | 3.96pp vs LILAC (92.7%) | a prefix tree cannot merge value-diverse groups (Proxifier 3.9%); OpenStack rose to 100.0% once a comma-joined address run was read as one value                                   |
+| Parsing (PA)  | **+1.80pp ahead** of LILAC (84.2%) | measured, not guessed: of 4,544 wrong lines, 2,163 differ in token _count_, 1,439 differ in an aligned literal word, 671 mask a literal, 271 keep a literal the oracle masks |
+| Template (FTA) | 7.11pp vs LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the long tail dominates: Linux's 911-line `shape` and Proxifier's 947-line `shape` families are annotations no line-preserving template can satisfy |
 
 Both figures compare against LILAC's 14-corpus macro; this table is a 16-corpus macro that also
 covers Android and Windows, which Loghub-2.0 does not annotate. Against the best published syntax
-parser (Drain, FTA 28.2%) this is +45.3pp at zero tokens, and against the best published semantic
-one (LogPPT, 47.8%) +25.7pp.
+parser (Drain, FTA 28.2%) this is +45.7pp at zero tokens, and against the best published semantic
+one (LogPPT, 47.8%) +26.1pp. On parsing accuracy the deterministic engine is now **ahead of every
+published system, LILAC included**, at zero tokens.
 
 The hybrid stage (LLM on misses, then template review) exists for the second row. It is opt-in and
 **behind the deterministic engine on every measured corpus**, so the numbers above are the ones the

@@ -51,7 +51,7 @@ const pipeline = new LogParserPipeline({
 > `disableMasking` are then ignored.
 >
 > **Order is part of the policy.** The chain runs
-> `HTTP_TARGET → PATH → IP → NAMESPACE → BLOCK_ID → COMPOSITE_ID → BRACKET_ID → UUID → EMAIL → HEX → HOSTNAME → HOSTNAME (hyphenated) → DECIMAL → NUM`, and `HTTP_TARGET` must stay
+> `HTTP_TARGET → PATH → IP → NAMESPACE → LOGGER → BLOCK_ID → COMPOSITE_ID → BRACKET_ID → UUID → EMAIL → HEX → HOSTNAME → HOSTNAME (hyphenated) → DECIMAL → NUM`, and `HTTP_TARGET` must stay
 > first: it claims a request target together with its protocol, and after `PATH` has run the
 > target is `<PATH>` and the span is gone. `PATH` in turn must stay
 > ahead of `IP`: a token that begins with `/` is a path, and letting `IP` claim the address first
@@ -74,10 +74,11 @@ const pipeline = new LogParserPipeline({
 ### Event separation
 
 A cluster is built by similarity, so statements that differ in one token out of nine land in the
-same cluster (0.89 similarity) and the differing literal is wildcarded. When that position is the
-**only** one that varies, its values are **unmasked** literals, each occurs at least three times,
-the vocabulary is at most eight wide, and the token before it does not end in `:` or `=` — then the
-wildcard is standing for a discriminator, not a value, and each spelling keeps its own template:
+same cluster (0.89 similarity) and the differing literal is wildcarded. When exactly **one**
+position carries a closed vocabulary, its values are **unmasked** literals, each occurs at least
+three times, the vocabulary is at most eight wide, and the token before it does not end in `:` or
+`=` — then the wildcard is standing for a discriminator, not a value, and each spelling keeps its
+own template:
 
 ```text
 10.11.10.1 "GET    /v2/…/servers/detail HTTP/1.1" status: 200 …
@@ -89,6 +90,18 @@ wildcard is standing for a discriminator, not a value, and each spelling keeps i
 Measured over 16 corpora: PA 74.4% → **78.1%**, FTA 69.0% → **71.1%**, OpenStack FTA 67.5% →
 92.0%, no corpus lower. The key exclusion is the fourth condition: `EventType: <TYPE>` is a value of
 a key and the annotation wildcards it, so a keyed literal is never treated as a discriminator.
+
+Three refinements decide the rest, and each is measured:
+
+| Case | Evidence | Verdict |
+| --- | --- | --- |
+| `WindowsUpdateAgent.` ×608, `SPP.` ×1 | one literal, and one line that is not evidence | **separate** — Windows GA 69.5% → 99.9% |
+| `Failed password` ×127, `Failed none` ×1, 52 user names | one closed vocabulary beside an *open* one | **separate** — OpenSSH PA 92.8% → 99.2% |
+| `user cyrus` ×43, `news` ×43, `test` ×36, `root` ×1 | a vocabulary, plus an outlier | refuse — splitting costs 122 of 123 lines |
+
+A token that carries a placeholder (`rhost=<IP>`, `<IP>:<NUM>`) is a value under two spellings of
+the same masking decision, never a discriminator, and that guard is what a first attempt at the
+dominant-literal case lacked (OpenSSH −19.1pp).
 
 ```ts
 new LogParserPipeline({ layers: { dataPlane: { eventSeparation: { enabled: false } } } });
@@ -208,7 +221,7 @@ not leave the cache looking at text the templates were never built from.
 
 ### Placeholders come from the masking chain
 
-A typed placeholder exists because the chain emitted it: `IP`, `NAMESPACE`, `BLOCK_ID`, `COMPOSITE_ID`,
+A typed placeholder exists because the chain emitted it: `IP`, `NAMESPACE`, `LOGGER`, `BLOCK_ID`, `COMPOSITE_ID`,
 `BRACKET_ID`, `HEX`, `HOSTNAME`, `NUM`, `PATH`, `UUID`, `EMAIL`. That vocabulary is the authority for three things
 at once — how a template is abstracted for scoring, how it is compiled into a matcher, and
 whether a model answer may be written into a cluster. A custom chain therefore needs no code
