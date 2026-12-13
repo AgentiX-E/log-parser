@@ -108,7 +108,7 @@ numbers this project compares itself to, and the reason each one is admissible:
 | UniParser                      | WWW'22  | Loghub-2k  | 71.6% | 73.0% | 31.7%     | LILAC Table 3          |
 | LogPPT                         | ICSE'23 | Loghub-2k  | 61.2% | 73.6% | 47.8%     | LILAC Table 3          |
 | LILAC                          | FSE'24  | Loghub-2k  | 92.7% | 84.2% | 81.0%     | LILAC Table 3          |
-| **log-parser (deterministic)** | —       | 16 corpora | 86.4% | 83.2% | **73.5%** | this harness, 0 tokens |
+| **log-parser (deterministic)** | —       | 16 corpora | 86.4% | 83.5% | **73.5%** | this harness, 0 tokens |
 
 > **Why the deterministic baseline moved by 0.1pp.** Abstraction used to rewrite _any_
 > angle-bracketed token to `<*>`, so a literal `<ok>` became a wildcard on both sides of the
@@ -172,10 +172,10 @@ actionable rather than descriptive:
 | Kind         | Wrong lines at 63.3% PA |   Now | Reading                                                       |
 | ------------ | ----------------------: | ----: | ------------------------------------------------------------- |
 | `shape`      |                   3,180 | 2,163 | the value spans several whitespace tokens; no threshold helps |
-| `over-mask`  |                   5,300 | 1,428 | a literal the event keeps was replaced by a wildcard          |
-| `literal`    |                   2,216 | 1,529 | two aligned literals disagree                                 |
+| `over-mask`  |                   5,300 | 1,417 | a literal the event keeps was replaced by a wildcard          |
+| `literal`    |                   2,216 | 1,440 | two aligned literals disagree                                 |
 | `under-mask` |                   1,043 |   271 | a value was kept as a literal                                 |
-| **total**    |                  11,739 | 5,391 | out of 32,000 scored lines                                    |
+| **total**    |                  11,739 | 5,291 | out of 32,000 scored lines                                    |
 
 One behaviour is deliberately _not_ in this taxonomy: `match()` can return `null` for a line
 the batch just parsed (33 of 32,000 lines, 31 Android / 2 Linux). The data plane's matcher
@@ -204,6 +204,7 @@ Two mechanisms produced that, both deterministic and both measured one at a time
 | **Key frame keeps its closing literal** (`keyFrame()`) | a token that Drain widened is reassembled as `key + <*> + closing literal` when every observation shares the literal — `(uid=<*>)` instead of `(uid=<*>` — and a remainder carrying another placeholder is a value with internal structure, so the frame is the key alone (`rhost=<*>`) | PA 79.8 → 80.2, Linux PA 40.2 → 46.3, OpenSSH held at 92.8, no corpus lower               |
 | **Trailing list separator** (`punctuationFrame()`)     | when every observation at a wildcarded position ends with the same `,` or `;`, that separator is structure and stays outside the wildcard — `package: <*>`,` — while a run that touches a placeholder is trimmed back to the delimiter after it                                         | PA 78.1 → 79.8, FTA 71.1 → 71.3, FGA 84.7 → 85.0, Windows PA 40.2 → 68.1, no corpus lower |
 | **`COMPOSITE_ID` mask**                                | a scheduler entity id (`attempt_…_m_…`, `container_…`, `application_…`, `task_…`, `rdd_…`) is one value: the kind is its type, not the event's wording, and the oracle collapses the whole token 805 times out of 806                                                                                                         | PA 80.2 → 82.5, FTA 71.3 → 73.4, Hadoop PA 66.4 → 85.2, Spark PA 70.0 → 88.1, no corpus lower |
+| **`NAMESPACE` mask**                                   | a bundle id is `com.<vendor>.` plus the value: the vendor is the namespace the event is filed under and the entity is the value. Case decides what the token is — a Java package path is lower-case in its third label, a bundle id is not — and a three-label token is the whole value, so the entity must carry two labels      | Mac PA 55.9 → 60.9, GA and FTA flat, macro PA 83.15 → 83.47, no corpus lower                  |
 | **`IP` reads a comma-joined run as one value**         | a proxy writes client and forwarder in one field (`10.11.21.132,10.11.10.1`), the annotation writes one `<*>`, and masking each address separately made two spellings of one event that Drain then merged into the wrong shape                                                                                                 | PA 82.5 → 83.2, GA 83.5 → 86.4, OpenStack GA 53.4 → 100.0 on 208 lines, no corpus lower       |
 
 Candidates that were measured and rejected, with the numbers kept so they are not retried:

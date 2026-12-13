@@ -4,6 +4,13 @@
 
 ### Added
 
+- **A bundle id keeps its vendor namespace.** `com.apple.Safari.SafeBrowsing.Update` is
+  `com.apple.` plus a value, and the chain masked the whole token, so 131 Mac lines lost the
+  literal their annotation keeps. `NAMESPACE` frames the suffix — a `com.<vendor>.` prefix
+  survives, a dotted entity does not. Case decides what the token is (a Java package path is
+  lower-case in its third label), and the entity must carry two labels because a three-label
+  token is the whole value in this corpus. Measured: **Mac PA 55.9% → 60.9%**, GA and FTA flat,
+  **macro PA 83.15% → 83.47%**, no corpus lower.
 - **A composite identifier is one value.** `COMPOSITE_ID` collapses a scheduler entity id —
   `attempt_1635735334421_0001_m_000000_0`, `container_…`, `application_…`, `task_…`, `rdd_…` — that
   the numeric rules used to split into four placeholders (`attempt_<NUM>_<NUM>_m_<NUM>_<NUM>`).
