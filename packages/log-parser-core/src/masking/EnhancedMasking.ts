@@ -193,6 +193,27 @@ export const NAMESPACE_MASK = new MaskingInstruction(
 );
 
 /**
+ * Subsystem identifier: `com.apple.icloud.fmfd.heartbeat:` → `com.apple.<LOGGER>:`.
+ *
+ * `NAMESPACE` above requires a capitalised entity, which is what keeps Java package
+ * paths out, and a subsystem id is spelled entirely in lower case. The corpus keeps the
+ * vendor for those as well — 65 Mac lines want `com.apple.<*>` at the logger position —
+ * and without this rule the hostname rule claims the whole token instead.
+ *
+ * A colon is part of the rule rather than a coincidence: `com.apple.Addres(<*>)` inside
+ * a sentence is a value the annotation masks entirely, and only the logger position
+ * closes the token with `:`. The entity must also carry two labels, because a bare
+ * `com.apple.health` has no subsystem and belongs to the hostname rule.
+ *
+ * Measured: Mac PA 60.9 → 64.2, no other corpus touches the rule (a census of all 16
+ * corpora finds 65 matching lines, all in Mac).
+ */
+export const LOGGER_MASK = new MaskingInstruction(
+  String.raw`(?<=\bcom\.[A-Za-z0-9][\w-]*\.)([a-z][\w-]*(?:\.[a-z0-9][\w-]*)+)(?=:(?![\w.]))`,
+  'LOGGER',
+);
+
+/**
  * Identifier inside square brackets: `[Thunderbird_A8]`, `[DFSClient_NONMAPREDUCE_1234_1]`.
  *
  * The brackets are zero-width boundaries, so what gets masked is the identifier and
@@ -355,6 +376,7 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly MaskingInstruction[] = Obje
   PATH_MASK,
   IP_MASK,
   NAMESPACE_MASK,
+  LOGGER_MASK,
   BLOCK_ID_MASK,
   COMPOSITE_ID_MASK,
   BRACKET_ID_MASK,

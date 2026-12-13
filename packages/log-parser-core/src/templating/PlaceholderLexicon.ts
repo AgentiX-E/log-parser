@@ -80,6 +80,7 @@ const PLACEHOLDER_PATTERNS: Readonly<Record<string, string>> = {
   // template carrying it compiles to a wildcard instead of demanding the characters
   // `<COMPOSITE_ID>` from a member line that never contains them.
   NAMESPACE: String.raw`[A-Za-z0-9][\w.-]*[A-Za-z0-9]|[A-Za-z0-9]`,
+  LOGGER: String.raw`[a-z][\w-]*(?:\.[a-z0-9][\w-]*)+`,
   COMPOSITE_ID: String.raw`(?:attempt|appattempt|container|application|task|job|rdd|stage|executor)_[\w-]*\d[\w-]*`,
   // An identifier that carries a digit or an underscore, which is what makes it a
   // value rather than a level tag. The brackets around it are literal and stay.

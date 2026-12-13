@@ -49,6 +49,7 @@ describe('instruction order', () => {
       'PATH',
       'IP',
       'NAMESPACE',
+      'LOGGER',
       'BLOCK_ID',
       'COMPOSITE_ID',
       'BRACKET_ID',
@@ -240,6 +241,43 @@ describe('NAMESPACE', () => {
     // frame; the hostname rule already reads it as one value, which is what the
     // HealthApp annotation keeps.
     expect(mask('packageName = com.huawei.health')).toBe('packageName = <HOSTNAME>');
+  });
+});
+
+describe('LOGGER', () => {
+  // A subsystem identifier at the start of a Mac line is `com.<vendor>.<subsystem>:`,
+  // all lower case, and the annotation keeps the vendor: 65 lines want
+  // `com.apple.<*>:`. `NAMESPACE` cannot reach them because its entity must be
+  // capitalised — the guard that keeps Java package paths out — so this rule takes the
+  // lower-case entity that a colon, and only a colon, closes.
+  it('keeps the vendor namespace of an all-lower-case subsystem id', () => {
+    expect(mask('com.apple.icloud.fmfd.heartbeat: scheduled')).toBe(
+      'com.apple.<LOGGER>: scheduled',
+    );
+    expect(mask('com.apple.suggestions.harvest: began')).toBe('com.apple.<LOGGER>: began');
+  });
+
+  it('requires the colon, because without it the token is not a logger name', () => {
+    // A bundle id inside a sentence is a value: `com.apple.Addres(<*>)` is annotated
+    // `<*>(<*>)`, so the rule fires only where the token ends the logger position.
+    expect(mask('com.apple.Addres(<*>) deny network-outbound <*>')).toBe(
+      'com.apple.Addres(<*>) deny network-outbound <*>',
+    );
+  });
+
+  it('refuses a CamelCase entity, which is a class reference rather than a subsystem', () => {
+    // Android writes `com.android.server.wm.WindowStateAnimator.destroySurface:` in a
+    // stack, and its annotation masks the whole token. The capital is what tells the
+    // two apart, exactly as it does for `NAMESPACE`.
+    expect(mask('com.android.server.wm.WindowStateAnimator.destroySurface: 12')).toBe(
+      'com.android.server.wm.WindowStateAnimator.destroySurface: <NUM>',
+    );
+  });
+
+  it('requires two labels after the vendor, leaving a bare one to the hostname rule', () => {
+    // `com.apple.health` has no subsystem after the vendor, and the hostname rule already
+    // reads it as one value — which is what the corpus keeps.
+    expect(mask('com.apple.health: ok')).toBe('<HOSTNAME>: ok');
   });
 });
 
