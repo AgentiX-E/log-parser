@@ -258,6 +258,16 @@ it: a line-preserving parser that is allowed to **collapse a run** of tokens int
 (`0 bytes sent,` → `<*>,`) can reach `PA` 100.0% on Proxifier and Linux 69.2%, for a macro ceiling of
 **98.1% against the 88.1% measured**.
 
+The 3,571 wrong lines split in two: **1,590** the same one-token-per-wildcard class could reach and
+**1,981** it could not, because their annotations drop text no member line has. That ledger is
+`benchmark/reachability.ts`. Four of the readings that would close part of the reachable half were
+measured against the same annotations _before_ being written as code, and all four cost more than
+they win: a closer with no opener in its token belongs to the value it follows (176 lines won,
+**1,722** taken away), a placeholder glued to letters is one value with them (51 against **2,125**),
+a name with a digit index is text (101 against **104**), and the qualifier before `::` is a value
+(193 against **327**). `benchmark/annotation-claims.ts` re-measures all four in CI, and
+`docs/evaluation.md` reads the two that split a corpus against itself.
+
 That mechanism now exists (`<+>`, below), and it is why grouping moved. Collapsing the rendered
 widths of one event is worth **+2.96pp of macro GA and +1.39pp of FTA at zero tokens**, measured as
 an ablation against the same engine with the stage switched off, with no corpus lower and Proxifier

@@ -824,7 +824,7 @@ and only one of them can be reached by a rule that survives the other corpora:
 
 - **HPC's 105 lines are reachable one at a time and not together.** `via interface alt0|ee0|scip0` is
   a closed vocabulary of names in which the annotation keeps every spelling; `Failed password for
-  root|uucp|ftp` is a closed vocabulary of names in which the annotation masks every spelling. No
+root|uucp|ftp` is a closed vocabulary of names in which the annotation masks every spelling. No
   token, no count and no statistic distinguishes them, so the per-line ledger says reachable while the
   joint template that would reach them says otherwise. The rule that would split HPC was measured
   across all 16 corpora: **GA 96.36 → 95.07, PA 88.84 → 87.64, FTA 80.59 → 79.82**, with HPC
@@ -837,9 +837,37 @@ and only one of them can be reached by a rule that survives the other corpora:
 - **The structured frame is the one candidate without a counterexample.** Mac writes
   `Dir file [<*>-<*>-<*>,<*>,<*>]-<*>` (31 lines) and OpenStack writes
   `network-vif-plugged:<*>-<*>-<*>-<*>-<*>` (22), while this engine collapses both interiors to
-  `<*>`. 53 lines, one shape, no corpus that argues the other way.
-  Keeping the bracket and its internal separators is the same direction as Linux's `by (uid=<NUM>)`,
-  which the engine already does — so it is the next experiment rather than a ceiling.
+  `<*>`. 53 lines, one shape, no corpus that argues the other way. Keeping the bracket and its
+  internal separators is the same direction as Linux's `by (uid=<NUM>)`, which the engine already
+  does — so it is the next experiment rather than a ceiling.
+
+### Claims the corpora refuse
+
+Every "reachable" line above invites a rule, and four of those rules are close enough to the data
+to be written down and measured before they are written as code.
+`benchmark/annotation-claims.ts` reads them against all 32,000 annotated lines: **wins** is where the
+annotation reads the position the way the claim does and the engine does not, **breaks** is where the
+annotation reads it the other way and the engine already agrees there, so it is what the change would
+take away.
+
+| Claim                                                                | Wins | Breaks |  Cost |
+| -------------------------------------------------------------------- | ---: | -----: | ----: |
+| A closer with no opener in its token belongs to the value it follows |  176 |  1,722 |  9.8× |
+| A placeholder glued to letters is one value with them                |   51 |  2,125 | 41.7× |
+| A name with a digit index (`ee0`, `alt0`) is text, not a value       |  101 |    104 |  1.0× |
+| The qualifier before `::` is a value                                 |  193 |    327 |  1.7× |
+
+The first row is Hadoop's `vCores:<*>>` and Mac's `<*>>.`, the second is Mac's `com.apple.Addres(<*>)`,
+the third is HPC's `via interface ee0` and the fourth is Mac's `<*>::setAwdlAutoMode`. Read
+corpus by corpus the last two are the interesting ones:
+
+- **The device name splits HPC against itself and against BGL.** HPC's annotation keeps `ee0` and
+  `alt0` on 91 lines and masks `storage234` on 36 of its own; BGL masks `U11` on 31 and keeps it on
+  one. A rule that keeps names with a digit index therefore breaks as many lines as it fixes — 101
+  against 104 — which is a coin standing on its edge, not a mechanism.
+- **The `::` qualifier is contradicted inside one corpus.** Mac's annotation masks it on 193 lines and
+  keeps it on 287, and BGL keeps all 35 of its own. `IdoTransportMgr::SendPacket` and
+  `<*>::setAwdlAutoMode` are the same shape with opposite readings, in the same 32,000 lines.
 
 That is what the remaining 0.35pp of template F1 is: masking conventions, each of which has a corpus
 that argues the other way. The honest way across the ones that remain contested is to learn the

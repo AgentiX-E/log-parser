@@ -225,6 +225,16 @@ jobs:
             --json benchmark/results/reachability.json \
             --md benchmark/results/reachability.md
 
+      # Every "reachable" line invites a rule. This measures the four that are close
+      # enough to be written down, against the same 32,000 annotations, so a claim that
+      # would break more than it fixes is refused by evidence instead of by memory.
+      - name: Claims the corpora refuse
+        run: |
+          npx tsx benchmark/annotation-claims.ts \
+            --datasets all \
+            --json benchmark/results/annotation-claims.json \
+            --md benchmark/results/annotation-claims.md
+
       # PA tells you that the template string is wrong; the taxonomy tells you
       # which mistake. Zero tokens, same corpora, so it runs beside the score
       # rather than in a later investigation.
@@ -239,7 +249,7 @@ jobs:
       - name: Publish job summary
         if: always()
         run: |
-          for report in deterministic masking-ablation span-collapse event-evidence measured-units sibling-vocabulary witness-frame word-vocabulary value-run self-consistency pa-diagnosis token-ceiling reachability; do
+          for report in deterministic masking-ablation span-collapse event-evidence measured-units sibling-vocabulary witness-frame word-vocabulary value-run self-consistency pa-diagnosis token-ceiling reachability annotation-claims; do
             if [ -f "benchmark/results/$report.md" ]; then
               cat "benchmark/results/$report.md" >> "$GITHUB_STEP_SUMMARY"
               echo '' >> "$GITHUB_STEP_SUMMARY"
