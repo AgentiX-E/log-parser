@@ -24,7 +24,13 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-import { boundOfLine, computeTemplateMetrics } from '@agentix-e/log-parser-core';
+import {
+  boundOfLine,
+  classifyDivergence,
+  computeTemplateMetrics,
+  emptyKindCounts,
+  type DivergenceKind,
+} from '@agentix-e/log-parser-core';
 import { loadCorpora, selectSpecs } from './corpora.js';
 import { buildSystems } from './systems.js';
 
@@ -45,6 +51,10 @@ interface CorpusLedger {
   readonly fta: number;
   readonly wrongLines: number;
   readonly reachableLines: number;
+  /** Wrong lines per error kind, and how many of each kind sit inside the ceiling. */
+  readonly kinds: Readonly<
+    Record<DivergenceKind, { readonly wrong: number; readonly reachable: number }>
+  >;
   readonly families: readonly Family[];
 }
 
@@ -78,6 +88,12 @@ async function main(): Promise<void> {
     const parsed = await system.run(corpus);
     const metrics = computeTemplateMetrics(corpus.oracle, parsed.templates);
     const families = new Map<string, { lines: number; reachable: number }>();
+    const kinds: Record<DivergenceKind, { wrong: number; reachable: number }> = {
+      shape: { wrong: 0, reachable: 0 },
+      'over-mask': { wrong: 0, reachable: 0 },
+      'under-mask': { wrong: 0, reachable: 0 },
+      literal: { wrong: 0, reachable: 0 },
+    };
     let wrongLines = 0;
     let reachableLines = 0;
 
@@ -88,6 +104,9 @@ async function main(): Promise<void> {
       wrongLines += 1;
       const reachable = boundOfLine(corpus.lines[index]!, oracle, 'token') === null;
       if (reachable) reachableLines += 1;
+      const kind = classifyDivergence(produced, oracle).kind;
+      kinds[kind].wrong += 1;
+      if (reachable) kinds[kind].reachable += 1;
       const key = `${oracle}\u0000${produced}`;
       const entry = families.get(key) ?? { lines: 0, reachable: 0 };
       entry.lines += 1;
@@ -115,6 +134,7 @@ async function main(): Promise<void> {
       fta: metrics.fta,
       wrongLines,
       reachableLines,
+      kinds,
       families: top,
     });
     process.stderr.write(
@@ -126,7 +146,23 @@ async function main(): Promise<void> {
   const totalLines = ledgers.reduce((sum, entry) => sum + entry.lines, 0);
   const totalWrong = ledgers.reduce((sum, entry) => sum + entry.wrongLines, 0);
   const totalReachable = ledgers.reduce((sum, entry) => sum + entry.reachableLines, 0);
-  const report = { system: system.id, totalLines, totalWrong, totalReachable, corpora: ledgers };
+  const kinds = emptyKindCounts();
+  const reachableKinds = emptyKindCounts();
+  for (const entry of ledgers) {
+    for (const kind of Object.keys(kinds) as DivergenceKind[]) {
+      kinds[kind] += entry.kinds[kind].wrong;
+      reachableKinds[kind] += entry.kinds[kind].reachable;
+    }
+  }
+  const report = {
+    system: system.id,
+    totalLines,
+    totalWrong,
+    totalReachable,
+    kinds,
+    reachableKinds,
+    corpora: ledgers,
+  };
 
   const lines: string[] = [];
   lines.push('# Reachability of the lines still lost', '');
@@ -150,9 +186,19 @@ async function main(): Promise<void> {
     '',
     `**${totalReachable} of ${totalWrong} wrong lines (${percent(totalWrong === 0 ? 0 : totalReachable / totalWrong)}) are reachable.**`,
     '',
-    '## The largest reachable families',
+    '## Where the ceiling falls, by error kind',
     '',
+    'The taxonomy and the ceiling answer different questions, and this cross-tab is what turns',
+    '"we are 0.4pp behind" into a list. A kind that is entirely outside the ceiling is an',
+    'annotation the engine cannot reach; a kind entirely inside it is a masking question.',
+    '',
+    '| Kind | Wrong | Reachable |',
+    '|---|---:|---:|',
   );
+  for (const kind of Object.keys(kinds) as DivergenceKind[]) {
+    lines.push(`| \`${kind}\` | ${kinds[kind]} | ${reachableKinds[kind]} |`);
+  }
+  lines.push('', '## The largest reachable families', '');
   const reachableFamilies = ledgers
     .flatMap((entry) =>
       entry.families
