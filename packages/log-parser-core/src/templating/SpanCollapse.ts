@@ -28,6 +28,13 @@
  * | No added or removed **word** | `… : <*> <*> <*>` against `… : Permission denied` | BGL −1.0pp FTA |
  * | Same frame for a same-width swap | `<*>:<*>` against `<*>` (a colon disappears) | Proxifier −0.9pp PA |
  * | A family of **3+** clusters | one pair that differs by an optional parenthetical | Linux −1.4pp FTA |
+ * | A run absorbs ≤3 tokens | a span wide enough to reach the next sentence | BGL −1.0pp FTA |
+ *
+ * The width gate has one exemption, and it is not a threshold: a span that holds **nothing
+ * but values** is a list, and a list has no length the annotation respects. HDFS writes
+ * `to delete blk_1` on one line and `to delete blk_1 … blk_99` on another, and both are
+ * `to delete <*>` — with no word in the span there is nothing the ceiling protects. Worth
+ * FTA 80.17 → 80.59 with fifteen corpora bit-identical (HDFS 93.3 → 100.0).
  *
  * A gap that opens with a word is a field, not a rendering: absorbing `user=<*>` after
  * `rhost=<*>` fuses two annotated events, and before that rule OpenSSH lost 31.7pp of
@@ -82,6 +89,15 @@ export interface CollapseOptions {
   readonly maxWords?: number;
   /** Clusters a family needs before it counts as a rendering (not a coincidence). */
   readonly minFamily?: number;
+  /**
+   * Whether a span of values only may exceed {@link CollapseOptions.maxRun}.
+   *
+   * A list has no length the annotation respects: HDFS queues `to delete blk_1` on one
+   * line and ninety-nine blocks on another, and both are `to delete <*>`. The run ceiling
+   * exists to stop a *word* being absorbed across an unbounded distance — with no word in
+   * the span there is nothing for it to protect.
+   */
+  readonly unboundedValueRun?: boolean;
 }
 
 /** One merged event. */
@@ -99,6 +115,7 @@ const DEFAULTS = {
   maxRun: 3,
   maxWords: 1,
   minFamily: 3,
+  unboundedValueRun: true,
 } as const;
 
 /** A placeholder this project's vocabulary knows: `<*>`, `<NUM>`, `<BLOCK_ID>`. */
@@ -129,6 +146,15 @@ interface Span {
   readonly end: number;
   /** 1 for a wildcard, more for a run. */
   readonly width: number;
+  /**
+   * Whether the span holds nothing but values — a list.
+   *
+   * A list is the only span whose boundary is not a decision: nothing separates its tokens
+   * from the value beside them, so the run may take that value in (HDFS's `to delete`).
+   * A span with wording in it keeps its own boundaries, because the wording is the anchor
+   * the merge was licensed on.
+   */
+  readonly values?: boolean;
 }
 
 /**
@@ -168,26 +194,52 @@ function evidence(
 
     // A leading gap would make the template start with a wildcard over anything.
     if (gap.leftStart === 0 && gap.rightStart === 0) return null;
-    if (spanReference.length > options.maxRun || spanMember.length > options.maxRun + 1) {
-      return null;
-    }
     // Words on *either* side: the wider side is often the value run while the other side
     // is the wording that names the event.
     const words =
       (bracketed(spanReference) ? 0 : wordsIn(spanReference).length) +
       (bracketed(spanMember) ? 0 : wordsIn(spanMember).length);
     if (words > options.maxWords) return null;
+    // A span that holds nothing but values is a *list*, and a list has no length the
+    // annotation respects: HDFS queues `to delete blk_1` on one line and ninety-nine
+    // blocks on another, and both are `to delete <*>`. The run ceiling exists to stop a
+    // word being absorbed at an unbounded distance, and with no word in the span there is
+    // nothing for it to protect. Every other gate still applies.
+    const valueRun = words === 0 && wider.every(isValue);
+    if (
+      !(options.unboundedValueRun && valueRun) &&
+      (spanReference.length > options.maxRun || spanMember.length > options.maxRun + 1)
+    ) {
+      return null;
+    }
 
-    spans.push({ start: gap.leftStart, end: gap.leftEnd, width: Math.max(spanMember.length, 2) });
+    spans.push({
+      start: gap.leftStart,
+      end: gap.leftEnd,
+      width: Math.max(spanMember.length, 2),
+      values: valueRun,
+    });
   }
 
   return spans.length === 0 ? null : spans;
+}
+
+/** A whole-token placeholder with no literal frame — the only token a run may absorb. */
+function isBareValue(token: string): boolean {
+  return isValue(token) && frameOf(token) === '';
+}
+
+/** Options for {@link buildRunTemplate}. */
+export interface BuildRunTemplateOptions {
+  /** Whether a run absorbs bare values sitting immediately before it. Defaults to true. */
+  readonly absorbLeadingValues?: boolean;
 }
 
 /** The template a reference and its members share, one placeholder per disputed region. */
 export function buildRunTemplate(
   reference: readonly string[],
   members: ReadonlyArray<readonly Span[]>,
+  options?: BuildRunTemplateOptions,
 ): string {
   const all = members.flat();
   // A region that sits inside another is already covered by it.
@@ -204,6 +256,32 @@ export function buildRunTemplate(
   const unique = [
     ...new Map(kept.map((span) => [`${span.start}:${span.end}`, span])).values(),
   ].sort((left, right) => left.start - right.start || left.end - right.end);
+
+  // A run that sits beside a value is the same run, one token earlier.
+  //
+  // The alignment matches the reference's own value against the member's *first* value, so
+  // HDFS's `to delete <NUM>` against `to delete <NUM> ×99` leaves the reference's `<NUM>`
+  // outside the gap and the template renders `to delete <*> <*>` — two wildcards where the
+  // annotation writes one. Nothing separates them: with no literal in between, the two
+  // placeholders are one span, and it is a span of values only, which is what the run is.
+  //
+  // Only a *run* absorbs this way. A same-width wildcard (`width === 1`) is a single field
+  // that happens to sit beside another, and merging those is the adjacent-wildcard
+  // collapse the corpora price as a loss (macro PA 88.83 → 86.83 when the two are one).
+  if (options?.absorbLeadingValues !== false) {
+    for (let index = 0; index < unique.length; index += 1) {
+      const span = unique[index]!;
+      if (span.width <= 1 || span.values !== true) continue;
+      let start = span.start;
+      let end = span.end;
+      while (start > 0 && isBareValue(reference[start - 1]!)) start -= 1;
+      // An insertion gap sits *before* the value the reference matched, so the list is on
+      // the other side: `to delete |<NUM> ×99` leaves the reference's own `<NUM>` after
+      // the gap, and it belongs to the run for the same reason the one before it does.
+      while (end < reference.length && isBareValue(reference[end]!)) end += 1;
+      if (start !== span.start || end !== span.end) unique[index] = { ...span, start, end };
+    }
+  }
 
   const out: string[] = [];
   let cursor = 0;
@@ -253,6 +331,7 @@ export function findCollapseGroups(
     maxRun: options.maxRun ?? DEFAULTS.maxRun,
     maxWords: options.maxWords ?? DEFAULTS.maxWords,
     minFamily: options.minFamily ?? DEFAULTS.minFamily,
+    unboundedValueRun: options.unboundedValueRun ?? DEFAULTS.unboundedValueRun,
   };
 
   const usable = shapes.filter((shape) => shape.tokens.length > 0);

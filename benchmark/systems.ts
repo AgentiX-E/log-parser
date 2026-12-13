@@ -159,6 +159,14 @@ export interface SystemOptions {
    */
   readonly spanCollapse?: boolean;
   /**
+   * Whether a span that holds only values may collapse however wide it is.
+   *
+   * Only the ablation sets this to `false`: a list is the one span whose length the
+   * annotation never respects (HDFS writes `to delete <*>` for one queued block and for
+   * ninety-nine), so the switch is what prices that reading.
+   */
+  readonly valueRunUnbounded?: boolean;
+  /**
    * Event separation's evidence policy.
    *
    * `minority` is how many lines a second spelling needs before the position counts as
@@ -282,7 +290,10 @@ export function engineSystem(
               ...defaultPipelineConfig().dataPlane.templateEnrichment,
               ...(options.bracketFrame === undefined ? {} : { bracketFrame: options.bracketFrame }),
             },
-            spanCollapse: { enabled: options.spanCollapse ?? true },
+            spanCollapse: {
+              enabled: options.spanCollapse ?? true,
+              unboundedValueRun: options.valueRunUnbounded ?? true,
+            },
             measuredUnits: { enabled: options.measuredUnits ?? true },
             siblingVocabulary: { enabled: options.siblingVocabulary ?? true },
           },
@@ -302,6 +313,7 @@ export const SYSTEM_IDS = [
   'drain-ts-default',
   'engine',
   'engine-no-collapse',
+  'engine-no-value-run',
   'engine-strict-minority',
   'engine-strict-outlier',
   'engine-no-units',
@@ -411,6 +423,19 @@ export function buildSystems(
             'deterministic',
             FULL_SWITCHES,
             { ...options, spanCollapse: false },
+          ),
+        );
+        break;
+      case 'engine-no-value-run':
+        // The value-list ablation: a run may collapse only within the width ceiling, so
+        // HDFS's ninety-nine-block delete goes back to one template per width.
+        systems.push(
+          engineSystem(
+            'engine-no-value-run',
+            'log-parser (no value-list run)',
+            'deterministic',
+            FULL_SWITCHES,
+            { ...options, valueRunUnbounded: false },
           ),
         );
         break;

@@ -4,6 +4,18 @@
 
 ### Added
 
+- **A list has no length.** Span collapse may absorb at most three tokens per side, and that
+  ceiling is a *word* guard: a span wide enough to reach the next sentence is how `… : <*> <*> <*>`
+  was once fused with `… : Permission denied`, at BGL's price of 1.0pp of FTA. A **list** is the
+  case the ceiling was never about. HDFS queues blocks for deletion, `to delete blk_1` on one line
+  and ninety-nine blocks on another, and the annotation writes `to delete <*>` for both; Drain files
+  those lines under three widths (6, 14 and 105 tokens) and a spurious template per width. A span
+  that holds nothing but values has no word for the ceiling to protect, so the ceiling does not
+  apply — and the value beside the run joins it, because no literal separates them. Worth
+  **FTA 80.17 → 80.59, GA 96.35 → 96.36, PA ±0**: HDFS FTA 93.3 → 100.0 with 14 templates against
+  an oracle of 14, fifteen corpora bit-identical. Switch: `spanCollapse.unboundedValueRun`;
+  ablation system `engine-no-value-run`.
+
 - **Word vocabulary: two closed vocabularies that move together are two pieces of text.**
   Hadoop writes `Task Transitioned from NEW to SCHEDULED` and `TaskAttempt Transitioned from
   NEW to UNASSIGNED` in one cluster, and the annotation keeps both words. Every gate in the

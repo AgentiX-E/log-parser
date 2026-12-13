@@ -718,6 +718,42 @@ FTA 79.67 → 80.17** — Hadoop GA 96.1 → 99.3, PA 85.4 → 88.6, FTA 62.8 �
 83.0, FTA +0.4; BGL PA 96.1 → 96.7, FTA +0.3; **no corpus lower on any metric**, wrong lines
 3,662 → 3,575. Switch: `eventSeparation.wordVocabulary`.
 
+### A list has no length
+
+Span collapse merges one event's rendered widths into a `<+>` template, and it may absorb at most
+three tokens per side. That ceiling is a *word* guard: a span wide enough to reach the next sentence
+is how `… : <*> <*> <*>` was once fused with `… : Permission denied`, which cost BGL 1.0pp of FTA.
+
+A list is the case the ceiling was never about. HDFS queues blocks for deletion:
+
+```text
+BLOCK* ask 10.251.31.132:50010 to delete blk_-6215004140499604499
+BLOCK* ask 10.251.31.132:50010 to delete blk_1 blk_2 … (99 of them)
+→ BLOCK* ask <*>:<*> to delete <*>
+```
+
+Drain files those lines under three widths — 6, 14 and 105 tokens — and the run ceiling refused all
+of them, so each width kept its own template and the corpus carried two spurious templates
+(`PTA` 87.5% against an oracle of 14).
+
+Three things are true of that span and of nothing else in the corpus:
+
+- **It holds no word.** Every token in it is a placeholder. There is nothing for the ceiling to
+  protect, so the ceiling does not apply.
+- **Its length is not a property of the event.** One queued block and ninety-nine are the same
+  sentence; the annotation writes `<*>` for both.
+- **Its boundary is not a decision.** The value beside the run has no literal between it and the
+  run, so it belongs to it: `to delete | <NUM> ×99` leaves the reference's own `<NUM>` outside the
+  gap, and a template that keeps it writes `to delete <*> <*>` — two wildcards where the annotation
+  writes one. Only a span of values absorbs this way; a span with wording keeps its boundaries,
+  because the wording is the anchor the merge was licensed on.
+
+Worth, against the engine with `spanCollapse.unboundedValueRun` off
+(`benchmark/results/value-run.json`): **FTA 80.17 → 80.59, GA 96.35 → 96.36, PA ±0**, HDFS FTA
+93.3 → 100.0 with 14 templates against an oracle of 14, and **fifteen corpora bit-identical**. The
+refusal it replaces is still a refusal for every span that carries a word — that test case is kept,
+because the round that lifted the ceiling for lists is the round most likely to lift it by accident.
+
 ### A batch answers like a reader does
 
 `parseBatch` used to answer from the state it saw _before_ the three stages that rewrite templates

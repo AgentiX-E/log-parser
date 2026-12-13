@@ -257,6 +257,51 @@ describe('findCollapseGroups', () => {
     const shapes = proxifierFamily();
     expect(findCollapseGroups(shapes)).toEqual(findCollapseGroups(shapes));
   });
+
+  it('collapses a list of values however long it is', () => {
+    // HDFS queues `to delete blk_1` on one line and ninety-nine blocks on another. The
+    // annotation writes `to delete <*>` for both, and Drain files them by width: 6, 14 and
+    // 105 tokens. A list has no length the annotation respects, so the run ceiling must not
+    // apply — and nothing is at risk in lifting it, because there is no word in the span to
+    // absorb.
+    const wide = Array<string>(99).fill('<BLOCK_ID>').join(' ');
+    const eight = Array<string>(8).fill('<BLOCK_ID>').join(' ');
+    const groups = findCollapseGroups([
+      shape(1, 'BLOCK* ask <IP>:<NUM> to delete <BLOCK_ID>', 2),
+      shape(2, `BLOCK* ask <IP>:<NUM> to delete ${eight}`, 2),
+      shape(3, `BLOCK* ask <IP>:<NUM> to delete ${wide}`, 2),
+    ]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.template).toBe('BLOCK* ask <IP>:<NUM> to delete <+>');
+    expect(groups[0]!.clusterIds).toEqual([1, 2, 3]);
+  });
+
+  it('refuses that list when the exemption is switched off', () => {
+    const wide = Array<string>(99).fill('<BLOCK_ID>').join(' ');
+    const eight = Array<string>(8).fill('<BLOCK_ID>').join(' ');
+    const groups = findCollapseGroups(
+      [
+        shape(1, 'BLOCK* ask <IP>:<NUM> to delete <BLOCK_ID>', 2),
+        shape(2, `BLOCK* ask <IP>:<NUM> to delete ${eight}`, 2),
+        shape(3, `BLOCK* ask <IP>:<NUM> to delete ${wide}`, 2),
+      ],
+      { unboundedValueRun: false },
+    );
+    expect(groups).toEqual([]);
+  });
+
+  it('still refuses a long span that carries a word', () => {
+    // The exemption is about *lists*. A span with wording in it is a field the event
+    // names, and the ceiling keeps it out however few words it has — one word clears
+    // `maxWords`, so only the run ceiling stands between this family and a merge.
+    const wide = Array<string>(8).fill('<NUM>').join(' ');
+    const groups = findCollapseGroups([
+      shape(1, 'device reported', 10),
+      shape(2, `device ${wide} reading reported`, 10),
+      shape(3, `device ${wide} reading reported`, 10),
+    ]);
+    expect(groups).toEqual([]);
+  });
 });
 
 describe('buildRunTemplate', () => {
@@ -272,6 +317,48 @@ describe('buildRunTemplate', () => {
 
   it('writes a run for a wider span', () => {
     expect(buildRunTemplate(reference, [[{ start: 1, end: 2, width: 3 }]])).toBe('a <+> c d e');
+  });
+
+  it('lets a run absorb the bare value beside it', () => {
+    // `to delete <NUM>` against `to delete <NUM> ×99` leaves the reference's own value
+    // outside the gap, and a template that keeps it writes `<*> <*>` — two wildcards where
+    // the annotation writes one. Nothing separates them, so they are one span.
+    const hdfs = tokens('BLOCK* ask <NUM> to delete <NUM>');
+    expect(buildRunTemplate(hdfs, [[{ start: 5, end: 5, width: 99, values: true }]])).toBe(
+      'BLOCK* ask <NUM> to delete <+>',
+    );
+  });
+
+  it('lets a run absorb a value that sits after an insertion gap', () => {
+    const hdfs = tokens('BLOCK* ask <NUM> to delete <NUM>');
+    expect(buildRunTemplate(hdfs, [[{ start: 5, end: 6, width: 99, values: true }]])).toBe(
+      'BLOCK* ask <NUM> to delete <+>',
+    );
+  });
+
+  it('keeps a framed value out of the run', () => {
+    // `<*>:<*>` is a value with a colon in it. Absorbing it into a run would drop the
+    // colon the event keeps, which is the defect the same-width swap already refuses.
+    const framed = tokens('src <*>:<*> <NUM>');
+    expect(buildRunTemplate(framed, [[{ start: 2, end: 3, width: 9, values: true }]])).toBe(
+      'src <*>:<*> <+>',
+    );
+  });
+
+  it('does not let a one-token wildcard absorb its neighbour', () => {
+    // A collapse of two adjacent wildcards is not this mechanism: it was measured across
+    // the corpora at PA 88.83 → 86.83 and refused.
+    const pair = tokens('a <NUM> <NUM> c');
+    expect(buildRunTemplate(pair, [[{ start: 2, end: 3, width: 1 }]])).toBe('a <NUM> <*> c');
+  });
+
+  it('keeps the reference value when absorption is switched off', () => {
+    const hdfs = tokens('BLOCK* ask <NUM> to delete <NUM>');
+    expect(
+      buildRunTemplate(hdfs, [[{ start: 5, end: 5, width: 99, values: true }]], {
+        absorbLeadingValues: false,
+      }),
+    ).toBe('BLOCK* ask <NUM> to delete <+> <NUM>');
   });
 
   it('writes a run where the reference has nothing', () => {

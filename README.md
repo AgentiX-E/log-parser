@@ -35,13 +35,14 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 - **Real WebLLM** — browser-local LLM inference via `@mlc-ai/web-llm` with WebGPU acceleration; zero data egress
 - **Evidence-gated event separation** — a cluster built by similarity holds several events, and the literal that tells them apart gets wildcarded. Two rules decide whether a rare spelling is a vocabulary or a second event, and both are ablations with a number attached: **+3.5pp macro GA, +1.1pp FTA**, fifteen of sixteen corpora unchanged
 - **Span collapse** — a field the annotation writes as one greedy wildcard (`0 bytes sent,` / `1,024 bytes (1 KB) sent,`) is one event, and Drain splits it once per rendered width. The engine merges the family into a single `<+>` template and aliases the clusters onto one event: **+2.96pp macro GA, +1.39pp FTA**, no corpus lower, zero tokens
+- **A list has no length** — a span that holds nothing but values is a list, and the annotation never respects a list's length: HDFS queues `to delete blk_1` on one line and ninety-nine blocks on another, and both are `to delete <*>`. The width ceiling that keeps a _word_ from being absorbed at any distance does not apply when there is no word to absorb, and the run takes in the value beside it for the same reason. **FTA 80.17% → 80.59%**, HDFS **93.3% → 100.0%** on its template F1, the other fifteen corpora bit-identical
 - **Complete masking, measured rule by rule** — three rules were added because a _value_ was being written down three ways and no template could cover the lines that produced it: a hardware address (`00:1c:42:e3:ba:c3`, which `NUM` half-masked into a spelling no annotation contains), a byte amount with its unit glued on (`phys_ram=64172MB`), and a URI (`hdfs://10.10.34.11:9000/pjhe/logs/2kSOSP.log:21876+7292`, which the oracle collapses to `<*>` after the scheme). **+0.08pp macro GA, +0.52pp PA, +1.23pp FTA**, seven corpora up, nine unchanged, none lower; Spark PA 95.5% → 99.4%
 - **A batch answers like a reader does** — `parseBatch` returns what the pipeline's final memory says _and_ what `match()` says for the same line, before and after the stages that rewrite templates. Before, the first lines of a group kept the raw template and split the group (§ [docs/evaluation.md](docs/evaluation.md#a-batch-answers-like-a-reader-does))
 - **Measured quantities** — `5.2 KB` is one value, and the annotation writes it as one wildcard that keeps the comma. The unit only proves it belongs to the number when the cluster's members spell it differently (`5.2 KB` against `93.0 B`); a unit every member shares stays literal, which is why OpenStack's `memory <*> MB` is untouched. **+0.47pp macro PA, +0.35pp GA, +0.44pp FTA**, fifteen corpora bit-identical and Spark at PA 88.1% → 95.5%
 - **A spelling seen twice is not an event** — a family of one- or two-line spellings of one sentence is a field the masker missed, not a group boundary, so the templates merge into the one event the annotation writes (`removing chargen` / `removing daytime` → `removing <*>`). Gate 3 is what keeps it honest: a spelling with three lines is a group the annotation keeps. **Zookeeper FTA 82.4% → 86.6%**, Thunderbird 194 templates → 183 (§ [docs/evaluation.md](docs/evaluation.md#one-sentence-several-spellings))
 - **A list is one value** — `SEQUENCE` reads eight or more consecutively numbered siblings as one field (`an14 an15 … an128`), which is how Thunderbird names a failed resolution; it takes that corpus from PA 88.6% to 90.3% and from 183 parsed templates to **152 against an oracle of 149**
 - **Any repeated line, not only logs** — `adapter` → `tokenizer` → `preprocessor` decide what the text is, and the placeholder vocabulary comes from the masking chain, so a custom `<ORDER_ID>` needs no code change; `<init>` and `<ok>` stay literal
-- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 96.3% / PA 88.8% / FTA 80.2% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
+- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 96.4% / PA 88.8% / FTA 80.6% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
 
 ## Documentation
 
@@ -247,8 +248,8 @@ Switch: `eventSeparation.wordVocabulary`; ablation system `engine-no-word-vocabu
 | Gap            |                              Size | Cause                                                                                                                                                                                                                                            |
 | -------------- | --------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Grouping (GA)  | **+3.6pp ahead** of LILAC (92.7%) | five corpora at 100.0%, ten at or above 99.0% and thirteen at or above 96.0%; the ones below are Linux (81.2%, one 909-line family the annotation writes in a shape no line contains), Mac (83.0%) and Android (90.1%)                           |
-| Parsing (PA)   | **+4.6pp ahead** of LILAC (84.2%) | measured, not guessed: of 3,575 wrong lines, 1,981 differ in token _count_, 976 differ in an aligned literal word, 449 mask a literal the oracle keeps, 169 keep a literal the oracle masks                                                    |
-| Template (FTA) |            0.8pp vs LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
+| Parsing (PA)   | **+4.6pp ahead** of LILAC (84.2%) | measured, not guessed: of 3,572 wrong lines, 1,978 differ in token _count_, 976 differ in an aligned literal word, 449 mask a literal the oracle keeps, 169 keep a literal the oracle masks                                                    |
+| Template (FTA) |            0.4pp vs LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
 
 The last row used to end with a stronger claim — that those families are annotations _no_
 line-preserving template can satisfy. `benchmark/token-ceiling.ts` measures that claim and refutes
@@ -260,6 +261,23 @@ That mechanism now exists (`<+>`, below), and it is why grouping moved. Collapsi
 widths of one event is worth **+2.96pp of macro GA and +1.39pp of FTA at zero tokens**, measured as
 an ablation against the same engine with the stage switched off, with no corpus lower and Proxifier
 at GA 3.9% → 51.2%.
+
+The collapse had a ceiling that no corpus asked for until a list appeared. A run was allowed to span
+at most three tokens, because a span over more than that is how a *word* gets absorbed at a distance
+— and absorbing one cost BGL 1.0pp of FTA in an earlier round. A **list** is the case that ceiling
+was never about: HDFS writes
+
+```text
+BLOCK* ask 10.251.31.132:50010 to delete blk_-6215004140499604499
+BLOCK* ask 10.251.31.132:50010 to delete blk_1 blk_2 … (ninety-nine of them)
+→ BLOCK* ask <*>:<*> to delete <*>
+```
+
+and Drain files those lines under three widths (6, 14 and 105 tokens) with nothing to collapse them.
+With no word in the span there is nothing for the ceiling to protect, so it does not apply — and the
+run takes in the value beside it, because nothing separates them. HDFS's template F1 goes **93.3% →
+100.0%**, macro FTA **80.17% → 80.59%**, and the other fifteen corpora are bit-identical. Measured as
+an ablation (`engine-no-value-run`, `benchmark/results/value-run.md`).
 
 The last 3pp of grouping were a different defect on the same corpus, and they are closed too. Two
 rules decide what a _rare spelling_ means, and both are measured against themselves:

@@ -194,7 +194,18 @@ export interface PipelineLayerConfig {
      * event. Measured over 16 corpora: GA 88.7 → 91.7, FTA 73.9 → 75.3, PA unchanged,
      * no corpus lower (Proxifier GA 3.9 → 51.2 on its own). Deterministic and free.
      */
-    readonly spanCollapse: { readonly enabled: boolean };
+    readonly spanCollapse: {
+      readonly enabled: boolean;
+      /**
+       * Whether a span that holds nothing but values may collapse however wide it is.
+       *
+       * A list is the one span whose length the annotation never respects — HDFS writes
+       * `to delete <*>` for one queued block and for ninety-nine — and a span with no word
+       * in it has nothing the run ceiling protects. Measured over 16 corpora: GA and PA
+       * unchanged, FTA 80.17 → 80.59, HDFS 93.33 → 100.0, no corpus lower.
+       */
+      readonly unboundedValueRun: boolean;
+    };
     /**
      * Read a number followed by a unit as one value, when the unit varies.
      *
@@ -378,7 +389,7 @@ export function defaultPipelineConfig(): PipelineLayerConfig {
       // On by default: without it an event the annotation writes with one greedy
       // wildcard is split once per rendered width, and grouping accuracy — the metric the
       // published leaderboard ranks on — is what pays. Measured: no corpus lower.
-      spanCollapse: { enabled: true },
+      spanCollapse: { enabled: true, unboundedValueRun: true },
       // On by default: a quantity the members spell with different units is one value,
       // and no corpus pays for it — the licence requires the variation.
       measuredUnits: { enabled: true },

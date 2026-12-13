@@ -236,6 +236,38 @@ over 16 corpora: **GA 95.61% → 95.66%, PA 87.04% → 87.09%, FTA 78.03% → 78
 FTA 82.4% → 86.6%, Thunderbird +0.8pp GA / +0.8pp PA / +2.4pp FTA, fourteen corpora bit-identical
 and none lower. Counters: `stats.siblingFamilies`, `stats.siblingTemplatesMerged`.
 
+### Span collapse (`layers.dataPlane.spanCollapse`)
+
+Drain groups by similarity over a fixed-width token vector, so an event the annotation writes with
+one greedy wildcard is split once per rendered width. Proxifier's close event is the clean case —
+`0 bytes sent,` and `1,024 bytes (1 KB) sent,` are the same field — and span collapse derives one
+`<+>` template for the family, aliasing every cluster onto one event.
+
+Four gates license a merge, each measured: three tokens must agree as anchors; the merge may not add
+or remove a **word**; a same-width swap must keep the literal frame (`<*>:<*>` is not `<*>`); and a
+family needs three clusters, because one pair is a coincidence. Worth **+2.96pp macro GA and
++1.39pp FTA** at zero tokens with no corpus lower.
+
+`unboundedValueRun` (default `true`) lifts the run's width ceiling for a span that holds **nothing
+but values**:
+
+```text
+BLOCK* ask 10.251.31.132:50010 to delete blk_-6215004140499604499
+BLOCK* ask 10.251.31.132:50010 to delete blk_1 blk_2 … (99 of them)
+→ BLOCK* ask <*>:<*> to delete <*>
+```
+
+A list is the one span whose length the annotation never respects, and with no word in the span
+there is nothing the ceiling protects — it exists to stop wording being absorbed at a distance,
+which is what cost BGL 1.0pp of FTA in an earlier round. Worth **FTA 80.17% → 80.59%** with HDFS at
+93.3% → 100.0%, fifteen corpora bit-identical. Set it to `false` to price the reading yourself.
+
+```ts
+new LogParserPipeline({
+  layers: { dataPlane: { spanCollapse: { enabled: true, unboundedValueRun: true } } },
+});
+```
+
 ## Control plane (`layers.controlPlane`)
 
 | Option                               |         Default | What it does                                                                 |

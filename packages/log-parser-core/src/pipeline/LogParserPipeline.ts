@@ -1749,7 +1749,10 @@ export class LogParserPipeline {
     }
 
     const claimed = new Set<number>();
-    for (const group of findCollapseGroups([...shapes.values()])) {
+    const collapseOptions = {
+      unboundedValueRun: this.config.dataPlane.spanCollapse.unboundedValueRun,
+    };
+    for (const group of findCollapseGroups([...shapes.values()], collapseOptions)) {
       const ids = [...group.clusterIds, ...group.adopted].filter((id) => !claimed.has(id));
       if (ids.length < 2) continue;
 
