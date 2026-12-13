@@ -60,6 +60,17 @@ describe('TemplateRegistry', () => {
     expect(registry.matchStrict('a b')).toBeNull();
   });
 
+  it('finds a template whose first token carries a placeholder', () => {
+    // The masking chain writes inside tokens, so a template can start with
+    // `release:lock=<NUM>`. Filing it under that literal files it under a key no line
+    // ever asks for: a line's first token there is the value, not the template.
+    const registry = new TemplateRegistry();
+    registry.register({ clusterId: 1, typedTemplate: 'release:lock=<NUM>, flg=<HEX>, uid=<NUM>' });
+
+    expect(registry.matchStrict('release:lock=189667585, flg=0x0, uid=1000')?.clusterId).toBe(1);
+    expect(registry.matchLoose('release:lock=abc, flg=0x0, uid=1000')?.clusterId).toBe(1);
+  });
+
   it('rejects a template whose first literal differs', () => {
     const registry = new TemplateRegistry();
     registry.register({ clusterId: 1, typedTemplate: 'alpha <*> omega' });

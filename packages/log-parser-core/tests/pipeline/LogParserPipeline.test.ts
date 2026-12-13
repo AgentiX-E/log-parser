@@ -81,7 +81,6 @@ describe('LogParserPipeline', () => {
 
       const same = pipeline.match(lines[0]!);
       expect(same).not.toBeNull();
-      expect(same!.source).toBe('shape-recall');
       expect(same!.templateId).toBe(parsed[0]!.templateId);
       expect(same!.template).toContain('<*>,');
 
@@ -98,6 +97,27 @@ describe('LogParserPipeline', () => {
           'acquire:lock=189667585, flg=0x0, tag="*launch*", name=android", ws=null, uid=1000, pid=1702',
         ),
       ).toBeNull();
+    });
+
+    it('reads a template token that carries a placeholder inside it', () => {
+      // With affix-preserving parameterization the token itself is `tag="<*>"`, which is
+      // not the bare wildcard the data plane's matcher recognises, and nothing wrote a
+      // template into memory here — so structure is the only tier that can answer.
+      const pipeline = new LogParserPipeline({
+        drain: { enableAffixPreserving: true },
+        layers: { dataPlane: { templateEnrichment: { enabled: false } } },
+      });
+      const lines = [
+        'release:lock=189667585, flg=0x0, tag="A", uid=1000, pid=1702',
+        'release:lock=62617001, flg=0x0, tag="BB", uid=1000, pid=1702',
+        'release:lock=226887582, flg=0x0, tag="CCC", uid=1000, pid=1702',
+      ];
+      const parsed = pipeline.parseBatch(lines);
+
+      const same = pipeline.match(lines[0]!);
+      expect(same?.source).toBe('shape-recall');
+      expect(same?.templateId).toBe(parsed[0]!.templateId);
+      expect(same?.template).toContain('tag="<*>"');
     });
 
     it('has undefined llm/embedding when not injected', () => {

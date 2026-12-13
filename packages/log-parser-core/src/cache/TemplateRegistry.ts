@@ -24,11 +24,7 @@
  */
 
 import { TemplateRegex } from '../templating/TemplateRegex.js';
-import {
-  toAbstractTemplate,
-  tokenizeTemplate,
-  isPlaceholder as isPlaceholderToken,
-} from '../templating/TemplateCanonicalizer.js';
+import { toAbstractTemplate, tokenizeTemplate } from '../templating/TemplateCanonicalizer.js';
 import {
   DEFAULT_PLACEHOLDER_LEXICON,
   type PlaceholderLexicon,
@@ -92,14 +88,23 @@ export interface TemplateRegistryOptions {
   readonly normalize?: (text: string) => string;
 }
 
+/** An angle-bracketed run anywhere inside a token: `uid=<NUM>`, `<*>,`, `a<*>b`. */
+const PLACEHOLDER_SPAN = /<[^<>\s]+>/;
+
 /**
  * Index key: token count plus the first literal token when the template starts
- * with one. Templates starting with a placeholder are indexed under `*`.
+ * with one. Templates whose first token carries a placeholder are indexed under
+ * `*`.
+ *
+ * The whole token has to be literal, not merely start with one: `release:lock=<*>`
+ * is the shape of a token whose value is unpredictable, so a line's first token there
+ * is `release:lock=189667585` and a literal key would file the template somewhere no
+ * lookup ever asks. Nothing is lost by widening — the bucket is a bound on work, and
+ * the compiled template still decides.
  */
-function bucketKey(tokens: readonly string[], lexicon: PlaceholderLexicon): string {
+function bucketKey(tokens: readonly string[]): string {
   const first = tokens[0];
-  const head = first !== undefined && !isPlaceholderToken(first, lexicon) ? first : '*';
-  return `${tokens.length}|${head}`;
+  return `${tokens.length}|${first !== undefined && !PLACEHOLDER_SPAN.test(first) ? first : '*'}`;
 }
 
 /** Registry of learned templates with three-tier lookup and refine support. */
@@ -180,7 +185,7 @@ export class TemplateRegistry {
 
     this.byId.set(entry.id, entry);
     this.byClusterId.set(entry.clusterId, entry);
-    const key = bucketKey(tokens, this.lexicon);
+    const key = bucketKey(tokens);
     let bucket = this.buckets.get(key);
     if (!bucket) {
       bucket = new Set();
@@ -338,7 +343,7 @@ export class TemplateRegistry {
     this.byId.delete(entry.id);
     this.byClusterId.delete(entry.clusterId);
     const tokens = this.tokenize(entry.abstractTemplate);
-    const key = bucketKey(tokens, this.lexicon);
+    const key = bucketKey(tokens);
     this.buckets.get(key)?.delete(entry.id);
     const users = (this.regexUsers.get(entry.typedTemplate) ?? 1) - 1;
     if (users <= 0) {
