@@ -93,6 +93,18 @@ describe('span collapse', () => {
     expect(answerOf(pipeline, sibling)).not.toBe(answerOf(pipeline, WIDTH_LINES[0]!));
   });
 
+  it('answers the same after a second batch', () => {
+    // The stage runs on every batch, and the group it wrote is now reachable only through
+    // the alias: a second pass must find nothing to merge rather than merge again.
+    const pipeline = new LogParserPipeline();
+    pipeline.parseBatch(WIDTH_LINES);
+    const first = WIDTH_LINES.map((line) => answerOf(pipeline, line));
+
+    pipeline.parseBatch(WIDTH_LINES);
+    expect(WIDTH_LINES.map((line) => answerOf(pipeline, line))).toEqual(first);
+    expect(pipeline.stats.spanFamilies).toBe(1);
+  });
+
   it('leaves a single-width event alone', () => {
     const lines = ['worker admitted job 1', 'worker admitted job 2', 'worker admitted job 3'];
     const pipeline = new LogParserPipeline();
