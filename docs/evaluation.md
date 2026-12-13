@@ -230,6 +230,13 @@ Two mechanisms produced that, both deterministic and both measured one at a time
 
 Candidates that were measured and rejected, with the numbers kept so they are not retried:
 
+- **Class scope as a value** (`AirPort_Brcm43xx::powerChange` → `<*>::powerChange`): 157 Mac lines
+  want that reading, and the identifier before `::` was masked for exactly that shape. Measured:
+  Mac PA 64.35 → 58.50, FTA 61.33 → 57.36, Windows FTA 78.79 → 76.77, macro PA 87.95 → 87.58. The
+  cause is a contradiction inside one corpus: `AppleCamIn::systemWakeCall` (56 lines) is annotated
+  with its class **kept** while `AirPort_Brcm43xx::powerChange` (12–17 lines per family) is
+  annotated with the class masked. Masking it flipped 188 right lines to wrong and 71 the other
+  way. The masked families are the minority, and no syntax distinguishes them.
 - **A blanket `key=value` field rule** (any value holding a punctuation is one value). It buys the
   largest grouping jump measured so far — GA 95.66 → 97.05, Linux alone +18.6 — and loses parsing
   to pay for it: PA 87.20 → 86.33, FTA 78.85 → 79.00, Linux −16.50 (a pure cluster makes
