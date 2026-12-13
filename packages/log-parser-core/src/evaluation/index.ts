@@ -17,9 +17,4 @@ export {
   renderCeilingMarkdown,
   tokensOf,
 } from './tokenCeiling.js';
-export type {
-  CeilingReport,
-  CeilingReportEntry,
-  LineBound,
-  TokenCeiling,
-} from './tokenCeiling.js';
+export type { CeilingReport, CeilingReportEntry, LineBound, TokenCeiling } from './tokenCeiling.js';

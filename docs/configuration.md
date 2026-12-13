@@ -64,13 +64,13 @@ const pipeline = new LogParserPipeline({
 > macro FTA when it was added (64.8% → 67.5%), with Android (−1.4pp) and Windows (−2.0pp) losing because their
 > annotations treat the point as literal text.
 >
- > The second `HOSTNAME` entry is the hyphenated rule: `msra-sa-41`, `mesos-slave-07`,
+> The second `HOSTNAME` entry is the hyphenated rule: `msra-sa-41`, `mesos-slave-07`,
 > `kafka-broker-3`. A node name with no domain is the normal spelling for a container or a cluster
 > member, and leaving it literal costs a new template per host. It only fires where the token stands
 > in an address position (`/` or `:`) and only when the last hyphen segment is numeric; dropping any
 > of those three guards cost BGL −5.8pp, HPC −2.1pp and Zookeeper −4.0pp in turn. Measured: macro
 > PA 72.4% → 74.4%, Hadoop PA 35.3% → 66.4%, no corpus lower.
->
+
 ### Event separation
 
 A cluster is built by similarity, so statements that differ in one token out of nine land in the
@@ -93,11 +93,11 @@ a key and the annotation wildcards it, so a keyed literal is never treated as a 
 
 Three refinements decide the rest, and each is measured:
 
-| Case | Evidence | Verdict |
-| --- | --- | --- |
-| `WindowsUpdateAgent.` ×608, `SPP.` ×1 | one literal, and one line that is not evidence | **separate** — Windows GA 69.5% → 99.9% |
-| `Failed password` ×127, `Failed none` ×1, 52 user names | one closed vocabulary beside an *open* one | **separate** — OpenSSH PA 92.8% → 99.2% |
-| `user cyrus` ×43, `news` ×43, `test` ×36, `root` ×1 | a vocabulary, plus an outlier | refuse — splitting costs 122 of 123 lines |
+| Case                                                    | Evidence                                       | Verdict                                   |
+| ------------------------------------------------------- | ---------------------------------------------- | ----------------------------------------- |
+| `WindowsUpdateAgent.` ×608, `SPP.` ×1                   | one literal, and one line that is not evidence | **separate** — Windows GA 69.5% → 99.9%   |
+| `Failed password` ×127, `Failed none` ×1, 52 user names | one closed vocabulary beside an _open_ one     | **separate** — OpenSSH PA 92.8% → 99.2%   |
+| `user cyrus` ×43, `news` ×43, `test` ×36, `root` ×1     | a vocabulary, plus an outlier                  | refuse — splitting costs 122 of 123 lines |
 
 A token that carries a placeholder (`rhost=<IP>`, `<IP>:<NUM>`) is a value under two spellings of
 the same masking decision, never a discriminator, and that guard is what a first attempt at the
