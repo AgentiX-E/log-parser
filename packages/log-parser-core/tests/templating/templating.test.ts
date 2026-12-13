@@ -43,6 +43,21 @@ describe('TemplateRegex', () => {
     expect(regex.matchTier('User alice logged in from not-an-ip')).toBe('loose');
   });
 
+  it('reads a run template the way the engine does', () => {
+    // A run placeholder is not a regex: compiled as `\S+` it denies every member whose
+    // field was rendered wider or narrower than the template's own width. The
+    // self-consistency gate read this as 947 Proxifier lines contradicting their own
+    // template, so membership now goes through the matcher that understands the
+    // placeholder.
+    const regex = new TemplateRegex('<*> bytes <+> sent, lifetime <*>');
+    expect(regex.matchStrict('403 bytes sent, lifetime 00:01')).toBe(true);
+    expect(regex.matchStrict('1,190 bytes (1.16 KB) sent, lifetime 00:02')).toBe(true);
+    expect(regex.matchLoose('1,190 bytes (1.16 KB) sent, lifetime 00:02')).toBe(true);
+    // A run has no looser reading, and the last literal still has to be last.
+    expect(regex.matchTier('1,190 bytes (1.16 KB) sent, lifetime 00:02')).toBe('strict');
+    expect(regex.matchTier('1,190 bytes (1.16 KB) sent')).toBe('none');
+  });
+
   it('classifies the three tiers', () => {
     const regex = new TemplateRegex('Connection to <HOSTNAME>:<NUM> established');
     expect(regex.matchTier('Connection to db-1.example.com:5432 established')).toBe('strict');

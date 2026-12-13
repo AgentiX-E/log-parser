@@ -25,7 +25,11 @@
  * {@link PlaceholderLexicon} for the measurement.
  */
 
+import { RunTemplate, hasRunToken } from './RunTemplate.js';
 import { DEFAULT_PLACEHOLDER_LEXICON, PlaceholderLexicon } from './PlaceholderLexicon.js';
+import { escapeRegExp } from './escape.js';
+
+export { escapeRegExp };
 
 /** Result of matching a log line against a template. */
 export type MatchTier = 'strict' | 'loose' | 'none';
@@ -64,11 +68,6 @@ const SET_PATTERN = String.raw`\S+`;
 /** An angle-bracketed run with no whitespace, wherever it sits in the template. */
 const PLACEHOLDER_SPLIT = /(<[^<>\s]+>)/;
 
-/** Escape a literal string for use inside a RegExp. */
-export function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 /**
  * Compile a template string into strict/loose matchers.
  *
@@ -82,6 +81,16 @@ export class TemplateRegex {
   readonly placeholders: readonly string[];
   private readonly strictRe: RegExp;
   private readonly looseRe: RegExp;
+  /**
+   * The run-aware reader, when the template has one.
+   *
+   * A run placeholder is not a regex: it stands for a *span* of tokens, and compiling it
+   * as `\S+` makes the template deny the very lines it was built from — 947 of them on
+   * Proxifier, which the self-consistency gate reads as the engine contradicting itself.
+   * The compile still happens (the regex is what a caller inspects), but membership is
+   * answered by the matcher that understands the placeholder.
+   */
+  private readonly run: RunTemplate | null;
 
   constructor(template: string, options: TemplateRegexOptions = {}) {
     const lexicon = options.lexicon ?? DEFAULT_PLACEHOLDER_LEXICON;
@@ -136,22 +145,28 @@ export class TemplateRegex {
     this.placeholders = placeholders;
     this.strictRe = new RegExp(`^\\s*${strictParts.join('')}\\s*$`);
     this.looseRe = new RegExp(`^\\s*${looseParts.join('')}\\s*$`);
+    this.run = hasRunToken(this.template) ? new RunTemplate(this.template, { lexicon }) : null;
   }
 
   /** True when the log satisfies the structure *and* every placeholder type. */
   matchStrict(log: string): boolean {
-    return this.strictRe.test(log);
+    return this.run === null ? this.strictRe.test(log) : this.run.matches(log);
   }
 
   /** True when the log satisfies the structure, regardless of placeholder types. */
   matchLoose(log: string): boolean {
-    return this.looseRe.test(log);
+    return this.run === null ? this.looseRe.test(log) : this.run.matches(log);
   }
 
-  /** Classify a log line into one of the three tiers. */
+  /**
+   * Classify a log line into one of the three tiers.
+   *
+   * A run template has no looser reading: every placeholder it carries is validated
+   * against the token it covers, so a hit is a strict hit by construction.
+   */
   matchTier(log: string): MatchTier {
-    if (this.strictRe.test(log)) return 'strict';
-    if (this.looseRe.test(log)) return 'loose';
+    if (this.matchStrict(log)) return 'strict';
+    if (this.matchLoose(log)) return 'loose';
     return 'none';
   }
 }

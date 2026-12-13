@@ -52,7 +52,7 @@
 
 import type { PlaceholderLexicon } from './PlaceholderLexicon.js';
 import { DEFAULT_PLACEHOLDER_LEXICON } from './PlaceholderLexicon.js';
-import { escapeRegExp } from './TemplateRegex.js';
+import { escapeRegExp } from './escape.js';
 
 /** The run placeholder. A contiguous run of tokens, possibly empty. */
 export const RUN_TOKEN = '<+>';
