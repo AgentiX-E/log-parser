@@ -73,6 +73,22 @@ bijection — Hadoop's `Task` always says `SCHEDULED`, its `TaskAttempt` always 
 `UNASSIGNED` — and then both are text the event keeps, which is how a cluster that the
 separator refused as ambiguous is read without losing its grouping.
 
+**Span collapse** — merging the several rendered *widths* of one event into a single template.
+Drain groups by similarity over a fixed-width token vector, so an event whose annotation uses a
+greedy wildcard (`0 bytes sent,` against `1,024 bytes (1 KB) sent,`) becomes one cluster per
+width. Gated by anchors, by the no-added-word rule, by the literal frame of a same-width swap and
+by a family of three clusters.
+
+**Run (`<+>`)** — a placeholder over a *span* of whitespace tokens, so a template may be narrower
+than the lines it admits. It renders as `<*>` (the abstract form the annotation uses), compiles to
+one token everywhere else, and matches by partition search rather than by regex.
+
+**Value list** — a span that holds nothing but values (`to delete blk_1 … blk_99`). A list has no
+length the annotation respects, so the run's width ceiling does not apply to it, and the value
+beside it joins the run because no literal separates them. This is the one span exemption from the
+three-token ceiling, and it is what lets HDFS write one template for a family of one queued block
+and ninety-nine.
+
 **Sibling vocabulary** — a family of one- or two-line spellings of one sentence
 (`removing chargen`, `removing daytime`, …). No similarity threshold can join them, because the
 tokens that agree are the minority of a short line, so `parseBatch` merges the family into the
