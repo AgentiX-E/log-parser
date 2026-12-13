@@ -30,6 +30,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm typecheck
+      # The benchmark tools are shipped code paths — they run in the SOTA job and they
+      # are what produces every published figure — so they are type-checked and, where
+      # they carry logic of their own (the published-number gate), unit-tested here
+      # rather than only when a scheduled run happens to execute them.
+      - run: pnpm typecheck:benchmark
+      - run: pnpm test:benchmark
       - run: pnpm lint
       - run: pnpm format:check
       # The published API is the one the example uses, so an example that stops running

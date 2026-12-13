@@ -90,14 +90,23 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
 
+      # The public record is always the sixteen corpora. The `datasets` input exists
+      # for the paid stage, where a four-corpus question is legitimate; letting it
+      # reach this step let a dispatch write a four-corpus `deterministic.json` that
+      # the report page and the README would then disagree with.
       - name: Run benchmark
         run: |
           npx tsx benchmark/loghub-benchmark.ts \
-            --datasets "${{ inputs.datasets || 'all' }}" \
+            --datasets all \
             --systems drain-ts-default,engine \
             --min-fta "${{ inputs.min_fta || '0' }}" \
             --out benchmark/results/deterministic.json \
             --md benchmark/results/deterministic.md
+
+      # Every published figure, read back out of the artefact that produced it. The
+      # documents cannot disagree with the run that ran, because this compares them.
+      - name: Published figures match the run
+        run: pnpm verify:numbers
 
       # Zero-token, six seconds, sixteen corpora: every masking rule is justified
       # by measurement, so the measurement runs before merge rather than after a

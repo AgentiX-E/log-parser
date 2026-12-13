@@ -26,10 +26,9 @@ import { dirname } from 'node:path';
 import {
   DrainDataPlane,
   LogParserPipeline,
-  TemplateRegex,
-  hasRunToken,
   type DrainDataPlaneConfig,
 } from '@agentix-e/log-parser-core';
+import { admitLine } from './consistency.js';
 import { loadCorpora, selectSpecs } from './corpora.js';
 import { drainConfigFor } from './systems.js';
 
@@ -69,9 +68,6 @@ async function main(): Promise<void> {
     const pipeline = new LogParserPipeline({ drain: config });
     pipeline.parseBatch(corpus.lines);
 
-    // Masking is stateless: the same chain over the same line yields the same tokens,
-    // which is what lets a twin data plane reproduce the text a cluster was built from
-    // without reaching into the pipeline's private state.
     const plane = new DrainDataPlane(config);
 
     let failures = 0;
@@ -79,26 +75,20 @@ async function main(): Promise<void> {
     const samples: { line: string; template: string }[] = [];
 
     for (const line of corpus.lines) {
-      const matched = pipeline.match(line);
-      if (matched === null) {
+      // The rule itself lives in `consistency.ts`, because the full-scale run asks the
+      // same question over millions of lines and two copies of it would eventually
+      // disagree about what "admitted" means.
+      const verdict = admitLine(pipeline, plane, line);
+      if (verdict.kind === 'admitted') continue;
+      if (verdict.kind === 'unmatched') {
         unmatched++;
         continue;
       }
-      const matcher = new TemplateRegex(matched.template, {
-        lexicon: pipeline.placeholderLexicon,
-      });
-      // A run template validates each placeholder *type* against the token it covers, so
-      // it has to be read against the line itself: the masked text substitutes `<NUM>`
-      // for the value, and `<NUM>` is not a number. Every other template is asked through
-      // the loose tier, where a placeholder stands for any token, and there the masked
-      // text is the right witness — it is the text the cluster was built from.
-      const text = hasRunToken(matched.template)
-        ? plane.normalize(line)
-        : plane.maskedTokens(line).join(' ');
-      if (matcher.matchLoose(text)) continue;
 
       failures++;
-      if (samples.length < 3) samples.push({ line, template: matched.template });
+      if (samples.length < 3) {
+        samples.push({ line, template: verdict.template ?? '' });
+      }
     }
 
     verdicts.push({

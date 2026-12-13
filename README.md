@@ -169,8 +169,8 @@ published Loghub-2.0 oracle. 16 corpora, 32,000 lines.
 | drain-ts (library defaults)       |     56.3% |     41.2% |     42.9% |         0 |   $0 |
 
 16 of 16 corpora improve on the library defaults at equal cost, by **+38.4pp of macro FTA**.
-The gains are concentrated where the defaults fail outright — HDFS 0.0% → 93.3%, OpenStack
-4.3% → 95.3%, Proxifier 0.0% → 77.8%, Hadoop 35.1% → 62.8%.
+The gains are concentrated where the defaults fail outright — HDFS 0.0% → 100.0%, OpenStack
+4.3% → 95.3%, Proxifier 0.0% → 77.8%, Hadoop 35.1% → 76.9%.
 
 Three spellings of one value were the whole of the last round, and each is a rule that can
 only be _measured_: a hardware address where `NUM` claimed two pairs and left four literal,
