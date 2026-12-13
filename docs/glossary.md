@@ -66,6 +66,13 @@ it, because it reads one line at a time; the cluster can, because its members di
 inside the pair. One-sided punctuation is refused: a trailing `:` or `]` is part of the value's
 own text on two measured corpora.
 
+**Word vocabulary** — a closed set of spellings at a position whose every member is a bare
+word (`Task`, `SCHEDULED`, `normal`). A word is a name the log says out loud; a number or a
+value skin is a value. Two such positions in one cluster are one variable when they are in
+bijection — Hadoop's `Task` always says `SCHEDULED`, its `TaskAttempt` always says
+`UNASSIGNED` — and then both are text the event keeps, which is how a cluster that the
+separator refused as ambiguous is read without losing its grouping.
+
 **Sibling vocabulary** — a family of one- or two-line spellings of one sentence
 (`removing chargen`, `removing daytime`, …). No similarity threshold can join them, because the
 tokens that agree are the minority of a short line, so `parseBatch` merges the family into the

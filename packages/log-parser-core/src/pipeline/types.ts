@@ -174,6 +174,15 @@ export interface PipelineLayerConfig {
        * text the event keeps. `engine-no-witness` is this switch off.
        */
       readonly witnessLiteral: boolean;
+      /**
+       * Read a cluster's second closed vocabulary as text when every spelling is a name.
+       *
+       * `Task Transitioned from NEW to SCHEDULED` against `TaskAttempt … to UNASSIGNED`
+       * is one cluster with two closed vocabularies, and the annotation keeps both.
+       * Resolving the ambiguity needs an alphabet rather than a count: a word is a name
+       * the event says, a number is a value. `engine-no-word-vocabulary` is this off.
+       */
+      readonly wordVocabulary: boolean;
     };
     /**
      * Merge the clusters one event was split into by rendered width.
@@ -364,6 +373,7 @@ export function defaultPipelineConfig(): PipelineLayerConfig {
         alternativeText: true,
         structuralLiteral: true,
         witnessLiteral: true,
+        wordVocabulary: true,
       },
       // On by default: without it an event the annotation writes with one greedy
       // wildcard is split once per rendered width, and grouping accuracy — the metric the

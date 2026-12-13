@@ -171,6 +171,7 @@ export interface SystemOptions {
     readonly alternativeText?: boolean;
     readonly structuralLiteral?: boolean;
     readonly witnessLiteral?: boolean;
+    readonly wordVocabulary?: boolean;
   };
   /**
    * Whether a quantity's unit is read as part of its value.
@@ -307,6 +308,7 @@ export const SYSTEM_IDS = [
   'engine-no-siblings',
   'engine-no-witness',
   'engine-no-bracket-frame',
+  'engine-no-word-vocabulary',
   'engine+llm',
 ] as const;
 
@@ -437,6 +439,22 @@ export function buildSystems(
             {
               ...options,
               eventSeparation: { ...options.eventSeparation, witnessLiteral: false },
+            },
+          ),
+        );
+        break;
+      case 'engine-no-word-vocabulary':
+        // The word-vocabulary ablation: a second closed position stays ambiguous, so
+        // `Task … to SCHEDULED` goes back to `Task … to <*>`.
+        systems.push(
+          engineSystem(
+            'engine-no-word-vocabulary',
+            'log-parser (no word vocabulary)',
+            'deterministic',
+            FULL_SWITCHES,
+            {
+              ...options,
+              eventSeparation: { ...options.eventSeparation, wordVocabulary: false },
             },
           ),
         );

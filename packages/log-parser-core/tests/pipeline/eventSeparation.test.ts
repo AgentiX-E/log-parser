@@ -340,3 +340,141 @@ describe('LogParserPipeline — a literal field with a value sibling', () => {
     expect(run.stats.eventsSeparated).toBe(0);
   });
 });
+
+describe('LogParserPipeline — a vocabulary of names is text, not a value', () => {
+  /**
+   * Hadoop, measured: 25 lines in one cluster carry two closed vocabularies at once —
+   * `Task|TaskAttempt` at one position and `SCHEDULED|UNASSIGNED` at another — and the
+   * annotation keeps both words (`Task Transitioned from NEW to SCHEDULED`). Every gate
+   * in the separator except this one refuses a second closed position, because two
+   * positions with several spellings each cannot say which one the event is about.
+   *
+   * A *word* is the answer. `Task` and `SCHEDULED` are names the event spells out; a
+   * number or a value skin is a value. So the ambiguity is only real when at least one
+   * candidate is a value, and two or more word vocabularies are two pieces of text.
+   */
+  const transition = (kind: string, from: string, to: string): string =>
+    `2015-10-18 18:01:01,007 INFO ${kind} Transitioned from ${from} to ${to}`;
+
+  it('keeps every word position when two closed vocabularies meet', () => {
+    const lines = [
+      ...Array.from({ length: 12 }, () => transition('Task', 'NEW', 'SCHEDULED')),
+      ...Array.from({ length: 13 }, () => transition('TaskAttempt', 'NEW', 'UNASSIGNED')),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(1);
+    expect(run.match(transition('Task', 'NEW', 'SCHEDULED'))?.abstractTemplate).toContain(
+      'Task Transitioned from NEW to SCHEDULED',
+    );
+    expect(run.match(transition('TaskAttempt', 'NEW', 'UNASSIGNED'))?.abstractTemplate).toContain(
+      'TaskAttempt Transitioned from NEW to UNASSIGNED',
+    );
+  });
+
+  it('keeps a third word position as well', () => {
+    const line = (kind: string, from: string, to: string, node: string): string =>
+      `2015-10-18 18:01:01,007 INFO ${kind} Transitioned from ${from} to ${to} on ${node}`;
+    const lines = [
+      ...Array.from({ length: 6 }, () => line('Task', 'NEW', 'SCHEDULED', 'normal')),
+      ...Array.from({ length: 6 }, () => line('TaskAttempt', 'NEW', 'UNASSIGNED', 'normal')),
+      ...Array.from({ length: 6 }, () => line('Container', 'RUNNING', 'DONE', 'disk')),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(1);
+    expect(run.match(line('Container', 'RUNNING', 'DONE', 'disk'))?.abstractTemplate).toContain(
+      'Container Transitioned from RUNNING to DONE on disk',
+    );
+  });
+
+  it('refuses the pair when either position holds values rather than names', () => {
+    // `0` and `5` are values under every reading, and a cluster that varies at both is
+    // the ambiguity the separator has always refused.
+    const lines = [
+      ...Array.from({ length: 12 }, () => 'task 0 step 5 queued'),
+      ...Array.from({ length: 4 }, () => 'task 1 step 5 queued'),
+      ...Array.from({ length: 4 }, () => 'task 0 step 6 queued'),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(0);
+    expect(run.match(lines[0]!)?.abstractTemplate).toBe('task <*> step <*> queued');
+  });
+
+  it('refuses positions that vary independently of one another', () => {
+    // Three names that move on their own are three variables, not one: every combination
+    // would become its own template while the annotation keeps one, which is a grouping
+    // loss (measured at −2.5pp of GA before this gate existed).
+    const line = (kind: string, from: string, to: string): string =>
+      `Transitioned ${kind} ${from} to ${to} channel alpha beta gamma delta`;
+    const lines = [
+      ...Array.from({ length: 5 }, () => line('Task', 'NEW', 'RUNNING')),
+      ...Array.from({ length: 5 }, () => line('Task', 'NEW', 'DONE')),
+      ...Array.from({ length: 5 }, () => line('Task', 'OLD', 'RUNNING')),
+      ...Array.from({ length: 5 }, () => line('Attempt', 'NEW', 'RUNNING')),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(0);
+  });
+
+  it('refuses a claim that would render half of a phrase', () => {
+    // BGL: `No child processes` against `Bad file descriptor`. The first word carries
+    // more spellings than a vocabulary may hold, so only the last two are candidates —
+    // and rendering them keeps `processes` while losing `No`, a template no reading of
+    // the event produces. The claim has to cover the whole varying part of the shape.
+    const line = (tag: string, kind: string, detail: string): string =>
+      `ciod: ${tag} error ${kind} ${detail} on node alpha beta gamma`;
+    const lines = [
+      ...Array.from({ length: 4 }, () => line('first', 'alpha', 'one')),
+      ...Array.from({ length: 4 }, () => line('second', 'beta', 'two')),
+      ...Array.from({ length: 4 }, (_, index) => line(`extra${index}`, 'alpha', 'one')),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(0);
+    expect(run.match(lines[0]!)?.abstractTemplate).toContain('error <*> <*> on node');
+  });
+
+  it('refuses the pair when a position belongs to a key', () => {
+    // `EventType: <*>` is the annotation's own notation for a keyed field, and two
+    // keyed positions are two fields rather than two pieces of text.
+    const line = (kind: string, phase: string): string =>
+      `event EventType: ${kind} Phase: ${phase} channel alpha beta gamma delta`;
+    const lines = [
+      ...Array.from({ length: 12 }, () => line('Task', 'Start')),
+      ...Array.from({ length: 12 }, () => line('Attempt', 'Stop')),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(0);
+    // Both positions are keyed fields, so both keep their key and mask their value —
+    // which is the annotation's own notation for a field, and not a discriminator.
+    expect(run.match(line('Task', 'Start'))?.abstractTemplate).toBe(
+      'event EventType: <*> Phase: <*> channel alpha beta gamma delta',
+    );
+  });
+
+  it('can be switched off, which is how its gain is priced', () => {
+    const run = new LogParserPipeline({
+      drain: { simTh: 0.7, depth: 4, maxChildren: 100 },
+      layers: { dataPlane: { eventSeparation: { enabled: true, wordVocabulary: false } } },
+    });
+    run.parseBatch([
+      ...Array.from({ length: 12 }, () => transition('Task', 'NEW', 'SCHEDULED')),
+      ...Array.from({ length: 13 }, () => transition('TaskAttempt', 'NEW', 'UNASSIGNED')),
+    ]);
+
+    expect(run.stats.eventsSeparated).toBe(0);
+    expect(run.match(transition('Task', 'NEW', 'SCHEDULED'))?.abstractTemplate).toContain(
+      'Transitioned from NEW to <*>',
+    );
+  });
+});

@@ -41,7 +41,7 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 - **A spelling seen twice is not an event** — a family of one- or two-line spellings of one sentence is a field the masker missed, not a group boundary, so the templates merge into the one event the annotation writes (`removing chargen` / `removing daytime` → `removing <*>`). Gate 3 is what keeps it honest: a spelling with three lines is a group the annotation keeps. **Zookeeper FTA 82.4% → 86.6%**, Thunderbird 194 templates → 183 (§ [docs/evaluation.md](docs/evaluation.md#one-sentence-several-spellings))
 - **A list is one value** — `SEQUENCE` reads eight or more consecutively numbered siblings as one field (`an14 an15 … an128`), which is how Thunderbird names a failed resolution; it takes that corpus from PA 88.6% to 90.3% and from 183 parsed templates to **152 against an oracle of 149**
 - **Any repeated line, not only logs** — `adapter` → `tokenizer` → `preprocessor` decide what the text is, and the placeholder vocabulary comes from the masking chain, so a custom `<ORDER_ID>` needs no code change; `<init>` and `<ok>` stay literal
-- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 96.0% / PA 88.6% / FTA 79.7% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
+- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 96.3% / PA 88.8% / FTA 80.2% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
 
 ## Documentation
 
@@ -161,10 +161,10 @@ published Loghub-2.0 oracle. 16 corpora, 32,000 lines.
 
 | System                            |        GA |        PA |       FTA | tokens/1k | $/1k |
 | --------------------------------- | --------: | --------: | --------: | --------: | ---: |
-| **log-parser** (tuned data plane) | **96.0%** | **88.6%** | **79.7%** |         0 |   $0 |
+| **log-parser** (tuned data plane) | **96.3%** | **88.8%** | **80.2%** |         0 |   $0 |
 | drain-ts (library defaults)       |     56.3% |     41.2% |     42.9% |         0 |   $0 |
 
-16 of 16 corpora improve on the library defaults at equal cost, by **+36.8pp of macro FTA**.
+16 of 16 corpora improve on the library defaults at equal cost, by **+37.3pp of macro FTA**.
 The gains are concentrated where the defaults fail outright — HDFS 0.0% → 93.3%, OpenStack
 4.3% → 95.3%, Proxifier 0.0% → 77.8%, Hadoop 35.1% → 62.8%.
 
@@ -216,13 +216,39 @@ rivals the majority is a distribution and is refused, and a token with no key ha
 the two readings to agree on. The second rule refuses one-sided punctuation outright — a
 trailing `:` or `]` was measured at −1.0pp FTA on Thunderbird and −1.6pp on Proxifier.
 
+### Two vocabularies that move together
+
+Hadoop's task state machine puts two closed vocabularies in one cluster — `Task|TaskAttempt`
+at one position, `SCHEDULED|UNASSIGNED` at another — and the annotation keeps both words:
+`Task Transitioned from NEW to SCHEDULED`. Every gate in the separator refuses a second
+closed position, correctly: two positions with several spellings each cannot say which one
+the event is about *when either can hold a value*.
+
+A word cannot. `Task` and `SCHEDULED` are names the log says out loud; `0` and `<NUM>` are
+values whatever surrounds them. So the rule that resolves the ambiguity is an alphabet rather
+than a count, and it has to prove the two positions are **one variable**: every `Task` line
+says `SCHEDULED` and every `TaskAttempt` line says `UNASSIGNED`, so each combination is one
+event and each event one combination. Three positions that vary independently are three
+variables, and rendering them would turn one event into the product of their spellings — that
+variant measured **GA −2.5pp** before the bijection gate existed, which is what the gate is
+for. A claim also has to cover the *whole* varying part of the shape: rendering `processes`
+while losing the `No` in `No child processes` is a half phrase, and refusing that shape is
+what keeps BGL's FTA positive.
+
+| Rule | What it reads | Worth |
+| ---- | ------------- | ----- |
+| **word vocabulary** — two closed vocabularies whose spellings are all names, in bijection with one another, are two pieces of text | the alphabet, plus the bijection, plus full coverage of the varying part | macro **GA 96.03 → 96.35, PA 88.56 → 88.83, FTA 79.67 → 80.17**; Hadoop GA 96.1 → 99.3, PA 85.4 → 88.6, FTA 62.8 → **70.1**; Mac GA 81.5 → 83.0; BGL PA 96.1 → 96.7; **no corpus lower on any metric** |
+
+Switch: `eventSeparation.wordVocabulary`; ablation system `engine-no-word-vocabulary`
+(`benchmark/results/word-vocabulary.md`).
+
 ### Where the remaining gap is
 
 | Gap            |                              Size | Cause                                                                                                                                                                                                                                            |
 | -------------- | --------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Grouping (GA)  | **+3.3pp ahead** of LILAC (92.7%) | four corpora at 100.0%, eight at or above 99.0% and twelve at or above 96.0%; the ones below are Linux (81.2%, one 909-line family the annotation writes in a shape no line contains), Mac (81.5%) and Android (90.1%)                           |
-| Parsing (PA)   | **+4.4pp ahead** of LILAC (84.2%) | measured, not guessed: of 3,662 wrong lines, 1,981 differ in token _count_, 956 differ in an aligned literal word, 556 mask a literal the oracle keeps, 169 keep a literal the oracle masks                                                    |
-| Template (FTA) |            1.3pp vs LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
+| Grouping (GA)  | **+3.6pp ahead** of LILAC (92.7%) | five corpora at 100.0%, ten at or above 99.0% and thirteen at or above 96.0%; the ones below are Linux (81.2%, one 909-line family the annotation writes in a shape no line contains), Mac (83.0%) and Android (90.1%)                           |
+| Parsing (PA)   | **+4.6pp ahead** of LILAC (84.2%) | measured, not guessed: of 3,575 wrong lines, 1,981 differ in token _count_, 976 differ in an aligned literal word, 449 mask a literal the oracle keeps, 169 keep a literal the oracle masks                                                    |
+| Template (FTA) |            0.8pp vs LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
 
 The last row used to end with a stronger claim — that those families are annotations _no_
 line-preserving template can satisfy. `benchmark/token-ceiling.ts` measures that claim and refutes

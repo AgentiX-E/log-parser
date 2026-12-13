@@ -43,6 +43,7 @@ const pipeline = new LogParserPipeline({
 | `layers.dataPlane.templateEnrichment.enabled` |    `true` | Keep the literal frame a wildcard would discard (see below). Deterministic, zero tokens.                          |
 | `layers.dataPlane.templateEnrichment.bracketFrame` | `true` | Keep a `[`…`]` pair every member of a position shares, and read what is inside it as the value. Worth +0.14pp FTA (Thunderbird +2.0). |
 | `layers.dataPlane.eventSeparation.witnessLiteral` | `true` | Keep a keyed literal the majority spells when every other spelling reaches through a placeholder. Worth +0.37pp PA, +0.37pp GA, +0.03pp FTA (Linux PA +5.9). |
+| `layers.dataPlane.eventSeparation.wordVocabulary` | `true` | Read a cluster's second closed vocabulary as text when every spelling is a name and the two positions are in bijection. Worth +0.27pp PA, +0.32pp GA, +0.50pp FTA (Hadoop FTA 62.8 → 70.1); no corpus lower. |
 | `layers.dataPlane.siblingVocabulary.enabled`  |    `true` | Merge a family of one- or two-line spellings of one sentence into the event the annotation writes (see below).      |
 
 > Masking is the largest deterministic lever: removing the whole chain costs 49.2pp of macro
@@ -118,6 +119,18 @@ Three refinements decide the rest, and each is measured:
 A token that carries a placeholder (`rhost=<IP>`, `<IP>:<NUM>`) is a value under two spellings of
 the same masking decision, never a discriminator, and that guard is what a first attempt at the
 dominant-literal case lacked (OpenSSH −19.1pp).
+
+A second shape resolves the ambiguity the separator refuses: **two closed vocabularies that move
+together**. Hadoop writes `Task Transitioned from NEW to SCHEDULED` and `TaskAttempt
+Transitioned from NEW to UNASSIGNED`, and the annotation keeps both words. When every spelling
+at every candidate position is a bare word — a name, not a value — and the positions are in
+bijection with one another (every `Task` line says `SCHEDULED`), each combination is one event,
+so both positions are rendered. Three gates keep that from becoming a grouping loss: the
+bijection (independent positions measured GA −2.5pp), full coverage of the varying part of the
+shape (a half phrase such as `<*> child processes` is refused, BGL FTA −0.44pp before the
+gate), and the keyed-field refusal that already applies to every other reading. Worth **GA
+96.03% → 96.35%, PA 88.56% → 88.83%, FTA 79.67% → 80.17%**, Hadoop FTA 62.8% → 70.1%, and no
+corpus lower on any metric. Switch: `eventSeparation.wordVocabulary`.
 
 There is one shape that guard is wrong about, and it is the biggest single correction left in the
 long tail. When the *majority* spelling carries no placeholder and every other spelling does, the

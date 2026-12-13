@@ -123,6 +123,16 @@ const MAX_SIBLING_LINES = 2;
  */
 const UNIT_TOKEN = /^(?:B|KB|MB|GB|TB|PB|KiB|MiB|GiB|TiB)$/;
 
+/**
+ * A name: a bare word with no digit and no punctuation.
+ *
+ * This is what separates a vocabulary of *names* (`Task`, `SCHEDULED`, `normal`) from a
+ * set of values. A word is something the log says; `0`, `<NUM>`, `0x1f` and `com.x` are
+ * things the log carries. The distinction is what lets two closed vocabularies in one
+ * cluster be read as text instead of refused as ambiguous.
+ */
+const WORD_TOKEN = /^[A-Za-z][A-Za-z_]*$/;
+
 /** A numeric placeholder a quantity can be built on. */
 const QUANTITY_PLACEHOLDER = /^<(?:NUM|DECIMAL|SYSLOG_NUM)>$/;
 
@@ -183,9 +193,15 @@ function isWitnessedLiteral(values: ReadonlyMap<string, number>): boolean {
 interface ClusterClaims {
   /** The cluster's template tokens when the evidence was taken. */
   readonly tokens: readonly string[];
-  /** The one literal position the event varies at, when members proved one. */
-  readonly position?: number;
-  /** Spellings that position was seen in. */
+  /**
+   * The literal positions the event spells out, when the members proved them.
+   *
+   * Usually one. A cluster can hold two closed vocabularies at once — Hadoop's
+   * `Task|TaskAttempt` beside `SCHEDULED|UNASSIGNED` — and when both are *names* rather
+   * than values, both are the event's text and both are rendered.
+   */
+  readonly positions?: readonly number[];
+  /** Spellings those positions were seen in. */
   readonly values?: ReadonlySet<string>;
   /** Positions holding the *unit* of a quantity; its value is the position before. */
   readonly units: readonly number[];
@@ -1294,7 +1310,7 @@ export class LogParserPipeline {
     framed: readonly { position: number; values: Map<string, number> }[],
     closed: readonly { position: number; values: Map<string, number> }[],
     siblingLiterals: ReadonlyMap<number, ReadonlySet<string>>,
-  ): { position: number; values: ReadonlySet<string> } | undefined {
+  ): { positions: readonly number[]; values: ReadonlySet<string> } | undefined {
     // A **witnessed literal**: a position the majority spells as text and every other
     // spelling reaches through a placeholder. Masking already drew that line — it found
     // nothing variable in the majority's token and the variable part of the rest — so the
@@ -1318,6 +1334,15 @@ export class LogParserPipeline {
         });
     const structural = [...framed, ...witnessed];
     if (structural.length > 1) return undefined;
+    // Two closed vocabularies and no witness: the one case the separator has always
+    // refused as ambiguous. It is ambiguous only when a position holds *values* — a
+    // number at each of `task 0 step 5` is a value whichever way it is read. When every
+    // spelling at every candidate position is a name, the cluster is not ambiguous at
+    // all: both positions are text the event spells out, and the annotation agrees.
+    if (structural.length === 0 && closed.length > 1) {
+      const vocabulary = this.claimWordVocabulary(rows, closed);
+      if (vocabulary !== undefined) return vocabulary;
+    }
     const chosen = structural[0] ?? (closed.length === 1 ? closed[0] : undefined);
     if (chosen === undefined) return undefined;
     // The one claim that survives the value test below: a witnessed literal *is* a
@@ -1391,7 +1416,7 @@ export class LogParserPipeline {
       // the test the HPC device name needs, and it rejects every value-skinned outlier —
       // `tty=NODEVssh` against `tty=:<NUM>` shares no skeleton because one side's
       // punctuation is the other side's placeholder.
-      if (witnessedClaim) return { position, values: new Set(tokens) };
+      if (witnessedClaim) return { positions: [position], values: new Set(tokens) };
       // The outlier is a second event when its text *contains* the majority's text —
       // `LOGIN(uid=<NUM>)` against `(uid=<NUM>)`, `rhost=` against `rhost=<IP>`. Two
       // unrelated literals at one position are a value the annotation masks: HPC writes
@@ -1438,7 +1463,85 @@ export class LogParserPipeline {
         if (counts.slice(1).some((count) => count < MIN_DISCRIMINATOR_OUTLIER)) return undefined;
       }
     }
-    return { position, values: new Set(tokens) };
+    return { positions: [position], values: new Set(tokens) };
+  }
+
+  /**
+   * The claim that resolves two closed vocabularies into two pieces of text.
+   *
+   * Hadoop's task state machine is the corpus that paid for this. One cluster holds
+   * `Task|TaskAttempt` at one position and `SCHEDULED|UNASSIGNED` at another, and the
+   * annotation keeps both words: `Task Transitioned from NEW to SCHEDULED`. Every gate
+   * above refuses the pair, correctly — two positions with several spellings each cannot
+   * say which one the event is about *when both can hold a value*.
+   *
+   * A word cannot. `Task` and `SCHEDULED` are names the log says out loud, and no line
+   * ever carries them in a value's place; `0` and `<NUM>` are values whatever surrounds
+   * them. So the gate is the alphabet, not a count: every spelling at a candidate
+   * position must be a bare word, and two such positions are two pieces of text.
+   *
+   * Three shapes are refused, each by a corpus or a measurement:
+   *
+   * - a position that belongs to a key (`event EventType: Task`): the annotation writes
+   *   `<*>` for a keyed field, and `claimDiscriminator` already owns that reading;
+   * - a position holding a value skin or punctuation, which leaves fewer than two word
+   *   positions and therefore no claim at all;
+   * - position 0, which is never a candidate in this pipeline (it is where a log puts
+   *   its timestamp or its level, and both are read by their own rules).
+   *
+   * Measured over 16 corpora: 87 lines and 15 oracle templates, with **no line or
+   * template made wrong** — Hadoop 64 lines and 11 templates, BGL 12 and 2, Mac 11 and 2.
+   */
+  private claimWordVocabulary(
+    rows: readonly (readonly string[])[],
+    closed: readonly { position: number; values: Map<string, number> }[],
+  ): { positions: readonly number[]; values: ReadonlySet<string> } | undefined {
+    if (!this.config.dataPlane.eventSeparation.wordVocabulary) return undefined;
+    const positions: number[] = [];
+    const values = new Set<string>();
+    for (const entry of closed) {
+      if (entry.position === 0) continue;
+      if (![...entry.values.keys()].every((token) => WORD_TOKEN.test(token))) continue;
+      const before = rows[0]![entry.position - 1];
+      if (before !== undefined && /[:=]$/.test(before)) continue;
+      positions.push(entry.position);
+      for (const token of entry.values.keys()) values.add(token);
+    }
+    if (positions.length < 2) return undefined;
+    // Two vocabularies are one variable only when they move together. Hadoop's
+    // `Task|TaskAttempt` beside `SCHEDULED|UNASSIGNED` is a bijection: every `Task` line
+    // says `SCHEDULED`, every `TaskAttempt` line says `UNASSIGNED`, so each combination is
+    // one event and each event one combination — which is what keeps the grouping while
+    // the words come back. Three positions that vary *independently* are three variables,
+    // and rendering them turns one event into the product of their spellings.
+    // The claim has to cover the whole varying part of the shape. A position that varies
+    // as a word but stays unclaimed would be rendered as a half phrase — BGL's
+    // `No child processes` against `Bad file descriptor` keeps `processes` and loses
+    // `No` — and a half phrase is a template no reading of the event produces.
+    const claimed = new Set(positions);
+    for (let position = 1; position < rows[0]!.length; position += 1) {
+      if (claimed.has(position)) continue;
+      const spellings = new Set(rows.map((row) => row[position]!));
+      if (spellings.size < 2) continue;
+      if ([...spellings].every((token) => PLACEHOLDER_SPAN.test(token))) continue;
+      return undefined;
+    }
+    const tuples = new Map<string, number>();
+    for (const row of rows) {
+      const key = positions.map((position) => row[position]!).join('\u0000');
+      tuples.set(key, (tuples.get(key) ?? 0) + 1);
+    }
+    if (
+      tuples.size !==
+      positions.reduce(
+        (max, position) =>
+          Math.max(max, closed.find((entry) => entry.position === position)!.values.size),
+        0,
+      )
+    ) {
+      return undefined;
+    }
+    return { positions, values };
   }
 
   /**
@@ -1487,7 +1590,7 @@ export class LogParserPipeline {
         specialised = true;
         continue;
       }
-      if (record.position === position && record.values?.has(tokens[position]!)) {
+      if (record.positions?.includes(position) && record.values?.has(tokens[position]!)) {
         out.push(tokens[position]!);
         specialised = true;
         continue;
@@ -1551,8 +1654,8 @@ export class LogParserPipeline {
       // rather than a loss. `specialize` supplies each line's own token instead, which is
       // both narrower and exactly what the annotation writes.
       const claim = this.evidence.get(this.canonicalId(clusterId));
-      if (claim?.position !== undefined && claim.position < enriched.length) {
-        enriched[claim.position] = base[claim.position]!;
+      for (const position of claim?.positions ?? []) {
+        if (position < enriched.length) enriched[position] = base[position]!;
       }
       // A measured quantity needs no protection here, unlike a discriminator: enrichment
       // only writes a literal that *every* member carries, and a quantity is only read as

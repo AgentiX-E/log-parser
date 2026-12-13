@@ -166,6 +166,18 @@ jobs:
             --out benchmark/results/witness-frame.json \
             --md benchmark/results/witness-frame.md
 
+      # Two closed vocabularies in one cluster are one event when they move together:
+      # `Task … SCHEDULED` and `TaskAttempt … UNASSIGNED` are one variable read at two
+      # positions, and the annotation keeps both words. Priced against the engine with
+      # the rule switched off, which is the run that keeps the gain a measurement.
+      - name: Word-vocabulary ablation
+        run: |
+          npx tsx benchmark/loghub-benchmark.ts \
+            --datasets all \
+            --systems engine,engine-no-word-vocabulary \
+            --out benchmark/results/word-vocabulary.json \
+            --md benchmark/results/word-vocabulary.md
+
       # A template that a member of its own cluster contradicts is not a shape of
       # that event. Zero tokens, and it fails the job rather than reporting a
       # number: the two stages that write templates from evidence (frame
@@ -204,7 +216,7 @@ jobs:
       - name: Publish job summary
         if: always()
         run: |
-          for report in deterministic masking-ablation span-collapse event-evidence measured-units sibling-vocabulary witness-frame self-consistency pa-diagnosis token-ceiling; do
+          for report in deterministic masking-ablation span-collapse event-evidence measured-units sibling-vocabulary witness-frame word-vocabulary self-consistency pa-diagnosis token-ceiling; do
             if [ -f "benchmark/results/$report.md" ]; then
               cat "benchmark/results/$report.md" >> "$GITHUB_STEP_SUMMARY"
               echo '' >> "$GITHUB_STEP_SUMMARY"

@@ -172,10 +172,10 @@ actionable rather than descriptive:
 | Kind         | Wrong lines at 63.3% PA |   Now | Reading                                                       |
 | ------------ | ----------------------: | ----: | ------------------------------------------------------------- |
 | `shape`      |                   3,180 | 1,981 | the value spans several whitespace tokens; no threshold helps |
-| `over-mask`  |                   5,300 |   556 | a literal the event keeps was replaced by a wildcard          |
-| `literal`    |                   2,216 |   956 | two aligned literals disagree                                 |
+| `over-mask`  |                   5,300 |   449 | a literal the event keeps was replaced by a wildcard          |
+| `literal`    |                   2,216 |   976 | two aligned literals disagree                                 |
 | `under-mask` |                   1,043 |   169 | a value was kept as a literal                                 |
-| **total**    |                  11,739 | 3,662 | out of 32,000 scored lines                                    |
+| **total**    |                  11,739 | 3,575 | out of 32,000 scored lines                                    |
 
 One behaviour used to sit outside this taxonomy and no longer does: `match()` returned `null`
 for 33 of 32,000 lines the batch had just parsed (31 Android, 2 Linux). Both defects were in
@@ -674,6 +674,49 @@ preference: a trailing `:` or `]` kept as a frame cost Thunderbird 1.0pp FTA and
 A *pair* is a different claim — it says where the value both starts and stops — and it is the only
 form that ships. An empty pair (`[]`) is a token, not a frame, and a pair with nothing inside it is
 refused like any other value that is the frame's own literals.
+
+### Two vocabularies that move together
+
+A cluster is built by similarity, so two statements that differ at two positions land in it,
+and the separator refuses them: two closed vocabularies in one cluster cannot say which one
+the event is about — `task 0 step 5` against `task 1 step 6` is a value at each position, and
+choosing either one writes a template that denies half the members.
+
+Hadoop's task state machine is the corpus that shows the exception:
+
+```text
+2015-10-18 18:01:01,007 INFO Task        Transitioned from NEW to SCHEDULED    ×11
+2015-10-18 18:01:01,007 INFO TaskAttempt Transitioned from NEW to UNASSIGNED   ×14
+  annotation   … <*> Task        Transitioned from NEW to SCHEDULED
+  annotation   … <*> TaskAttempt Transitioned from NEW to UNASSIGNED
+```
+
+Both positions are closed vocabularies, and both are **names**: `Task` and `SCHEDULED` are
+words the log says, while `0` and `<NUM>` are values whatever surrounds them. So the question
+"which position is the event about" is the wrong question here — the answer is *both*, and the
+gate is an alphabet rather than a count.
+
+Three further gates are what keep the reading from becoming a grouping loss, each measured:
+
+- **The positions must be one variable.** A `TaskTransaction` line always says `SCHEDULED` and
+  a `TaskAttempt` line always says `UNASSIGNED`, so the two positions are in bijection: each
+  combination is one event, each event one combination. Rendering three positions that vary
+  *independently* turns one event into the product of their spellings and measured
+  **GA −2.5pp** (96.03 → 93.55) before this gate existed, with PA +0.27 — a trade the
+  product does not want.
+- **The claim must cover the whole varying part of the shape.** BGL writes
+  `… node map from file <*> : No child processes` and `… : Bad file descriptor`, where the
+  first word carries more spellings than a vocabulary may hold. Rendering only the last two
+  keeps `processes` and loses `No`, a half phrase no reading of the event produces — that
+  shape measured BGL FTA −0.44pp.
+- **A keyed position is not a candidate.** `event EventType: Task` stays `<*>`: the annotation
+  writes a keyed field as a field, and `claimDiscriminator` already owns that reading.
+
+Worth, against the engine with the rule switched off
+(`benchmark/results/word-vocabulary.json`): **GA 96.03 → 96.35, PA 88.56 → 88.83,
+FTA 79.67 → 80.17** — Hadoop GA 96.1 → 99.3, PA 85.4 → 88.6, FTA 62.8 → 70.1; Mac GA 81.5 →
+83.0, FTA +0.4; BGL PA 96.1 → 96.7, FTA +0.3; **no corpus lower on any metric**, wrong lines
+3,662 → 3,575. Switch: `eventSeparation.wordVocabulary`.
 
 ### A batch answers like a reader does
 

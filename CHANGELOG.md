@@ -4,6 +4,20 @@
 
 ### Added
 
+- **Word vocabulary: two closed vocabularies that move together are two pieces of text.**
+  Hadoop writes `Task Transitioned from NEW to SCHEDULED` and `TaskAttempt Transitioned from
+  NEW to UNASSIGNED` in one cluster, and the annotation keeps both words. Every gate in the
+  separator refuses a second closed position — two positions with several spellings each
+  cannot say which one the event is about *when either can hold a value* — and a bare word
+  cannot be a value. The rule reads the alphabet instead of the count, and three gates keep
+  it from becoming a grouping loss: the positions must be in bijection (rendering independent
+  ones measured GA −2.5pp), the claim must cover the whole varying part of the shape (a half
+  phrase such as `<*> child processes` measured BGL FTA −0.44pp), and a keyed position stays
+  `<*>`. Worth **GA 96.03 → 96.35, PA 88.56 → 88.83, FTA 79.67 → 80.17**: Hadoop GA 96.1 →
+  99.3 / PA 85.4 → 88.6 / FTA 62.8 → 70.1, Mac GA 81.5 → 83.0, BGL PA 96.1 → 96.7, no corpus
+  lower on any metric, wrong lines 3,662 → 3,575. Switch: `eventSeparation.wordVocabulary`;
+  ablation system `engine-no-word-vocabulary`.
+
 - **Witnessed literal: a keyed text value survives one dissenting line.** Linux writes
   `authentication failure; … tty=NODEVssh ruser= rhost=218.188.2.4` on 117 lines and the same
   failure with an empty `rhost` once, carrying `tty=:0`. Masking had already drawn the line —
