@@ -518,6 +518,27 @@ export const NUMBER_LIST_MASK = new MaskingInstruction(
 );
 
 /**
+ * The name in a `for user <name>` phrase.
+ *
+ * Three corpora write this phrase and all three annotate the name as a value:
+ * `session closed for user <*>` (Thunderbird 43 lines), `session opened for user <*> by (uid=<*>)`
+ * (Linux 246, OpenSSH 2). Left to the cluster, the name is the one token that varies, so Drain
+ * either wildcards it (when every spelling repeats) or event separation splits the family into one
+ * template per user — which is what Linux does with `cyrus` / `news` / `test`, and it costs those
+ * lines their grouping and their template.
+ *
+ * This is the one rule in the chain that reads *wording* rather than syntax, so its licence has to
+ * be explicit: the phrase is a field marker in every corpus that contains it (291 lines across
+ * three), and the annotation masks the name in every one of them. The lookbehind is the whole
+ * guard — `user=` is *not* included, because `tty=ssh` and `user=root` are event text where
+ * OpenSSH and Linux write them.
+ */
+export const USER_FIELD_MASK = new MaskingInstruction(
+  String.raw`(?<=\bfor user )[A-Za-z_][\w.@-]*`,
+  'USER',
+);
+
+/**
  * The masking policy used whenever extended masking is requested.
  *
  * Frozen so that a caller cannot reorder it at runtime and silently reproduce the
@@ -539,6 +560,7 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly MaskingInstruction[] = Obje
   // `…=1514…##7007##…` as six values and five literals, and no later rule can put a
   // span back together once it has been cut.
   NUMBER_LIST_MASK,
+  USER_FIELD_MASK,
   URI_MASK,
   HTTP_TARGET_MASK,
   SEQUENCE_RUN_MASK,

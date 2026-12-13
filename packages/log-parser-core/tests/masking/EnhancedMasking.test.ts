@@ -32,6 +32,7 @@ import {
   SYSLOG_NUM_MASK,
   SEQUENCE_RUN_MASK,
   URI_MASK,
+  USER_FIELD_MASK,
   UUID_MASK,
   UUID_NODASH_MASK,
 } from '../../src/masking/EnhancedMasking.js';
@@ -56,6 +57,7 @@ describe('instruction order', () => {
     // token, and no later rule can reassemble one.
     expect(ENHANCED_MASKING_INSTRUCTIONS.map((instruction) => instruction.maskName)).toStrictEqual([
       'NUMBER_LIST',
+      'USER',
       'URI',
       'HTTP_TARGET',
       'SEQUENCE',
@@ -605,6 +607,27 @@ describe('NUMBER_LIST', () => {
 
   it('leaves a single `#` and a single number alone', () => {
     expect(mask('channel #7 is up')).toBe('channel #<NUM> is up');
+  });
+});
+
+describe('USER', () => {
+  it('reads the name in `for user <name>` as a value', () => {
+    // Three corpora write this phrase and all three annotate the name as a value; left to the
+    // cluster, the name is the one token that varies, so Linux's `cyrus`/`news`/`test` families
+    // become one template per user.
+    expect(USER_FIELD_MASK.maskName).toBe('USER');
+    expect(mask('session closed for user root')).toBe('session closed for user <USER>');
+    expect(mask('session opened for user cyrus by (uid=0)')).toBe(
+      'session opened for user <USER> by (uid=<NUM>)',
+    );
+  });
+
+  it('does not read `user=` as the same field', () => {
+    // OpenSSH and Linux write `user=root` inside `authentication failure`, and both annotations
+    // keep the value: the phrase is the licence, not the word.
+    expect(mask('… rhost=10.0.0.1  user=root')).toBe('… rhost=<IP>  user=root');
+    expect(mask('Invalid user webmaster from 10.0.0.1')).toBe('Invalid user webmaster from <IP>');
+    expect(mask('check pass; user unknown')).toBe('check pass; user unknown');
   });
 });
 

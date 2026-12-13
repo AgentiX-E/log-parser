@@ -224,6 +224,7 @@ Two mechanisms produced that, both deterministic and both measured one at a time
 | **`COMPOSITE_ID` mask**                                | a scheduler entity id (`attempt_…_m_…`, `container_…`, `application_…`, `task_…`, `rdd_…`) is one value: the kind is its type, not the event's wording, and the oracle collapses the whole token 879 times out of 880 (`broadcast_…` joined the list in this release)                                                        | PA 80.2 → 82.5, FTA 71.3 → 73.4, Hadoop PA 66.4 → 85.2, Spark PA 70.0 → 88.1, no corpus lower              |
 | **`NAMESPACE` mask**                                   | a bundle id is `com.<vendor>.` plus the value: the vendor is the namespace the event is filed under and the entity is the value. Case decides what the token is — a Java package path is lower-case in its third label, a bundle id is not — and a three-label token is the whole value, so the entity must carry two labels | Mac PA 55.9 → 60.9, GA and FTA flat, macro PA 83.15 → 83.47, no corpus lower                               |
 | **`SEQUENCE` mask**                                    | eight or more tokens sharing a `letters+digits` prefix are one value — a list is a field, not wording — which turns Thunderbird's 123-token resolution failure into the single `<*>` its oracle writes                                                                                                                        | PA 87.09 → 87.20, PTA 78.15 → 78.84, FTA 78.43 → 78.85, Thunderbird PA 88.6 → 90.3 / FTA 56.6 → 63.1     |
+| **`USER` mask**                                        | the name in `for user <name>` is a value: three corpora write the phrase and all three annotate `for user <*>` (291 lines), while the name is the one token that varies inside the cluster — so Linux either wildcards it or splits the family per user. The guard is the phrase: `user=` is *not* included, because `tty=ssh` and `user=root` are event text where OpenSSH and Linux write them | PA 87.95 → 88.09, FTA 78.93 → 79.50, Thunderbird PA 90.3 → 92.5, OpenSSH FTA 80.8 → 88.5, thirteen corpora bit-identical |
 | **`NUMBER_LIST` mask**                                 | a `#`-joined list of numbers after an unspaced `key=` is one field, not a number and a separator: HealthApp writes six numbers where its annotation has one wildcard, and no six-token template can ever equal `<*>`                                                                                                          | PA 87.20 → 87.95, FTA 78.85 → 78.93, HealthApp PA 86.2 → 98.3 / FTA 78.7 → 80.0, fifteen corpora bit-identical |
 | **Sibling vocabulary** (`generalizeSiblings()`)        | a family of one- or two-line spellings of one sentence is a field the masker missed, so the templates merge into the one event the annotation writes (`removing chargen` / `removing daytime` → `removing <*>`)                                                                                                              | GA 95.61 → 95.66, PA 87.04 → 87.09, FTA 78.03 → 78.43, Zookeeper FTA 82.4 → 86.6, Thunderbird +0.8/+0.8/+2.4 |
 | **`IP` reads a comma-joined run as one value**         | a proxy writes client and forwarder in one field (`10.11.21.132,10.11.10.1`), the annotation writes one `<*>`, and masking each address separately made two spellings of one event that Drain then merged into the wrong shape                                                                                               | PA 82.5 → 83.2, GA 83.5 → 86.4, OpenStack GA 53.4 → 100.0 on 208 lines, no corpus lower                    |
@@ -618,6 +619,17 @@ keeps its delimiters.
 The conclusion is the one the ceiling measurement keeps reaching: the annotation masks a field by its
 role, and a masker that runs before the corpus is seen cannot read a role. What it *can* read is
 syntax, and the only syntax worth claiming is one where both readings agree.
+
+There is one exception, and it is worth stating as an exception rather than smuggling in as a rule:
+when the log **names** the field in words, the word is the syntax. `session closed for user root`
+carries its own field name, three corpora write the phrase (291 lines: Thunderbird 43, Linux 246,
+OpenSSH 2) and all three annotate the name as a value. Left to the cluster the name is the one token
+that varies, so Linux splits `cyrus` / `news` / `test` into one template per user and pays for it in
+both grouping and template credit. The licence is the phrase — the two words `for user` — and the
+lookbehind stops there on purpose: `user=root` is *not* masked, because OpenSSH and Linux write it
+inside `authentication failure` and both annotations keep the value. Worth **PA 87.95 → 88.09,
+FTA 78.93 → 79.50**, Thunderbird PA 90.3 → 92.5, OpenSSH FTA 80.8 → 88.5, thirteen corpora
+bit-identical.
 
 ### A batch answers like a reader does
 

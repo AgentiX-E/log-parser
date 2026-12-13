@@ -69,6 +69,11 @@ so the run is one value; the tokenizer would otherwise read six numbers and five
 annotation has one wildcard. The anchor is the corpus's own syntax: the *spaced* form
 (`key = 1514…##7007##…`) is a different annotation and keeps its per-number wildcards.
 
+**User field** — the name in `for user <name>`. It is the one field the chain reads from *wording*
+rather than syntax, because three corpora write the phrase and all three annotate the name as a
+value (291 lines). The licence is the phrase, not the word: `user=root` stays literal wherever
+OpenSSH and Linux write it inside `authentication failure`.
+
 **Grouping accuracy** — did lines that belong together end up together, and only those?
 Distinct from parsing accuracy, and they fail independently.
 

@@ -4,6 +4,16 @@
 
 ### Added
 
+- **`USER` mask: the name in `for user <name>` is a value.** Three corpora write the phrase —
+  Thunderbird 43 lines, Linux 246, OpenSSH 2 — and all three annotate `for user <*>`. Left to the
+  cluster, the name is the one token that varies: Drain either wildcards it or event separation
+  splits the family into one template per user, which is what Linux does with `cyrus` / `news` /
+  `test`. This is the one rule that reads wording rather than syntax, and the lookbehind is the
+  whole licence: `user=root` is *not* masked, because OpenSSH and Linux write it inside
+  `authentication failure` and both annotations keep the value. Worth **PA 87.95 → 88.09,
+  FTA 78.93 → 79.50**, Thunderbird PA 90.3 → 92.5, OpenSSH FTA 80.8 → 88.5, thirteen corpora
+  bit-identical and none lower.
+
 - **`NUMBER_LIST` mask: a `#`-joined run of numbers is one field.** HealthApp writes
   `setTodayTotalDetailSteps=1514038440000##7007##548365##8661##12361##27173954` and annotates one
   `<*>` for the whole field, but the chain produced `<NUM>##<NUM>##…` — six values and five
