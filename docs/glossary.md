@@ -53,6 +53,19 @@ spelling gets its own template (`stored as bytes` vs `stored as values`). Separa
 opposite decision to the one below, and the two are told apart by how many lines each spelling
 has: a spelling with three lines can be a group, a one-off spelling cannot.
 
+**Witnessed literal** — a keyed field whose majority spelling carries no placeholder while
+every other spelling reaches through one (`tty=NODEVssh` ×117 against `tty=:0` ×1). Masking has
+already drawn the line between text and value, so the majority keeps its literal and the
+dissenting lines render their own spelling. Gated by the key, by a dominance floor and by the
+requirement that the minority is a value skin — `tty=ssh` is a vocabulary, not a value, and the
+outlier path decides those.
+
+**Bracket frame** — a `[`…`]` (or `(`…`)`) pair every member of a position shares, kept as
+structure with the value inside it (`[LNKA]`, `[LNKB]` → `[<*>]`). The masking chain cannot see
+it, because it reads one line at a time; the cluster can, because its members disagree only
+inside the pair. One-sided punctuation is refused: a trailing `:` or `]` is part of the value's
+own text on two measured corpora.
+
 **Sibling vocabulary** — a family of one- or two-line spellings of one sentence
 (`removing chargen`, `removing daytime`, …). No similarity threshold can join them, because the
 tokens that agree are the minority of a short line, so `parseBatch` merges the family into the

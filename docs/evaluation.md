@@ -171,11 +171,11 @@ actionable rather than descriptive:
 
 | Kind         | Wrong lines at 63.3% PA |   Now | Reading                                                       |
 | ------------ | ----------------------: | ----: | ------------------------------------------------------------- |
-| `shape`      |                   3,180 | 2,163 | the value spans several whitespace tokens; no threshold helps |
-| `over-mask`  |                   5,300 |   671 | a literal the event keeps was replaced by a wildcard          |
-| `literal`    |                   2,216 | 1,439 | two aligned literals disagree                                 |
-| `under-mask` |                   1,043 |   271 | a value was kept as a literal                                 |
-| **total**    |                  11,739 | 4,544 | out of 32,000 scored lines                                    |
+| `shape`      |                   3,180 | 1,981 | the value spans several whitespace tokens; no threshold helps |
+| `over-mask`  |                   5,300 |   556 | a literal the event keeps was replaced by a wildcard          |
+| `literal`    |                   2,216 |   956 | two aligned literals disagree                                 |
+| `under-mask` |                   1,043 |   169 | a value was kept as a literal                                 |
+| **total**    |                  11,739 | 3,662 | out of 32,000 scored lines                                    |
 
 One behaviour used to sit outside this taxonomy and no longer does: `match()` returned `null`
 for 33 of 32,000 lines the batch had just parsed (31 Android, 2 Linux). Both defects were in
@@ -630,6 +630,50 @@ lookbehind stops there on purpose: `user=root` is *not* masked, because OpenSSH 
 inside `authentication failure` and both annotations keep the value. Worth **PA 87.95 → 88.09,
 FTA 78.93 → 79.50**, Thunderbird PA 90.3 → 92.5, OpenSSH FTA 80.8 → 88.5, thirteen corpora
 bit-identical.
+
+### A literal is text when a value stands beside it
+
+Masking decides text against value one line at a time, and a cluster can disagree with that
+decision without contradicting it. Linux writes the shape on 118 lines:
+
+```text
+authentication failure; logname= uid=0 euid=0 tty=NODEVssh ruser= rhost=218.188.2.4   ×117
+authentication failure; logname= uid=0 euid=0 tty=:0      ruser= rhost=              ×1
+  oracle (117)  … tty=NODEVssh ruser= rhost=<*>
+  oracle (1)    … tty=:<*>      ruser= rhost=
+```
+
+Both spellings of the field carry a placeholder-free majority (`tty=NODEVssh`) and a
+placeholder-carrying minority (`tty=:<NUM>`). That is a difference in *kind*: masking found nothing
+variable in the first and the variable part of the second, so the first is what the event says and
+the second is what one line put there. Refusing the pair — which is what every floor in the
+separator does — cost all 117 lines their literal, and that was **5.9pp of the corpus's PA**, the
+largest single correction left in the long tail.
+
+Two rules were added this round, and both narrow a wildcard rather than widen it, so the failure
+mode is "no gain" rather than "loss". Each is priced against the engine with the rule switched off:
+
+| Rule | What it reads | Worth |
+| ---- | ------------- | ----- |
+| **witnessed literal** — the majority spelling of a keyed field is text when every other spelling reaches through a placeholder | the *kind* of each spelling, plus a dominance floor | macro **PA 88.19 → 88.56, GA 95.66 → 96.03, FTA 79.64 → 79.67**; Linux PA 46.4 → 52.3, GA 75.3 → 81.2; **15 corpora bit-identical** |
+| **bracket frame** — a bracket pair every member shares is structure, and what is inside it is the value | disagreement *inside* a pair, with both ends shared | macro **PA 88.46 → 88.56, FTA 79.53 → 79.67**; Thunderbird PA 92.5 → 93.7, FTA 64.5 → 66.5, Mac PA +0.4 |
+
+Three gates keep the first rule from reading a field as text, and each is a corpus:
+
+- **The field must be keyed.** `tty=NODEVssh` and `tty=:<NUM>` agree on `tty=` and differ only about
+  what the field holds. HPC's `"alt0"` against `"SCSI-WWID:<NUM>:<NUM>-<NUM>"` is one device name
+  rendered two ways, and reading the short spelling as text costs eleven lines their wildcard
+  (PA 94.5 → 93.8 there).
+- **The minority must not rival the majority.** At 2:1 the position is a field with two spellings
+  and the annotation masks it; the measured corpora sit at 117:1 and 12:1.
+- **A bare-word alternative refuses the pair.** `tty=ssh` is neither text nor a value skin, and the
+  shipped outlier path already decides those.
+
+The second rule refuses one-sided punctuation outright, which is a measurement rather than a
+preference: a trailing `:` or `]` kept as a frame cost Thunderbird 1.0pp FTA and Proxifier 1.6pp.
+A *pair* is a different claim — it says where the value both starts and stops — and it is the only
+form that ships. An empty pair (`[]`) is a token, not a frame, and a pair with nothing inside it is
+refused like any other value that is the frame's own literals.
 
 ### A batch answers like a reader does
 

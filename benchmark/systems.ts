@@ -170,6 +170,7 @@ export interface SystemOptions {
     readonly minority?: number;
     readonly alternativeText?: boolean;
     readonly structuralLiteral?: boolean;
+    readonly witnessLiteral?: boolean;
   };
   /**
    * Whether a quantity's unit is read as part of its value.
@@ -186,6 +187,13 @@ export interface SystemOptions {
    * how many lines each spelling has, so its price is measured against the merge.
    */
   readonly siblingVocabulary?: boolean;
+  /**
+   * Whether a bracket pair is kept around a value no marker isolated.
+   *
+   * Only the ablation sets this to `false`: `[<*>]` is recovered from the disagreement
+   * between a cluster's own members, and the switch is what keeps that a measurement.
+   */
+  readonly bracketFrame?: boolean;
 }
 
 /** Token and call accounting for one corpus run. */
@@ -265,6 +273,10 @@ export function engineSystem(
               ...defaultPipelineConfig().dataPlane.eventSeparation,
               ...options.eventSeparation,
             },
+            templateEnrichment: {
+              enabled: true,
+              bracketFrame: options.bracketFrame ?? true,
+            },
             spanCollapse: { enabled: options.spanCollapse ?? true },
             measuredUnits: { enabled: options.measuredUnits ?? true },
             siblingVocabulary: { enabled: options.siblingVocabulary ?? true },
@@ -289,6 +301,8 @@ export const SYSTEM_IDS = [
   'engine-strict-outlier',
   'engine-no-units',
   'engine-no-siblings',
+  'engine-no-witness',
+  'engine-no-bracket-frame',
   'engine+llm',
 ] as const;
 
@@ -404,6 +418,35 @@ export function buildSystems(
             'deterministic',
             FULL_SWITCHES,
             { ...options, siblingVocabulary: false },
+          ),
+        );
+        break;
+      case 'engine-no-witness':
+        // The witness-literal ablation: a literal the majority spells is not kept when a
+        // value spellings appears beside it, so `tty=NODEVssh` goes back to `<*>`.
+        systems.push(
+          engineSystem(
+            'engine-no-witness',
+            'log-parser (no witnessed literal)',
+            'deterministic',
+            FULL_SWITCHES,
+            {
+              ...options,
+              eventSeparation: { ...options.eventSeparation, witnessLiteral: false },
+            },
+          ),
+        );
+        break;
+      case 'engine-no-bracket-frame':
+        // The bracket-frame ablation: a `[`…`]` pair is only recovered when a marker
+        // isolated the value inside it, so `[LNKA]` goes back to `<*>`.
+        systems.push(
+          engineSystem(
+            'engine-no-bracket-frame',
+            'log-parser (no bracket frame)',
+            'deterministic',
+            FULL_SWITCHES,
+            { ...options, bracketFrame: false },
           ),
         );
         break;

@@ -235,6 +235,42 @@ function skeleton(values: readonly string[], lexicon: PlaceholderLexicon): strin
 }
 
 /**
+ * Bracket pairs whose opening character says where the value inside stops.
+ *
+ * Only pairs. A one-sided delimiter is the shape three measurements rejected — a
+ * trailing `:` or `]` is part of the value's own text on Thunderbird and Proxifier — and
+ * a pair is a different claim: `[LNKA]` and `[LNKB]` agree on both ends and disagree only
+ * inside them, so the ends are the event's text and the inside is the value.
+ */
+const BRACKET_PAIRS: ReadonlyMap<string, string> = new Map([
+  ['[', ']'],
+  ['(', ')'],
+  ['{', '}'],
+  ["'", "'"],
+  ['"', '"'],
+]);
+
+/**
+ * A bracket pair every observation shares around a value no marker isolated.
+ *
+ * The masking chain reads one line at a time, so it cannot know that the text between two
+ * brackets varies — Thunderbird's `[LNKA]` carries neither a digit nor an underscore for
+ * `BRACKET_ID` to claim. The cluster can: disagreement between its own members is what
+ * says the inside is a value rather than text.
+ */
+function bracketFrame(values: readonly string[]): string | null {
+  if (values.length < 2) return null;
+  const open = values[0]![0]!;
+  const close = BRACKET_PAIRS.get(open);
+  if (close === undefined) return null;
+  const shortest = values.reduce((min, value) => Math.min(min, value.length), Infinity);
+  // An empty pair is a token, not a frame; a value needs one character of its own.
+  if (shortest < 3) return null;
+  if (!values.every((value) => value.startsWith(open) && value.endsWith(close))) return null;
+  return `${open}<*>${close}`;
+}
+
+/**
  * Longest run of trailing delimiters every observation shares.
  *
  * The skeleton rule requires the literal segments to be identical, which is right when
@@ -296,6 +332,17 @@ function punctuationFrame(values: readonly string[]): string | null {
   return `<*>${values[0]!.slice(values[0]!.length - length)}`;
 }
 
+/** Which recovery rules are in play. Every default is the measured value. */
+export interface FrameOptions {
+  /**
+   * Keep a bracket pair around a value no marker isolated.
+   *
+   * Only the ablation sets this to `false`: the rule is what recovers `[<*>]` on
+   * Thunderbird and Mac, and the switch exists so the gain is a measurement.
+   */
+  readonly bracketFrame?: boolean;
+}
+
 /**
  * The token to put where a wildcard stood, given every value observed there.
  *
@@ -307,12 +354,14 @@ function punctuationFrame(values: readonly string[]): string | null {
 export function enrichWildcard(
   values: readonly string[],
   lexicon: PlaceholderLexicon = DEFAULT_PLACEHOLDER_LEXICON,
+  options: FrameOptions = {},
 ): string {
   const distinct = [...new Set(values)].filter((value) => value.length > 0);
   if (distinct.length === 0) return '<*>';
   return (
     keyFrame(distinct, lexicon) ??
     skeleton(distinct, lexicon) ??
+    (options.bracketFrame === false ? null : bracketFrame(distinct)) ??
     punctuationFrame(distinct) ??
     '<*>'
   );
@@ -330,10 +379,11 @@ export function enrichTemplateTokens(
   tokens: readonly string[],
   members: readonly (readonly string[])[],
   lexicon: PlaceholderLexicon = DEFAULT_PLACEHOLDER_LEXICON,
+  options: FrameOptions = {},
 ): string[] {
   return tokens.map((token, position) => {
     if (token !== '<*>') return token;
     const values = members.map((member) => member[position] ?? '');
-    return enrichWildcard(values, lexicon);
+    return enrichWildcard(values, lexicon, options);
   });
 }

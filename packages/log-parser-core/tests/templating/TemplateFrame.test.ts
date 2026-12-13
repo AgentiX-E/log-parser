@@ -15,7 +15,10 @@ import {
   enrichWildcard,
   literalSkeleton,
 } from '../../src/templating/TemplateFrame.js';
-import { PlaceholderLexicon } from '../../src/templating/PlaceholderLexicon.js';
+import {
+  DEFAULT_PLACEHOLDER_LEXICON,
+  PlaceholderLexicon,
+} from '../../src/templating/PlaceholderLexicon.js';
 
 describe('enrichWildcard — key frames', () => {
   it('keeps a key the observations agree on, whatever the value type', () => {
@@ -79,8 +82,9 @@ describe('enrichWildcard — key frames', () => {
   it('refuses to cut an unmasked value at the key', () => {
     // Nothing in `(uid=0)` says where the value ends, and cutting at the key would
     // emit `(uid=<*>`, which describes no line. A value-ish tail is the only case the
-    // key may consume the whole remainder.
-    expect(enrichWildcard(['(uid=0)', '(uid=1000)'])).toBe('<*>');
+    // key may consume the whole remainder. The bracket pair still frames it — the pair
+    // says where the value stops, which is the question the key could not answer.
+    expect(enrichWildcard(['(uid=0)', '(uid=1000)'])).toBe('(<*>)');
     expect(enrichWildcard(['tty=NODEVssh', 'tty=NODEVpts'])).toBe('tty=<*>');
   });
 
@@ -98,12 +102,37 @@ describe('enrichWildcard — skeletons', () => {
     expect(enrichWildcard(['(<IP>)', '(<HOSTNAME>)'])).toBe('(<*>)');
   });
 
-  it('cannot invent a delimiter the masking chain never isolated', () => {
-    // A frame is recovered from tokens, not from the raw line: `[Thunderbird_A8]` is
-    // one token with no placeholder in it, so there is no boundary here to keep. That
-    // case belongs to the masking chain (`BRACKET_ID`), and this test records the
-    // division of labour rather than a gap.
-    expect(enrichWildcard(['[Thunderbird_A8]', '[Thunderbird_B8]'])).toBe('<*>');
+  it('keeps a bracket pair around a value no marker isolated', () => {
+    // Thunderbird, 17 lines: every `PCI Interrupt Link` names a different link and the
+    // annotation keeps the brackets — `[<*>]`. The masking chain cannot write this: it
+    // sees one line at a time, and `LNKA` carries neither a digit nor an underscore for
+    // `BRACKET_ID` to claim. The frame stage can, because the disagreement between the
+    // cluster's own members *is* the evidence that the inside is a value.
+    expect(enrichWildcard(['[LNKA]', '[LNKB]'])).toBe('[<*>]');
+    expect(enrichWildcard(['[Thunderbird_A8]', '[Thunderbird_B8]'])).toBe('[<*>]');
+    expect(enrichWildcard(['(abc)', '(def)'])).toBe('(<*>)');
+  });
+
+  it('can be switched off, which is how its gain is priced', () => {
+    const lexicon = DEFAULT_PLACEHOLDER_LEXICON;
+    expect(enrichWildcard(['[LNKA]', '[LNKB]'], lexicon, { bracketFrame: false })).toBe('<*>');
+    expect(enrichWildcard(['[LNKA]', '[LNKB]'], lexicon, { bracketFrame: true })).toBe('[<*>]');
+    // The switch is scoped: a frame a marker isolated is not a bracket reading.
+    expect(
+      enrichWildcard(['[<BRACKET_ID>]', '[<BRACKET_ID>]'], lexicon, { bracketFrame: false }),
+    ).toBe('[<*>]');
+  });
+
+  it('refuses punctuation that does not come as a pair', () => {
+    // One-sided widening is the shape three measurements rejected: a trailing `:` or `]`
+    // is part of the value's own text on Thunderbird and Proxifier, and an alphanumeric
+    // affix is a word, not structure.
+    expect(enrichWildcard(['LNKA:', 'LNKB:'])).toBe('<*>');
+    expect(enrichWildcard(['alpha', 'beta'])).toBe('<*>');
+    expect(enrichWildcard(['[a', '[b'])).toBe('<*>');
+    expect(enrichWildcard(['a]', 'b]'])).toBe('<*>');
+    // A pair with nothing inside is a token, not a frame around a value.
+    expect(enrichWildcard(['[]', '[]'])).toBe('<*>');
   });
 
   it('keeps literal text in front of a single value', () => {

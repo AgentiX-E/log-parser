@@ -249,6 +249,94 @@ describe('LogParserPipeline — what makes a rare spelling a second event', () =
     run.parseBatch(lines);
 
     expect(run.stats.eventsSeparated).toBe(0);
-    expect(run.match(lines[0]!)?.abstractTemplate).toContain('Component <*> is in');
+    // The quoted name keeps its pair (`"<*>"`) because the cluster's own members disagree
+    // only inside the quotes — the frame stage's reading, not the separator's.
+    expect(run.match(lines[0]!)?.abstractTemplate).toContain('Component "<*>" is in');
+  });
+});
+
+describe('LogParserPipeline — a literal field with a value sibling', () => {
+  /**
+   * Linux, measured: 117 `authentication failure` lines agree on `tty=NODEVssh`, and the
+   * one line that reports the same failure with an empty `rhost` carries `tty=:0` as well.
+   * The outlier is a *value skin* — masking already read `0` as a number — while the
+   * majority spelling is text, and the annotation keeps it (`tty=NODEVssh`). Refusing the
+   * pair costs all 117 lines their literal, which is 5.9pp of that corpus's PA.
+   */
+  const auth = (tty: string, rhost: string): string =>
+    `authentication failure; logname= uid=0 euid=0 tty=${tty} ruser= rhost=${rhost}`;
+
+  it('keeps the literal the majority spells when the minority is a value', () => {
+    const lines = [
+      ...Array.from({ length: 12 }, () => auth('NODEVssh', '218.188.2.4')),
+      auth(':0', ''),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(1);
+    expect(run.match(auth('NODEVssh', '218.188.2.4'))?.abstractTemplate).toContain('tty=NODEVssh');
+    // The outlier renders its own spelling, which is what its annotation writes.
+    expect(run.match(auth(':0', ''))?.abstractTemplate).toContain('tty=:');
+  });
+
+  it('refuses two positions that each witness a literal', () => {
+    // Two text positions in one cluster is two events sharing a cluster, and nothing in
+    // the tokens says which one the statement is about. The doctrine is unchanged: an
+    // ambiguous cluster is not separated.
+    const steady = 'alpha NODEVssh sda1 probe one two three four';
+    const lines = [
+      ...Array.from({ length: 12 }, () => steady),
+      'alpha :0 :7 probe one two three four',
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(0);
+    expect(run.match(steady)?.abstractTemplate).toBe('alpha <*> <*> probe one two three four');
+  });
+
+  it('refuses a bare-word minority, which is a vocabulary and not a value skin', () => {
+    const lines = [
+      ...Array.from({ length: 12 }, () => 'shard tty=NODEVssh replied ok'),
+      ...Array.from({ length: 2 }, () => 'shard tty=ssh replied ok'),
+      ...Array.from({ length: 2 }, () => 'shard tty=:7 replied ok'),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(0);
+    expect(run.match(lines[0]!)?.abstractTemplate).toBe('shard <*> replied ok');
+  });
+
+  it('can be switched off, which is how its gain is priced', () => {
+    const run = new LogParserPipeline({
+      drain: { simTh: 0.7, depth: 4, maxChildren: 100 },
+      layers: { dataPlane: { eventSeparation: { enabled: true, witnessLiteral: false } } },
+    });
+    run.parseBatch([
+      ...Array.from({ length: 12 }, () => auth('NODEVssh', '218.188.2.4')),
+      auth(':0', ''),
+    ]);
+
+    expect(run.stats.eventsSeparated).toBe(0);
+    // Without the witness the position is a bare wildcard: the key frame cannot help,
+    // because the minority's frame is `:` and the majority carries no marker at all.
+    expect(run.match(auth('NODEVssh', '218.188.2.4'))?.abstractTemplate).toContain(
+      'euid=<*> <*> ruser=',
+    );
+  });
+
+  it('refuses a minority that rivals the literal', () => {
+    // Three value sightings against six lines is a distribution at the position, and a
+    // distribution is what the annotation masks.
+    const lines = [
+      ...Array.from({ length: 6 }, () => 'probe tty=NODEVssh ok'),
+      ...Array.from({ length: 3 }, () => 'probe tty=:1 ok'),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(0);
   });
 });

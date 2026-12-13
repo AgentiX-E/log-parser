@@ -41,7 +41,7 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 - **A spelling seen twice is not an event** — a family of one- or two-line spellings of one sentence is a field the masker missed, not a group boundary, so the templates merge into the one event the annotation writes (`removing chargen` / `removing daytime` → `removing <*>`). Gate 3 is what keeps it honest: a spelling with three lines is a group the annotation keeps. **Zookeeper FTA 82.4% → 86.6%**, Thunderbird 194 templates → 183 (§ [docs/evaluation.md](docs/evaluation.md#one-sentence-several-spellings))
 - **A list is one value** — `SEQUENCE` reads eight or more consecutively numbered siblings as one field (`an14 an15 … an128`), which is how Thunderbird names a failed resolution; it takes that corpus from PA 88.6% to 90.3% and from 183 parsed templates to **152 against an oracle of 149**
 - **Any repeated line, not only logs** — `adapter` → `tokenizer` → `preprocessor` decide what the text is, and the placeholder vocabulary comes from the masking chain, so a custom `<ORDER_ID>` needs no code change; `<init>` and `<ok>` stay literal
-- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 95.7% / PA 88.1% / FTA 79.5% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
+- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 96.0% / PA 88.6% / FTA 79.7% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
 
 ## Documentation
 
@@ -161,10 +161,10 @@ published Loghub-2.0 oracle. 16 corpora, 32,000 lines.
 
 | System                            |        GA |        PA |       FTA | tokens/1k | $/1k |
 | --------------------------------- | --------: | --------: | --------: | --------: | ---: |
-| **log-parser** (tuned data plane) | **95.7%** | **88.1%** | **79.5%** |         0 |   $0 |
+| **log-parser** (tuned data plane) | **96.0%** | **88.6%** | **79.7%** |         0 |   $0 |
 | drain-ts (library defaults)       |     56.3% |     41.2% |     42.9% |         0 |   $0 |
 
-16 of 16 corpora improve on the library defaults at equal cost, by **+36.6pp of macro FTA**.
+16 of 16 corpora improve on the library defaults at equal cost, by **+36.8pp of macro FTA**.
 The gains are concentrated where the defaults fail outright — HDFS 0.0% → 93.3%, OpenStack
 4.3% → 95.3%, Proxifier 0.0% → 77.8%, Hadoop 35.1% → 62.8%.
 
@@ -198,13 +198,31 @@ annotation keeps (Linux writes `syslogd startup succeeded` twice and keeps every
 first token of a line is the program's name (not a field), and a merge that would leave no
 literal is not a template (Android's one-token method names).
 
+### A literal is text when a value stands beside it
+
+Two rules this round, each one-sided: they only ever narrow a wildcard to text the cluster's
+own members carry, never widen one. Each is priced against the engine with the rule switched
+off (`benchmark/results/witness-frame.md`), and both fire only where masking has already
+drawn the line between text and value.
+
+| Mechanism                                    | What it decides                                                                                                                                                                                            | Worth                                                                                                  |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| witnessed literal — the majority spelling of a keyed field is the event's text when every other spelling reaches through a placeholder | Linux writes `tty=NODEVssh` on 117 lines and `tty=:0` on the one that reports the same failure with an empty `rhost`. Masking already read the second as a value, so the two spellings differ in _kind_; the annotation keeps the literal for the 117 and carries the outlier as its own template | Linux PA 46.4 → 52.3, GA 75.3 → 81.2; macro PA 88.19 → 88.56, GA 95.66 → 96.03, FTA 79.64 → 79.67; 15 corpora bit-identical |
+| bracket frame — a bracket pair every member shares is structure, and what is inside it is the value | Thunderbird names a different PCI link on every line (`[LNKA]`, `[LNKB]`) and the annotation keeps the brackets — `[<*>]`. The masking chain reads one line at a time, and `LNKA` carries neither a digit nor an underscore for `BRACKET_ID` to claim; the cluster's own disagreement is the evidence | Thunderbird PA 92.5 → 93.7, FTA 64.5 → 66.5, Mac PA +0.4; macro PA 88.46 → 88.56, FTA 79.53 → 79.67 |
+
+The dominance floor and the kind test are what keep the first rule from reading a *field* as
+text: a bare-word alternative (`tty=ssh`) is a vocabulary and is refused, a minority that
+rivals the majority is a distribution and is refused, and a token with no key has nothing for
+the two readings to agree on. The second rule refuses one-sided punctuation outright — a
+trailing `:` or `]` was measured at −1.0pp FTA on Thunderbird and −1.6pp on Proxifier.
+
 ### Where the remaining gap is
 
 | Gap            |                              Size | Cause                                                                                                                                                                                                                                            |
 | -------------- | --------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Grouping (GA)  | **+3.0pp ahead** of LILAC (92.7%) | four corpora at 100.0%, eight at or above 99.0% and twelve at or above 96.0%; the ones below are Linux (75.3%, one 909-line family the annotation writes in a shape no line contains), Mac (81.5%) and Android (90.1%)                           |
-| Parsing (PA)   | **+3.9pp ahead** of LILAC (84.2%) | measured, not guessed: of 3,811 wrong lines, 1,981 differ in token _count_, 1,056 differ in an aligned literal word, 607 mask a literal the oracle keeps, 167 keep a literal the oracle masks                                                    |
-| Template (FTA) |            1.5pp vs LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
+| Grouping (GA)  | **+3.3pp ahead** of LILAC (92.7%) | four corpora at 100.0%, eight at or above 99.0% and twelve at or above 96.0%; the ones below are Linux (81.2%, one 909-line family the annotation writes in a shape no line contains), Mac (81.5%) and Android (90.1%)                           |
+| Parsing (PA)   | **+4.4pp ahead** of LILAC (84.2%) | measured, not guessed: of 3,662 wrong lines, 1,981 differ in token _count_, 956 differ in an aligned literal word, 556 mask a literal the oracle keeps, 169 keep a literal the oracle masks                                                    |
+| Template (FTA) |            1.3pp vs LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
 
 The last row used to end with a stronger claim — that those families are annotations _no_
 line-preserving template can satisfy. `benchmark/token-ceiling.ts` measures that claim and refutes

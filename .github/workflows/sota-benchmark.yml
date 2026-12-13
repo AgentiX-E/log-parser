@@ -153,6 +153,19 @@ jobs:
             --out benchmark/results/sibling-vocabulary.json \
             --md benchmark/results/sibling-vocabulary.md
 
+      # The two evidence rules this round added, each priced against the engine with that
+      # rule switched off: a literal the majority spells while a value stands beside it
+      # (`tty=NODEVssh` against `tty=:0`), and a bracket pair around a value no marker
+      # isolated (`[LNKA]` against `[LNKB]`). Both only ever narrow a wildcard to text the
+      # cluster's own members carry, and this is what keeps their worth a measurement.
+      - name: Witness and bracket-frame ablation
+        run: |
+          npx tsx benchmark/loghub-benchmark.ts \
+            --datasets all \
+            --systems engine,engine-no-witness,engine-no-bracket-frame \
+            --out benchmark/results/witness-frame.json \
+            --md benchmark/results/witness-frame.md
+
       # A template that a member of its own cluster contradicts is not a shape of
       # that event. Zero tokens, and it fails the job rather than reporting a
       # number: the two stages that write templates from evidence (frame
@@ -191,7 +204,7 @@ jobs:
       - name: Publish job summary
         if: always()
         run: |
-          for report in deterministic masking-ablation span-collapse event-evidence measured-units sibling-vocabulary self-consistency pa-diagnosis token-ceiling; do
+          for report in deterministic masking-ablation span-collapse event-evidence measured-units sibling-vocabulary witness-frame self-consistency pa-diagnosis token-ceiling; do
             if [ -f "benchmark/results/$report.md" ]; then
               cat "benchmark/results/$report.md" >> "$GITHUB_STEP_SUMMARY"
               echo '' >> "$GITHUB_STEP_SUMMARY"

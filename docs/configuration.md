@@ -41,6 +41,8 @@ const pipeline = new LogParserPipeline({
 | `clusterMergePercent`                         |         — | Share of clusters the merge pass may touch.                                                                       |
 | `drainExtraDelimiters`                        |         — | Additional delimiters, for formats with unusual punctuation.                                                      |
 | `layers.dataPlane.templateEnrichment.enabled` |    `true` | Keep the literal frame a wildcard would discard (see below). Deterministic, zero tokens.                          |
+| `layers.dataPlane.templateEnrichment.bracketFrame` | `true` | Keep a `[`…`]` pair every member of a position shares, and read what is inside it as the value. Worth +0.14pp FTA (Thunderbird +2.0). |
+| `layers.dataPlane.eventSeparation.witnessLiteral` | `true` | Keep a keyed literal the majority spells when every other spelling reaches through a placeholder. Worth +0.37pp PA, +0.37pp GA, +0.03pp FTA (Linux PA +5.9). |
 | `layers.dataPlane.siblingVocabulary.enabled`  |    `true` | Merge a family of one- or two-line spellings of one sentence into the event the annotation writes (see below).      |
 
 > Masking is the largest deterministic lever: removing the whole chain costs 49.2pp of macro
@@ -117,6 +119,24 @@ A token that carries a placeholder (`rhost=<IP>`, `<IP>:<NUM>`) is a value under
 the same masking decision, never a discriminator, and that guard is what a first attempt at the
 dominant-literal case lacked (OpenSSH −19.1pp).
 
+There is one shape that guard is wrong about, and it is the biggest single correction left in the
+long tail. When the *majority* spelling carries no placeholder and every other spelling does, the
+two are not two spellings of one masking decision — they differ in kind. Linux writes it on 118
+lines:
+
+```text
+… tty=NODEVssh ruser= rhost=218.188.2.4   ×117   oracle keeps `tty=NODEVssh`
+… tty=:0      ruser= rhost=               ×1     oracle carries this as its own template
+```
+
+`tty=NODEVssh` is text and `tty=:0` is a value, so the field keeps its literal for the 117 and the
+outlier renders its own spelling. Three gates keep this from reading a *field* as text: the field
+must be keyed (HPC's `"alt0"` against `"SCSI-WWID:…"` is one device name, not text), the minority
+must not rival the majority (at 2:1 the position is a field with two spellings), and a bare-word
+alternative refuses the pair outright (`tty=ssh` is a vocabulary, and the outlier path decides
+those). Worth **PA 88.19% → 88.56%, GA 95.66% → 96.03%, FTA 79.64% → 79.67%**, Linux PA
+46.4% → 52.3%, fifteen corpora bit-identical. Switch: `eventSeparation.witnessLiteral`.
+
 ```ts
 new LogParserPipeline({ layers: { dataPlane: { eventSeparation: { enabled: false } } } });
 ```
@@ -158,6 +178,15 @@ every recorded observation agrees on, because a frame the evidence does not supp
 | `<NUM>:<NUM>`                    | `<*>` — a shape, not a frame                    |
 | `msgid=<<NUM>.x@y>,`             | `<*>` — the masking did not close on a boundary |
 | `rhost=<IP>`, `user=<HOSTNAME>`  | `<*>` — the keys disagree                       |
+| `[LNKA]`, `[LNKB]`               | `[<*>]` — a pair every member shares            |
+| `LNKA:`, `LNKB:`                 | `<*>` — one-sided punctuation is value text     |
+| `[]`, `[]`                       | `<*>` — a pair with no value inside is a token  |
+
+The bracket pair is the one piece of punctuation that ships as a frame on its own: it says where
+the value both starts and stops, which is the question a key cannot answer for an unmasked value.
+A trailing `:` or `]` was measured and refused — Thunderbird lost 1.0pp of FTA and Proxifier 1.6pp
+— so the switch covers pairs only (`templateEnrichment.bracketFrame`, worth PA 88.46% → 88.56% and
+FTA 79.53% → 79.67%: Thunderbird PA 92.5% → 93.7%, FTA 64.5% → 66.5%).
 
 It is deterministic and free (zero tokens). Measured over 16 corpora: PA 63.8% → 67.4%, FTA
 68.1% → 68.2%, grouping unchanged. Every proposal is verified against the cluster's own members

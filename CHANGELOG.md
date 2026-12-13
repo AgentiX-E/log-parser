@@ -4,6 +4,27 @@
 
 ### Added
 
+- **Witnessed literal: a keyed text value survives one dissenting line.** Linux writes
+  `authentication failure; … tty=NODEVssh ruser= rhost=218.188.2.4` on 117 lines and the same
+  failure with an empty `rhost` once, carrying `tty=:0`. Masking had already drawn the line —
+  nothing variable in `tty=NODEVssh`, `0` a number in `tty=:0` — but every floor in event
+  separation refused the pair, so all 117 lines lost their literal (5.9pp of that corpus's PA).
+  The rule keeps the majority spelling when the field is keyed, the minority is a value skin, and
+  the minority does not rival the majority; the outlier renders its own spelling, which is what
+  its annotation writes. Worth **PA 88.19 → 88.56, GA 95.66 → 96.03, FTA 79.64 → 79.67**, Linux
+  PA 46.4 → 52.3 / GA 75.3 → 81.2, fifteen corpora bit-identical and none lower. Switch:
+  `eventSeparation.witnessLiteral`; ablation system `engine-no-witness`.
+
+- **Bracket frame: a `[`…`]` pair every member shares is structure.** Thunderbird names a
+  different PCI interrupt link on every line and the annotation keeps the brackets — `[<*>]` —
+  but the masking chain reads one line at a time and `LNKA` carries neither a digit nor an
+  underscore for `BRACKET_ID` to claim. The cluster's own disagreement is the evidence, and the
+  pair says where the value both starts and stops. One-sided punctuation stays refused (a trailing
+  `:` or `]` measured −1.0pp FTA on Thunderbird and −1.6pp on Proxifier), and an empty pair is a
+  token rather than a frame. Worth **PA 88.46 → 88.56, FTA 79.53 → 79.67**: Thunderbird PA
+  92.5 → 93.7 / FTA 64.5 → 66.5, Mac PA +0.4. Switch: `templateEnrichment.bracketFrame`; ablation
+  system `engine-no-bracket-frame`.
+
 - **`USER` mask: the name in `for user <name>` is a value.** Three corpora write the phrase —
   Thunderbird 43 lines, Linux 246, OpenSSH 2 — and all three annotate `for user <*>`. Left to the
   cluster, the name is the one token that varies: Drain either wildcards it or event separation

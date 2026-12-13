@@ -130,7 +130,19 @@ export interface PipelineLayerConfig {
      * verified against the cluster's own members and against sibling events before
      * it is written, so a frame the evidence contradicts is refused.
      */
-    readonly templateEnrichment: { readonly enabled: boolean };
+    readonly templateEnrichment: {
+      readonly enabled: boolean;
+      /**
+       * Keep a bracket pair every member of a position shares around its value.
+       *
+       * `[LNKA]` and `[LNKB]` agree on both ends and disagree only inside them, so the ends
+       * are the event's text and the inside is the value — the annotation writes `[<*>]`.
+       * The masking chain cannot see this (it reads one line at a time), and one-sided
+       * punctuation is a different, measured-negative claim; the ablation system
+       * `engine-no-bracket-frame` is this switch off.
+       */
+      readonly bracketFrame: boolean;
+    };
     /**
      * Restore the one literal that distinguishes two events sharing a cluster.
      *
@@ -154,6 +166,14 @@ export interface PipelineLayerConfig {
       readonly minority: number;
       readonly alternativeText: boolean;
       readonly structuralLiteral: boolean;
+      /**
+       * Keep a literal the majority spells when every other spelling is a value.
+       *
+       * Linux writes `tty=NODEVssh` on 117 lines and `tty=:0` on one: masking already read
+       * the second as a value, so the two spellings differ in *kind* and the majority is
+       * text the event keeps. `engine-no-witness` is this switch off.
+       */
+      readonly witnessLiteral: boolean;
     };
     /**
      * Merge the clusters one event was split into by rendered width.
@@ -337,12 +357,13 @@ export function defaultPipelineConfig(): PipelineLayerConfig {
       // On by default: the frame a wildcard discards is literal text the event
       // keeps, so leaving it off ships a template that is knowingly wrong at a
       // position the engine had the evidence to get right.
-      templateEnrichment: { enabled: true },
+      templateEnrichment: { enabled: true, bracketFrame: true },
       eventSeparation: {
         enabled: true,
         minority: 3,
         alternativeText: true,
         structuralLiteral: true,
+        witnessLiteral: true,
       },
       // On by default: without it an event the annotation writes with one greedy
       // wildcard is split once per rendered width, and grouping accuracy — the metric the

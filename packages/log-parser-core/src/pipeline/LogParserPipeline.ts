@@ -80,6 +80,17 @@ const MIN_DISCRIMINATOR_OUTLIER = 2;
 const MAX_DISCRIMINATOR_VALUES = 8;
 
 /**
+ * How far a value's sightings must trail a literal's before the literal is the event's text.
+ *
+ * A position holding `NODEVssh` on 117 lines and `:<NUM>` on one is text with a value
+ * beside it. A position holding two spellings at a ratio near one is a distribution, and
+ * a distribution is what the annotation masks — so the literal reading needs the margin,
+ * not merely the plurality. Four is the point the measured corpora stop disagreeing
+ * about: at 2:1 the rule starts calling a field's spellings text.
+ */
+const MIN_WITNESS_DOMINANCE = 4;
+
+/**
  * Spellings a sibling family needs before it is read as one event.
  *
  * Three is what an event legitimately carries — a method, a mode, a protocol — and four
@@ -115,6 +126,9 @@ const UNIT_TOKEN = /^(?:B|KB|MB|GB|TB|PB|KiB|MiB|GiB|TiB)$/;
 /** A numeric placeholder a quantity can be built on. */
 const QUANTITY_PLACEHOLDER = /^<(?:NUM|DECIMAL|SYSLOG_NUM)>$/;
 
+/** The key of a keyed field: everything up to and including its first `=` or `:`. */
+const KEY_FRAME = /^([^=:\s]*[=:])([\s\S]*)$/;
+
 /**
  * The literal text a unit token carries besides the unit: `KB,` keeps `,`, `B)` keeps `)`.
  *
@@ -123,6 +137,40 @@ const QUANTITY_PLACEHOLDER = /^<(?:NUM|DECIMAL|SYSLOG_NUM)>$/;
  */
 function unitFrame(token: string): string {
   return token.replace(/[A-Za-z]/g, '');
+}
+
+/**
+ * True when one spelling of a position is text and every other spelling is a value.
+ *
+ * The test is deliberately about *kinds* before it is about counts. `tty=NODEVssh` carries
+ * no placeholder and `tty=:<NUM>` does, so the two readings are different claims about the
+ * same position: the first is what the event says, the second is what one line put there.
+ * A bare-word alternative (`tty=ssh`) is neither — it is a vocabulary, and the shipped
+ * outlier path already decides those.
+ *
+ * The dominance floor keeps an even split out. At 2:1 the position is a field with two
+ * spellings and the annotation masks it; the corpora measured here sit at 117:1 and 12:1.
+ */
+function isWitnessedLiteral(values: ReadonlyMap<string, number>): boolean {
+  const sorted = [...values.entries()].sort(
+    (left, right) => right[1] - left[1] || (left[0] < right[0] ? -1 : 1),
+  );
+  const [major, majorCount] = sorted[0]!;
+  if (PLACEHOLDER_SPAN.test(major)) return false;
+  if (majorCount < MIN_DISCRIMINATOR_MEMBERS) return false;
+  const others = sorted.slice(1);
+  if (others.length === 0) return false;
+  if (!others.every(([token]) => PLACEHOLDER_SPAN.test(token))) return false;
+  if (!others.every(([, count]) => count * MIN_WITNESS_DOMINANCE <= majorCount)) return false;
+  // The field has to be *keyed*, and every spelling has to agree on the key. A key is
+  // what makes the two readings comparable: `tty=NODEVssh` and `tty=:<NUM>` both say
+  // `tty=` and differ only about what the field holds. Without a key there is nothing to
+  // agree on — HPC's `"alt0"` against `"SCSI-WWID:<NUM>:<NUM>-<NUM>"` is one device name
+  // rendered two ways, and reading the short one as text costs eleven lines their
+  // wildcard (PA 94.5 → 93.8).
+  const key = KEY_FRAME.exec(major)?.[1];
+  if (key === undefined) return false;
+  return others.every(([token]) => KEY_FRAME.exec(token)?.[1] === key);
 }
 
 /**
@@ -1247,8 +1295,34 @@ export class LogParserPipeline {
     closed: readonly { position: number; values: Map<string, number> }[],
     siblingLiterals: ReadonlyMap<number, ReadonlySet<string>>,
   ): { position: number; values: ReadonlySet<string> } | undefined {
-    const chosen = framed.length === 1 ? framed[0] : closed.length === 1 ? closed[0] : undefined;
+    // A **witnessed literal**: a position the majority spells as text and every other
+    // spelling reaches through a placeholder. Masking already drew that line — it found
+    // nothing variable in the majority's token and the variable part of the rest — so the
+    // two spellings differ in kind, not only in text.
+    //
+    // Linux writes this shape on 118 lines: 117 agree on `tty=NODEVssh` and the one line
+    // that reports the same failure with an empty `rhost` carries `tty=:0`. The annotation
+    // keeps the literal for the 117 and carries the outlier as its own template, and
+    // refusing the pair cost all 117 lines their text — 5.9pp of that corpus's PA, the
+    // largest single correction left in the long tail.
+    //
+    // It is a candidate beside the framed positions rather than a replacement: a framed
+    // position is a value with a frame around it, a witnessed literal is text with a value
+    // beside it, and a cluster holding two candidates is ambiguous exactly as it was.
+    const witnessed = !this.config.dataPlane.eventSeparation.witnessLiteral
+      ? []
+      : closed.filter((entry) => {
+          const before = rows[0]![entry.position - 1];
+          if (before !== undefined && /[:=]$/.test(before)) return false;
+          return isWitnessedLiteral(entry.values);
+        });
+    const structural = [...framed, ...witnessed];
+    if (structural.length > 1) return undefined;
+    const chosen = structural[0] ?? (closed.length === 1 ? closed[0] : undefined);
     if (chosen === undefined) return undefined;
+    // The one claim that survives the value test below: a witnessed literal *is* a
+    // placeholder-carrying position, and that is the distinction being claimed.
+    const witnessedClaim = witnessed.includes(chosen);
 
     const { position, values } = chosen;
     // Most frequent spelling first: it is the one whose shape the event has, and the
@@ -1310,7 +1384,14 @@ export class LogParserPipeline {
       // `rhost=` once among 489. Both annotations carry the outlier as its own
       // template, so separating it recovers a line *and* an oracle template.
       // A spelling that is *exactly* a placeholder is a value, whatever surrounds it.
-      if (isValue) return undefined;
+      if (isValue && !witnessedClaim) return undefined;
+      // A witnessed literal needs no skeleton test: the two readings differ in *kind*
+      // (text against a value skin), and the dominance floor has already refused the
+      // distribution that would make the reading arbitrary. Comparing skeletons here is
+      // the test the HPC device name needs, and it rejects every value-skinned outlier —
+      // `tty=NODEVssh` against `tty=:<NUM>` shares no skeleton because one side's
+      // punctuation is the other side's placeholder.
+      if (witnessedClaim) return { position, values: new Set(tokens) };
       // The outlier is a second event when its text *contains* the majority's text —
       // `LOGIN(uid=<NUM>)` against `(uid=<NUM>)`, `rhost=` against `rhost=<IP>`. Two
       // unrelated literals at one position are a value the annotation masks: HPC writes
@@ -1331,7 +1412,7 @@ export class LogParserPipeline {
       const secondEvent = alternativeText ? adjacent || !framed : !framed;
       if (!secondEvent) return undefined;
     } else {
-      if (isValue) return undefined;
+      if (isValue && !witnessedClaim) return undefined;
       // A majority needs `MIN_DISCRIMINATOR_MEMBERS` lines; every other spelling needs
       // `eventSeparation.minority`. The two floors answer different questions: the
       // first is "is this cluster's shape established", the second is "is this
@@ -1460,7 +1541,9 @@ export class LogParserPipeline {
       const members = candidate.logs.map((line) => this.drain.maskedTokens(line));
       if (members.some((tokens) => tokens.length !== base.length)) continue;
 
-      const enriched = enrichTemplateTokens(base, members, this.lexicon);
+      const enriched = enrichTemplateTokens(base, members, this.lexicon, {
+        bracketFrame: this.config.dataPlane.templateEnrichment.bracketFrame,
+      });
       // A position event separation has claimed is a *value* the annotation keeps per
       // line, and a frame freezes one spelling for the whole cluster. Writing `(uid=<*>)`
       // over a discriminator that also holds `LOGIN(uid=<*>)` makes the template deny the
