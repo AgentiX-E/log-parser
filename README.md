@@ -204,7 +204,7 @@ as an experiment with a published cost, not as an upgrade.
 | ------------- | ----------------------------------------- |
 | Coverage gate | 95% on all four dimensions, every package |
 | 5/7 packages  | 100% coverage all 4 dimensions            |
-| Total tests   | 1,100+ passing                            |
+| Total tests   | 1,434 passing, 28 skipped                 |
 | TypeScript    | strict mode, zero `@ts-nocheck` in core   |
 | Node.js/ESM   | Node ≥22, ESM-only                        |
 
