@@ -814,10 +814,20 @@ with one wildcard per token, and the rest need an annotation that no member line
 | HDFS, Apache |         0 |         0 | 100.0% | 100.0% |
 | **All**      | **3,571** | **1,590** |        |        |
 
-**1,590 of 3,571 wrong lines (44.5%) are reachable**, and the taxonomy of those 1,590 is the useful
-part: **446** are `over-mask` (a name the annotation keeps that masking replaced), **974** are
-`literal` (the same number of tokens with a different literal frame) and **173** are `under-mask` (a
-literal masking kept that the annotation replaced). Almost none of it is a missing _shape_.
+**1,590 of 3,571 wrong lines (44.5%) are reachable**, and the split between the two error taxonomies
+is exact rather than approximate:
+
+| Kind | Wrong | Reachable | Where the rest goes |
+|---|---:|---:|---|
+| `shape` | 1,978 | **0** | the annotation drops text no member line has, or writes a field narrower than the line |
+| `over-mask` | 449 | **449** | a name the annotation keeps that masking replaced |
+| `under-mask` | 169 | **169** | a literal masking kept that the annotation replaced |
+| `literal` | 975 | **972** | the same number of tokens, a different literal frame |
+
+The three that fall outside are the annotations that *invent* a wildcard rather than drop one: Mac
+writes `-_continuousScroll` as `<*>-_continuousScroll`, and Android writes an empty `vibrate=[]` as
+`vibrate=[<*>]`. So the ceiling is not a slice of the loss — it **is** the `shape` bucket, and the
+taxonomy the diagnosis already used says which half of the remainder is a masking question.
 
 Three families are worth naming with their numbers, because the ledger counts all three as reachable
 and only one of them can be reached by a rule that survives the other corpora:

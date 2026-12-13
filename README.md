@@ -258,8 +258,11 @@ it: a line-preserving parser that is allowed to **collapse a run** of tokens int
 (`0 bytes sent,` → `<*>,`) can reach `PA` 100.0% on Proxifier and Linux 69.2%, for a macro ceiling of
 **98.1% against the 88.1% measured**.
 
-The 3,571 wrong lines split in two: **1,590** the same one-token-per-wildcard class could reach and
-**1,981** it could not, because their annotations drop text no member line has. That ledger is
+The 3,571 wrong lines split in two, and the split lines up with the taxonomy exactly: **all 1,978
+`shape` lines are outside** what a one-token-per-wildcard template can reach — their annotations drop
+text no member line has — while **every** `over-mask` line (449), **every** `under-mask` line (169) and
+**972 of 975** `literal` lines are inside it. The three exceptions are annotations that invent a
+wildcard instead of dropping one (`vibrate=[]` written `vibrate=[<*>]`). That ledger is
 `benchmark/reachability.ts`. Four of the readings that would close part of the reachable half were
 measured against the same annotations _before_ being written as code, and all four cost more than
 they win: a closer with no opener in its token belongs to the value it follows (176 lines won,
