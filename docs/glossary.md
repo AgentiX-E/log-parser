@@ -47,6 +47,22 @@ measurement shows is the dominant failure mode.
 **Miss** — a line the tree could not place in an existing cluster. Misses are the only
 input to miss resolution.
 
+**Discriminator** — a position that is the only one varying in a cluster and whose values are
+a small closed vocabulary of *unmasked* literals. The annotation keeps such a literal, so each
+spelling gets its own template (`stored as bytes` vs `stored as values`). Separating it is the
+opposite decision to the one below, and the two are told apart by how many lines each spelling
+has: a spelling with three lines can be a group, a one-off spelling cannot.
+
+**Sibling vocabulary** — a family of one- or two-line spellings of one sentence
+(`removing chargen`, `removing daytime`, …). No similarity threshold can join them, because the
+tokens that agree are the minority of a short line, so `parseBatch` merges the family into the
+event the annotation writes (`removing <*>`). Gated by the program-name rule, the three-line
+floor and the requirement that the merged template keeps a literal.
+
+**Sequence run** — a list of eight or more consecutively numbered siblings sharing a prefix
+(`an14 an15 … an128`). It is one value, claimed by the masking chain as a single `SEQUENCE`
+token, because no token-shaped rule can express a field that is 115 tokens wide.
+
 **Grouping accuracy** — did lines that belong together end up together, and only those?
 Distinct from parsing accuracy, and they fail independently.
 

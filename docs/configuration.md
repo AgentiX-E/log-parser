@@ -41,6 +41,7 @@ const pipeline = new LogParserPipeline({
 | `clusterMergePercent`                         |         — | Share of clusters the merge pass may touch.                                                                       |
 | `drainExtraDelimiters`                        |         — | Additional delimiters, for formats with unusual punctuation.                                                      |
 | `layers.dataPlane.templateEnrichment.enabled` |    `true` | Keep the literal frame a wildcard would discard (see below). Deterministic, zero tokens.                          |
+| `layers.dataPlane.siblingVocabulary.enabled`  |    `true` | Merge a family of one- or two-line spellings of one sentence into the event the annotation writes (see below).      |
 
 > Masking is the largest deterministic lever: removing the whole chain costs 49.2pp of macro
 > FTA over 16 Loghub-2.0 corpora (68.8% → 19.6%), and the least valuable rule still in the chain
@@ -51,12 +52,15 @@ const pipeline = new LogParserPipeline({
 > `disableMasking` are then ignored.
 >
 > **Order is part of the policy.** The chain runs
-> `URI → HTTP_TARGET → PATH → IP → NAMESPACE → LOGGER → BLOCK_ID → COMPOSITE_ID → BRACKET_ID → UUID → MAC → EMAIL → HEX → HOSTNAME → HOSTNAME (hyphenated) → DECIMAL → BYTE_AMOUNT → NUM`.
+> `URI → HTTP_TARGET → SEQUENCE → PATH → IP → NAMESPACE → LOGGER → BLOCK_ID → COMPOSITE_ID → BRACKET_ID → UUID → MAC → EMAIL → HEX → HOSTNAME → HOSTNAME (hyphenated) → DECIMAL → BYTE_AMOUNT → NUM`.
 > `URI` must stay first: it claims everything after a `scheme://` as one value, and once `PATH`,
 > `IP` or `NUM` has run, those pieces cannot be put back together — `hdfs://10.10.34.11:9000/x`
 > becomes `hdfs://<IP>:<NUM>/x` while the annotation writes `hdfs://<*>`. `HTTP_TARGET` must stay
 > ahead of `PATH` for the same reason one level down: it claims a request target together with its
-> protocol, and after `PATH` has run the target is `<PATH>` and the span is gone. `MAC` sits before
+> protocol, and after `PATH` has run the target is `<PATH>` and the span is gone. `SEQUENCE` follows
+> them and must precede `PATH`/`IP` for the same reason: it claims a run of eight or more tokens that
+> share a `letters+digits` prefix (`an14 an15 … an128`), and any rule that rewrites one member at a
+> time destroys the run. `MAC` sits before
 > `HEX` and `NUM`, because only a rule that can claim the whole address may run first; `BYTE_AMOUNT`
 > sits immediately before `NUM`, the rule it exists to pre-empt (a digit run followed by a letter is
 > declined by `NUM` on purpose). `PATH` in turn must stay
@@ -157,6 +161,35 @@ and against sibling events before it is written, and the counters are in `pipeli
 (`frameEnriched`, `frameRefused`). It runs at the end of `parseBatch()`; `parse()` alone has no
 membership to reason from and leaves templates as Drain built them.
 
+### Sibling vocabulary (`layers.dataPlane.siblingVocabulary`)
+
+Drain groups by similarity over a fixed-width token vector, so a field one token wide cannot join
+the spellings that vary in it:
+
+```text
+observed   removing chargen      removing daytime      removing echo      removing ftp
+template   removing chargen  …   ← four clusters, four templates, one event
+expected   removing <*>
+```
+
+The merge is licensed by the *size* of each spelling rather than by a threshold: a position whose
+every spelling is a one- or two-line cluster is a field the masking chain missed, while a spelling
+with three lines is a group the annotation may keep (Linux writes `syslogd startup succeeded` twice
+per program and keeps every one). Four gates, each paid for by a corpus:
+
+| Gate                                        | Refuses                                                                 |
+| ------------------------------------------- | ----------------------------------------------------------------------- |
+| every spelling holds at most two lines      | merging a spelling that is itself a group                               |
+| the family holds at least four spellings    | a three-spelling field an event legitimately carries                    |
+| the varying position is not the first token | reading a program name (`syslogd`, `klogd`) as a field                  |
+| the merged template keeps a literal         | `<*> <*> <*>` for Android's one-token method names                      |
+
+The largest spelling names the event, the others are aliased onto it, and the merged template is
+registered so `match()` answers with it — the same write the span-collapse stage makes. Measured
+over 16 corpora: **GA 95.61% → 95.66%, PA 87.04% → 87.09%, FTA 78.03% → 78.43%**, with Zookeeper
+FTA 82.4% → 86.6%, Thunderbird +0.8pp GA / +0.8pp PA / +2.4pp FTA, fourteen corpora bit-identical
+and none lower. Counters: `stats.siblingFamilies`, `stats.siblingTemplatesMerged`.
+
 ## Control plane (`layers.controlPlane`)
 
 | Option                               |         Default | What it does                                                                 |
@@ -228,7 +261,7 @@ not leave the cache looking at text the templates were never built from.
 ### Placeholders come from the masking chain
 
 A typed placeholder exists because the chain emitted it: `IP`, `NAMESPACE`, `LOGGER`, `BLOCK_ID`, `COMPOSITE_ID`,
-`BRACKET_ID`, `HEX`, `HOSTNAME`, `NUM`, `PATH`, `UUID`, `EMAIL`, `URI`, `MAC`. That vocabulary is the authority for three things
+`BRACKET_ID`, `HEX`, `HOSTNAME`, `NUM`, `PATH`, `UUID`, `EMAIL`, `URI`, `MAC`, `SEQUENCE`. That vocabulary is the authority for three things
 at once — how a template is abstracted for scoring, how it is compiled into a matcher, and
 whether a model answer may be written into a cluster. A custom chain therefore needs no code
 change:

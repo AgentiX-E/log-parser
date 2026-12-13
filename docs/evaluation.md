@@ -108,7 +108,7 @@ numbers this project compares itself to, and the reason each one is admissible:
 | UniParser                      | WWW'22  | Loghub-2k  | 71.6% | 73.0%     | 31.7%     | LILAC Table 3          |
 | LogPPT                         | ICSE'23 | Loghub-2k  | 61.2% | 73.6%     | 47.8%     | LILAC Table 3          |
 | LILAC                          | FSE'24  | Loghub-2k  | 92.7% | 84.2%     | 81.0%     | LILAC Table 3          |
-| **log-parser (deterministic)** | —       | 16 corpora | 95.6% | **87.0%** | **78.0%** | this harness, 0 tokens |
+| **log-parser (deterministic)** | —       | 16 corpora | 95.7% | **87.2%** | **78.8%** | this harness, 0 tokens |
 
 > **Why the deterministic baseline moved by 0.1pp.** Abstraction used to rewrite _any_
 > angle-bracketed token to `<*>`, so a literal `<ok>` became a wildcard on both sides of the
@@ -223,9 +223,22 @@ Two mechanisms produced that, both deterministic and both measured one at a time
 | **Framed run** (`RunTemplate`)                         | a run placeholder may carry the punctuation of the token it absorbed — `<+>,` — so a template narrower than its line still reads its line back and renders the annotation's `<*>,`                                                                                                                                           | precondition for the row above; self-consistency stays at 0 failures                                       |
 | **`COMPOSITE_ID` mask**                                | a scheduler entity id (`attempt_…_m_…`, `container_…`, `application_…`, `task_…`, `rdd_…`) is one value: the kind is its type, not the event's wording, and the oracle collapses the whole token 879 times out of 880 (`broadcast_…` joined the list in this release)                                                        | PA 80.2 → 82.5, FTA 71.3 → 73.4, Hadoop PA 66.4 → 85.2, Spark PA 70.0 → 88.1, no corpus lower              |
 | **`NAMESPACE` mask**                                   | a bundle id is `com.<vendor>.` plus the value: the vendor is the namespace the event is filed under and the entity is the value. Case decides what the token is — a Java package path is lower-case in its third label, a bundle id is not — and a three-label token is the whole value, so the entity must carry two labels | Mac PA 55.9 → 60.9, GA and FTA flat, macro PA 83.15 → 83.47, no corpus lower                               |
+| **`SEQUENCE` mask**                                    | eight or more tokens sharing a `letters+digits` prefix are one value — a list is a field, not wording — which turns Thunderbird's 123-token resolution failure into the single `<*>` its oracle writes                                                                                                                        | PA 87.09 → 87.20, PTA 78.15 → 78.84, FTA 78.43 → 78.85, Thunderbird PA 88.6 → 90.3 / FTA 56.6 → 63.1     |
+| **Sibling vocabulary** (`generalizeSiblings()`)        | a family of one- or two-line spellings of one sentence is a field the masker missed, so the templates merge into the one event the annotation writes (`removing chargen` / `removing daytime` → `removing <*>`)                                                                                                              | GA 95.61 → 95.66, PA 87.04 → 87.09, FTA 78.03 → 78.43, Zookeeper FTA 82.4 → 86.6, Thunderbird +0.8/+0.8/+2.4 |
 | **`IP` reads a comma-joined run as one value**         | a proxy writes client and forwarder in one field (`10.11.21.132,10.11.10.1`), the annotation writes one `<*>`, and masking each address separately made two spellings of one event that Drain then merged into the wrong shape                                                                                               | PA 82.5 → 83.2, GA 83.5 → 86.4, OpenStack GA 53.4 → 100.0 on 208 lines, no corpus lower                    |
 
 Candidates that were measured and rejected, with the numbers kept so they are not retried:
+
+- **Partial separation** (separate the spellings that clear the floor, leave the rare one on the
+  wildcard). HPC motivated it: its interface name is spelled 45, 44 and 2 times, the floor refuses
+  the position, and the pair that clears it is worth **+4.5pp GA / +4.5pp PA on that corpus**. It
+  was rejected on the measurement — GA 95.66 → 93.88, PA 87.09 → 85.48, FTA 78.44 → 77.58, because
+  the shape it separates is not HPC's alone: OpenSSH's failed-user field (−19.1pp GA), Linux's
+  `session closed for user cyrus|news|test` (−6.2) and Zookeeper's `timeout of 10000ms` (−2.0) are
+  *values* with repeating spellings, and a coverage gate (share of the cluster the separated
+  spellings account for) does not tell them apart: OpenSSH's 999-line event is 96% explained by the
+  spellings that clear the floor. The all-or-nothing floor is the correct policy, and HPC's 91 lines
+  are the price of a corpus whose annotation keeps a field that four others mask.
 
 - **Punctuation-only skeletons** (`<*>:<*>` from `lifetime 00:02`): +28.3pp PA on Thunderbird,
   but −1.5pp FTA on Proxifier, because `<*>:<*>` describes the _shape_ of a value rather than
@@ -511,6 +524,48 @@ require a marker in _every_ member, so BGL's `LOGIN chdir(<*>)` collapsed to `LO
 annotation keeps, dropped from 18 lines. The licence is narrow on purpose: the middle must be
 non-empty and must not be a bare placeholder word, because `<init>` is literal text the lexicon
 protects (`a<init>b` is not a frame with `a` and `b` around a value).
+
+### One sentence, several spellings
+
+A cluster is a similarity decision over a fixed-width token vector, so a field one token wide
+cannot join the spellings that vary in it: `removing chargen` against `removing daytime` is 0.50,
+below every threshold that still merges what should be merged. Drain therefore keeps one cluster per
+spelling, the literal stays in each template, and `PTA` — which credits a template only when every
+line of its group is exact — charges the split exactly what it charges a wrong line.
+
+No threshold can fix this, because the tokens that agree are the minority of a two-token line. The
+merge is licensed by the **size of each spelling** instead, and each gate is paid for by a corpus:
+
+| Gate                                             | Refuses                                                                              | Who paid for it                                                                                                    |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| every spelling holds ≤ 2 lines                   | a spelling that is itself a group                                                     | Linux writes `syslogd startup succeeded` twice per program and its oracle keeps every one                          |
+| the family holds ≥ 4 spellings                   | a three-spelling field an event legitimately carries                                  | Proxifier's `HTTPS` / `SOCKS5` is a protocol, and separation already owns it                                       |
+| the varying position is not the first token      | reading a program name as a field                                                     | Linux's `syslogd`/`klogd`/`irqbalance` families are 3.3pp of FTA when merged                                       |
+| the merged template keeps ≥ 1 literal            | `Android`'s one-token method names, which would merge to a bare `<*>`                  | Android −3.7pp FTA, HealthApp −5.8pp                                                                               |
+
+Measured as an ablation over 16 corpora: **GA 95.61 → 95.66, PA 87.04 → 87.09, FTA 78.03 → 78.43**,
+with Zookeeper FTA 82.4 → 86.6 (52 parsed templates → 47) and Thunderbird GA/PA +0.8, FTA +2.4
+(194 → 183). Fourteen corpora are bit-identical and none is lower.
+
+The same corpus needed a second answer, and it is a *masking* rule rather than a clustering one.
+Thunderbird names a failed resolution with the whole namespace it tried:
+
+```text
+Warning: we failed to resolve data source name an14 an15 an16 … an128
+→ Warning: we failed to resolve data source name <*>            (oracle)
+```
+
+The line is 123 tokens and every sibling differs only in where the list starts, so each built its own
+template — 33 templates where the corpus has one. `SEQUENCE` claims the span: eight or more tokens
+with the *same* letters-then-digits prefix (a backreference, so `node3 rack7 slot2` is untouched),
+replaced by one value. The floor of eight is what separates a collection from a line that is itself a
+list: Thunderbird also writes `sda1 sda2 sda3 sda4` as a whole line, and its oracle keeps every token
+— the single line the floor pays for against the 34 it recovers.
+
+It has to run at the head of the chain, beside `URI` and `HTTP_TARGET`, because no token-shaped rule
+can reassemble a span: a rule that rewrites one member at a time leaves `an<NUM> an<NUM> …`, and the
+list is gone. Measured: **PA 87.09 → 87.20, PTA 78.15 → 78.84, FTA 78.43 → 78.85**, Thunderbird
+PA 88.6 → 90.3 and FTA 56.6 → 63.1, parsed templates 183 → **152 against an oracle of 149**.
 
 ### A batch answers like a reader does
 

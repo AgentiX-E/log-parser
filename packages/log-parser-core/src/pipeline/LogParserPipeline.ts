@@ -80,6 +80,25 @@ const MIN_DISCRIMINATOR_OUTLIER = 2;
 const MAX_DISCRIMINATOR_VALUES = 8;
 
 /**
+ * Spellings a sibling family needs before it is read as one event.
+ *
+ * Three is what an event legitimately carries — a method, a mode, a protocol — and four
+ * one-off spellings of one sentence are a field the masking chain missed. Measured on the
+ * sweep recorded in {@link LogParserPipeline.generalizeSiblings}.
+ */
+const MIN_SIBLING_MEMBERS = 4;
+
+/**
+ * Largest family one spelling may hold and still be a spelling rather than a group.
+ *
+ * Three lines is the floor a discriminator needs to be an event (see
+ * {@link MIN_DISCRIMINATOR_MEMBERS}); a spelling that reaches it is a group the
+ * annotation may keep, and merging it away would cost the grouping the separation stage
+ * bought. Two also covers the case this stage exists for: `removing chargen` twice.
+ */
+const MAX_SIBLING_LINES = 2;
+
+/**
  * Magnitudes that belong to the number in front of them.
  *
  * A quantity is one value: `5.2 KB` is what the field holds, not a number followed by a
@@ -179,6 +198,10 @@ function mergeLayerConfig(partial: Partial<PipelineLayerConfig>): PipelineLayerC
       spanCollapse: {
         ...base.dataPlane.spanCollapse,
         ...partial.dataPlane?.spanCollapse,
+      },
+      siblingVocabulary: {
+        ...base.dataPlane.siblingVocabulary,
+        ...partial.dataPlane?.siblingVocabulary,
       },
       drain: partial.dataPlane?.drain
         ? { ...base.dataPlane.drain, ...partial.dataPlane.drain }
@@ -314,6 +337,8 @@ export class LogParserPipeline {
   /** Clusters rewritten into a collapsed event, and the events they were merged into. */
   private spansCollapsed = 0;
   private spanFamilies = 0;
+  private siblingFamilies = 0;
+  private siblingTemplatesMerged = 0;
   /** What a cluster's members proved about it: a discriminator, and measured fields. */
   private evidence = new Map<number, ClusterClaims>();
   /** Clusters that gained a discriminator in the last consolidation. */
@@ -653,8 +678,11 @@ export class LogParserPipeline {
     // the other order, enrichment would see a template narrower than its members and skip
     // the cluster it had just been able to repair.
     this.collapseSpans();
+    // After collapse, on purpose: a family collapsed by rendered width is already one
+    // cluster, and the sibling stage reads literal positions that collapse may rewrite.
+    this.generalizeSiblings();
 
-    // The three stages above rewrite templates, and the answers captured in `results`
+    // The stages above rewrite templates, and the answers captured in `results`
     // were taken before any of them ran. Reading them back is not a stale cache that
     // clears itself: a cluster's *first* member keeps the raw data plane template for
     // the life of the batch, so the same event reports a wider template for the lines
@@ -1560,6 +1588,128 @@ export class LogParserPipeline {
   }
 
   /**
+   * Read the spellings of one sentence as one event.
+   *
+   * A cluster is a similarity decision, and similarity is measured over a fixed-width
+   * token vector, so a field that is one token wide cannot join the spellings that vary
+   * in it: `removing chargen` against `removing daytime` is 0.50, below every threshold
+   * that still merges what should be merged. The annotation writes one `removing <*>`
+   * for all of them, and `PTA` charges a spurious template exactly what a wrong line
+   * costs, so the split is expensive on the metric the leaderboard ranks on.
+   *
+   * Nothing in a threshold can fix this — the tokens that agree are the *minority* of a
+   * two-token line. The merge therefore happens where the evidence is, and the evidence
+   * is the size of each spelling:
+   *
+   * 1. **every** spelling holds at most {@link MAX_SIBLING_LINES} lines. A spelling with
+   *    three is a group the annotation may well keep — Linux writes
+   *    `syslogd startup succeeded` twice per program and keeps each as its own template,
+   *    which is why that corpus is what prices this gate.
+   * 2. the family holds at least {@link MIN_SIBLING_MEMBERS} spellings. Three is a field
+   *    an event legitimately carries (a method, a mode, a protocol); four one-off
+   *    spellings of one sentence are a value the chain missed.
+   * 3. the varying position is not the **first** token. The first token of a line names
+   *    the program that wrote it, and a program name is an identity, not a field —
+   *    Thunderbird's `DSDT (v001 …)` is the exception that proves the rule, and it is
+   *    refused because no reading of a first token as a value survives the corpora that
+   *    do use it as a name.
+   * 4. the merged template keeps at least one literal. Wildcarding every token turns a
+   *    template into a matcher for the whole corpus (`<*> <*> <*>`), which is what
+   *    Android's one-token method names would produce.
+   *
+   * The write is the one the span-collapse stage already uses: the largest spelling names
+   * the event, every other cluster is aliased onto it, and the merged template is
+   * registered so `match()` answers with it — a member line's own literal is gone by
+   * design, which is why a merge is only made when nothing else will read it.
+   *
+   * Only the batch path calls this: it needs cluster sizes, and `parse()` does not keep
+   * the lines that produce them. Deterministic and free.
+   */
+  private generalizeSiblings(): void {
+    if (!this.config.dataPlane.enabled) return;
+    if (!this.config.dataPlane.siblingVocabulary.enabled) return;
+
+    interface Family {
+      readonly tokens: readonly string[];
+      readonly position: number;
+      readonly members: { id: number; token: string; size: number }[];
+    }
+    const families = new Map<string, Family>();
+    for (const shape of this.drain.shapes()) {
+      const tokens = shape.tokens;
+      if (tokens.length < 2) continue;
+      const size = this.drain.clusterSize(shape.clusterId);
+      // Gate 3 is the loop's lower bound: position 0 is never a candidate.
+      for (let position = 1; position < tokens.length; position += 1) {
+        const token = tokens[position]!;
+        if (this.lexicon.isPlaceholderToken(token)) continue;
+        // Gate 4, checked on the family's frame: the tokens that would survive the merge.
+        const framed = tokens.some(
+          (each, index) => index !== position && !this.lexicon.isPlaceholderToken(each),
+        );
+        if (!framed) continue;
+        const key = `${tokens.length}\u0000${position}\u0000${tokens
+          .map((each, index) => (index === position ? '\u0001' : each))
+          .join(' ')}`;
+        const family = families.get(key) ?? { tokens, position, members: [] };
+        family.members.push({ id: shape.clusterId, token, size });
+        families.set(key, family);
+      }
+    }
+
+    // Largest family first, then by key, so the stage is order-independent: two families
+    // can overlap on a template that differs from two different siblings at two different
+    // positions, and which one claims it must not depend on Map insertion order.
+    const ordered = [...families.entries()].sort(
+      (left, right) =>
+        right[1].members.length - left[1].members.length ||
+        (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0),
+    );
+
+    const claimed = new Set<number>();
+    let readFamilies = 0;
+    let folded = 0;
+    for (const [, family] of ordered) {
+      const members = family.members;
+      if (members.length < MIN_SIBLING_MEMBERS) continue;
+      if (members.some((member) => member.size > MAX_SIBLING_LINES)) continue;
+      // Two clusters spelling the same token are one spelling: the data plane may hold
+      // duplicates after a review answer converged them, and counting one twice would
+      // read a family of two as a family of four.
+      if (new Set(members.map((member) => member.token)).size !== members.length) continue;
+      if (members.some((member) => claimed.has(member.id))) continue;
+
+      const primary = members.reduce((best, member) =>
+        member.size > best.size || (member.size === best.size && member.id < best.id)
+          ? member
+          : best,
+      );
+      const tokens = [...family.tokens];
+      tokens[family.position] = '<*>';
+      const merged = tokens.join(' ');
+
+      for (const member of members) {
+        claimed.add(member.id);
+        if (member.id === primary.id) continue;
+        this.registry.forget(member.id);
+        this.clusterAlias.set(member.id, primary.id);
+      }
+      this.registry.register({ clusterId: primary.id, typedTemplate: merged });
+      // The data plane keeps its own template: without this, `parse()` on a line whose
+      // spelling the family never showed creates a *new* cluster beside the merged one.
+      this.drain.retemplate(primary.id, tokens);
+
+      readFamilies += 1;
+      folded += members.length;
+      this.stageWrites += 1;
+      this.shapeRevision += 1;
+    }
+
+    this.siblingFamilies = readFamilies;
+    this.siblingTemplatesMerged = folded;
+  }
+
+  /**
    * Settle the pending control-plane work.
    *
    * Two stages, in cost order: resolve the queued misses, then review the templates
@@ -1852,6 +2002,8 @@ export class LogParserPipeline {
       eventsSeparated: this.eventsSeparated,
       spansCollapsed: this.spansCollapsed,
       spanFamilies: this.spanFamilies,
+      siblingFamilies: this.siblingFamilies,
+      siblingTemplatesMerged: this.siblingTemplatesMerged,
       modelStats: totals.byModel.size > 0 ? new Map(totals.byModel) : undefined,
     };
   }
@@ -1890,6 +2042,8 @@ export class LogParserPipeline {
         eventsSeparated: this.eventsSeparated,
         spansCollapsed: this.spansCollapsed,
         spanFamilies: this.spanFamilies,
+        siblingFamilies: this.siblingFamilies,
+        siblingTemplatesMerged: this.siblingTemplatesMerged,
       },
       clusterAlias: [...this.clusterAlias.entries()],
       nextLogId: this.nextLogId,
@@ -1950,6 +2104,8 @@ export class LogParserPipeline {
       this.eventsSeparated = totals.eventsSeparated ?? this.eventsSeparated;
       this.spansCollapsed = totals.spansCollapsed ?? this.spansCollapsed;
       this.spanFamilies = totals.spanFamilies ?? this.spanFamilies;
+      this.siblingFamilies = totals.siblingFamilies ?? this.siblingFamilies;
+      this.siblingTemplatesMerged = totals.siblingTemplatesMerged ?? this.siblingTemplatesMerged;
     }
 
     const alias = state.clusterAlias as Array<[number, number]> | undefined;

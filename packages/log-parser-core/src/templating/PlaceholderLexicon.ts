@@ -98,6 +98,10 @@ const PLACEHOLDER_PATTERNS: Readonly<Record<string, string>> = {
   // A URI with its scheme, produced by the `URI` masking rule. The scheme stays literal in
   // the template and the span after `://` is the value.
   URI: String.raw`[^\s<>]+`,
+  // A list of consecutively numbered siblings read as one value, produced by the
+  // `SEQUENCE` masking rule. It reaches a template as one token, and the pattern is the
+  // same run the rule matches so that a member line validates against it.
+  SEQUENCE: String.raw`[A-Za-z]{2,}\d+(?:\s+[A-Za-z]{2,}\d+){7,}`,
   // `0x`-prefixed, or at least four hex digits with a letter in them. The letter
   // requirement is what keeps a plain decimal from being read as hex — without it a
   // seven-digit value and a nine-digit value in two lines of one event would be typed

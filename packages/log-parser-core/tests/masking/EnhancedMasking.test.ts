@@ -29,6 +29,7 @@ import {
   NUM_MASK,
   PATH_MASK,
   SYSLOG_NUM_MASK,
+  SEQUENCE_RUN_MASK,
   URI_MASK,
   UUID_MASK,
   UUID_NODASH_MASK,
@@ -50,9 +51,12 @@ describe('instruction order', () => {
     // `URI` is first because nothing after it can put a whole address back together,
     // `MAC` before `HEX` and `NUM` for the same reason `IP` is before `NUM`, and
     // `BYTE_AMOUNT` immediately before the integer rule it exists to pre-empt.
+    // `SEQUENCE` sits beside `URI` for the same reason: both claim a span wider than a
+    // token, and no later rule can reassemble one.
     expect(ENHANCED_MASKING_INSTRUCTIONS.map((instruction) => instruction.maskName)).toStrictEqual([
       'URI',
       'HTTP_TARGET',
+      'SEQUENCE',
       'PATH',
       'IP',
       'NAMESPACE',
@@ -530,6 +534,45 @@ describe('URI', () => {
     // and `src: <PATH>:<NUM>` is the annotated shape.
     expect(mask('src: /10.251.31.132:50010')).toBe('src: <PATH>:<NUM>');
     expect(mask('from 10.0.0.1:5070')).toBe('from <IP>:<NUM>');
+  });
+});
+
+describe('SEQUENCE', () => {
+  it('replaces the whole span with one named value', () => {
+    // The name is part of the vocabulary the template compiler reads, so it has to be a
+    // single placeholder rather than the run re-emitted in place.
+    const names = Array.from({ length: 8 }, (_, index) => `aa${index + 1}`).join(' ');
+    expect(SEQUENCE_RUN_MASK.maskName).toBe('SEQUENCE');
+    expect(SEQUENCE_RUN_MASK.mask(names, '<', '>')).toBe('<SEQUENCE>');
+  });
+
+  /** One Thunderbird line: a failed resolution naming the whole namespace it tried. */
+  const names = Array.from({ length: 115 }, (_, index) => `an${index + 14}`).join(' ');
+
+  it('reads a long run of numbered siblings as one value', () => {
+    // Thunderbird, 34 lines: the oracle writes `… data source name <*>`, and every line
+    // differs only in where its list starts.
+    expect(mask(`Warning: we failed to resolve data source name ${names}`)).toBe(
+      'Warning: we failed to resolve data source name <SEQUENCE>',
+    );
+  });
+
+  it('requires every member to carry the same prefix', () => {
+    // Three different fields, not one list: the annotation keeps them apart.
+    expect(mask('node3 rack7 slot2 are up')).toBe('node3 rack7 slot2 are up');
+  });
+
+  it('leaves a short list alone', () => {
+    // Thunderbird writes `sda1 sda2 sda3 sda4` as a whole line and its oracle keeps every
+    // token: a four-member list can be the event's own text.
+    expect(mask('sda1 sda2 sda3 sda4')).toBe('sda1 sda2 sda3 sda4');
+  });
+
+  it('shares the head of the chain with the other span rules', () => {
+    // `URI`, `HTTP_TARGET` and `SEQUENCE` all claim more than one token, and they do not
+    // consume each other's evidence: the address keeps its span, the list keeps its own.
+    const run = Array.from({ length: 8 }, (_, index) => `aa${index + 1}`).join(' ');
+    expect(mask(`load hdfs://10.0.0.1/x ${run} sent`)).toBe('load hdfs://<URI> <SEQUENCE> sent');
   });
 });
 

@@ -76,7 +76,11 @@ measured defect.
    deterministic template; it never borrows a neighbour's answer.
 6. **Cost is measured, not estimated.** Token counts come from the provider's usage report,
    attributed per call, and an unpriced model reports `null` rather than a guess.
-7. **Masking is ordered specificity-first** and frozen against runtime reordering, because
+7. **A batch settles before it answers.** `parseBatch` runs its deterministic stages (event
+   separation, frame completion, span collapse, sibling vocabulary) and then re-reads every line
+   from the settled memory. A stage that writes without invalidating the answers makes the result
+   depend on arrival order, which is the one thing a parser must not do.
+8. **Masking is ordered specificity-first** and frozen against runtime reordering, because
    instructions apply sequentially: a broad numeric rule placed early makes a narrower one
    unreachable (`blk_123` became `blk_<NUM>` instead of `<BLOCK_ID>`).
 

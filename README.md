@@ -38,8 +38,10 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 - **Complete masking, measured rule by rule** — three rules were added because a _value_ was being written down three ways and no template could cover the lines that produced it: a hardware address (`00:1c:42:e3:ba:c3`, which `NUM` half-masked into a spelling no annotation contains), a byte amount with its unit glued on (`phys_ram=64172MB`), and a URI (`hdfs://10.10.34.11:9000/pjhe/logs/2kSOSP.log:21876+7292`, which the oracle collapses to `<*>` after the scheme). **+0.08pp macro GA, +0.52pp PA, +1.23pp FTA**, seven corpora up, nine unchanged, none lower; Spark PA 95.5% → 99.4%
 - **A batch answers like a reader does** — `parseBatch` returns what the pipeline's final memory says _and_ what `match()` says for the same line, before and after the stages that rewrite templates. Before, the first lines of a group kept the raw template and split the group (§ [docs/evaluation.md](docs/evaluation.md#a-batch-answers-like-a-reader-does))
 - **Measured quantities** — `5.2 KB` is one value, and the annotation writes it as one wildcard that keeps the comma. The unit only proves it belongs to the number when the cluster's members spell it differently (`5.2 KB` against `93.0 B`); a unit every member shares stays literal, which is why OpenStack's `memory <*> MB` is untouched. **+0.47pp macro PA, +0.35pp GA, +0.44pp FTA**, fifteen corpora bit-identical and Spark at PA 88.1% → 95.5%
+- **A spelling seen twice is not an event** — a family of one- or two-line spellings of one sentence is a field the masker missed, not a group boundary, so the templates merge into the one event the annotation writes (`removing chargen` / `removing daytime` → `removing <*>`). Gate 3 is what keeps it honest: a spelling with three lines is a group the annotation keeps. **Zookeeper FTA 82.4% → 86.6%**, Thunderbird 194 templates → 183 (§ [docs/evaluation.md](docs/evaluation.md#one-sentence-several-spellings))
+- **A list is one value** — `SEQUENCE` reads eight or more consecutively numbered siblings as one field (`an14 an15 … an128`), which is how Thunderbird names a failed resolution; it takes that corpus from PA 88.6% to 90.3% and from 183 parsed templates to **152 against an oracle of 149**
 - **Any repeated line, not only logs** — `adapter` → `tokenizer` → `preprocessor` decide what the text is, and the placeholder vocabulary comes from the masking chain, so a custom `<ORDER_ID>` needs no code change; `<init>` and `<ok>` stay literal
-- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 95.6% / PA 87.0% / FTA 78.0% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
+- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 95.7% / PA 87.2% / FTA 78.8% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
 
 ## Documentation
 
@@ -159,10 +161,10 @@ published Loghub-2.0 oracle. 16 corpora, 32,000 lines.
 
 | System                            |        GA |        PA |       FTA | tokens/1k | $/1k |
 | --------------------------------- | --------: | --------: | --------: | --------: | ---: |
-| **log-parser** (tuned data plane) | **95.6%** | **87.0%** | **78.0%** |         0 |   $0 |
+| **log-parser** (tuned data plane) | **95.7%** | **87.2%** | **78.8%** |         0 |   $0 |
 | drain-ts (library defaults)       |     56.3% |     41.2% |     42.9% |         0 |   $0 |
 
-16 of 16 corpora improve on the library defaults at equal cost, by **+35.2pp of macro FTA**.
+16 of 16 corpora improve on the library defaults at equal cost, by **+36.0pp of macro FTA**.
 The gains are concentrated where the defaults fail outright — HDFS 0.0% → 93.3%, OpenStack
 4.3% → 95.3%, Proxifier 0.0% → 77.8%, Hadoop 35.1% → 62.8%.
 
@@ -177,19 +179,36 @@ They are worth **+1.23pp of macro FTA** together, with seven corpora up and none
 | `BYTE_AMOUNT` — digits with the unit glued on           | OpenStack's resource ledger (15 lines) | `NUM` refuses a digit run followed by a letter, on purpose, so `64172MB` stayed literal                               | PA 97.4 → 98.2, FTA 93.0 → 95.3 |
 | `URI` — everything after `scheme://` is one value       | Spark's input splits (75 lines)        | `PATH`, `IP` and `NUM` each claim a piece, and the oracle treats the pieces as one value                              | PA 95.5 → 99.4, FTA 66.7 → 75.8 |
 
+### A list is one value, and a spelling seen twice is not an event
+
+Two shapes cost a whole template rather than a line, and both are decided by evidence
+rather than by a threshold:
+
+| Mechanism                                                      | What it decides                                                                                                                                                           | Worth                                        |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `SEQUENCE` — eight or more numbered siblings are one value     | Thunderbird names a failed resolution with the whole namespace it tried, `an14 an15 … an128`: 123 tokens whose only difference from sibling lines is where the list starts | PA 88.6 → 90.3, FTA 56.6 → 63.1 on that corpus; **+0.41pp macro FTA** |
+| sibling vocabulary — a family of one-off spellings is one event | `removing chargen` against `removing daytime` is 0.50-similar, so Drain keeps them apart and the annotation writes one `removing <*>`                                        | Zookeeper FTA 82.4 → 86.6, Thunderbird GA/PA +0.8, **+0.40pp macro FTA** |
+
+Together they take Thunderbird from 194 parsed templates to **152 against an oracle of
+149**, with fourteen corpora bit-identical and none lower. The four gates that keep the
+merge honest are each paid for by a corpus: a spelling with three lines is a group the
+annotation keeps (Linux writes `syslogd startup succeeded` twice and keeps every one), the
+first token of a line is the program's name (not a field), and a merge that would leave no
+literal is not a template (Android's one-token method names).
+
 ### Where the remaining gap is
 
 | Gap            |                              Size | Cause                                                                                                                                                                                                                                            |
 | -------------- | --------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Grouping (GA)  | **+2.9pp ahead** of LILAC (92.7%) | four corpora at 100.0%, eight at or above 99.0% and twelve at or above 96.0%; the ones below are Linux (75.3%, one 909-line family the annotation writes in a shape no line contains), Mac (81.5%) and Android (90.1%)                           |
-| Parsing (PA)   | **+2.8pp ahead** of LILAC (84.2%) | measured, not guessed: of 4,147 wrong lines, 2,014 differ in token _count_, 1,305 differ in an aligned literal word, 599 mask a literal the oracle keeps, 228 keep a literal the oracle masks                                                    |
-| Template (FTA) |            3.0pp vs LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
+| Grouping (GA)  | **+3.0pp ahead** of LILAC (92.7%) | four corpora at 100.0%, eight at or above 99.0% and twelve at or above 96.0%; the ones below are Linux (75.3%, one 909-line family the annotation writes in a shape no line contains), Mac (81.5%) and Android (90.1%)                           |
+| Parsing (PA)   | **+3.0pp ahead** of LILAC (84.2%) | measured, not guessed: of 4,097 wrong lines, 1,981 differ in token _count_, 1,297 differ in an aligned literal word, 607 mask a literal the oracle keeps, 212 keep a literal the oracle masks                                                    |
+| Template (FTA) |            2.2pp vs LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
 
 The last row used to end with a stronger claim — that those families are annotations _no_
 line-preserving template can satisfy. `benchmark/token-ceiling.ts` measures that claim and refutes
 it: a line-preserving parser that is allowed to **collapse a run** of tokens into one wildcard
 (`0 bytes sent,` → `<*>,`) can reach `PA` 100.0% on Proxifier and Linux 69.2%, for a macro ceiling of
-**98.1% against the 87.0% measured**.
+**98.1% against the 87.2% measured**.
 
 That mechanism now exists (`<+>`, below), and it is why grouping moved. Collapsing the rendered
 widths of one event is worth **+2.96pp of macro GA and +1.39pp of FTA at zero tokens**, measured as

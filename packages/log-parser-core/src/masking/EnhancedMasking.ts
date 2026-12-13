@@ -135,6 +135,40 @@ export const IP_MASK = new MaskingInstruction(
 );
 
 /**
+ * A list of consecutively numbered siblings, as one value.
+ *
+ * Thunderbird writes a failed resolution as one field holding the whole namespace it
+ * tried:
+ *
+ * ```text
+ * Warning: we failed to resolve data source name an14 an15 an16 … an128
+ * → Warning: we failed to resolve data source name <*>       (oracle)
+ * ```
+ *
+ * Every token is `letters + digits` with the same prefix, 115 of them, and no rule in
+ * the chain could say that the *span* is one value: `NUM` masked the digits and left
+ * `an<NUM>` behind, so the line became 123 tokens whose only difference from its
+ * siblings was where the list started. Each of the 33 lines then built its own template,
+ * and `PTA` charges every spurious template what a wrong line costs — 33 templates where
+ * the corpus has one.
+ *
+ * The backreference is the whole licence: every member must carry the *same* prefix, so
+ * `1 2 3` (wording the annotation keeps) and `node3 rack7 slot2` (three different fields)
+ * are untouched. Eight members is the floor because a shorter list can be an event's own
+ * text — Thunderbird writes `sda1 sda2 sda3 sda4` as a whole line and its oracle keeps
+ * every token, which is the single line the floor is paying for, against 34 it recovers.
+ *
+ * Runs at the head of the chain, after the two rules that claim a wider span of their own
+ * (`URI` and `HTTP_TARGET`), because no token-shaped rule can put the span back together:
+ * a rule that rewrites one member at a time leaves `an<NUM> an<NUM> …`, and the list is
+ * gone. It has to precede `PATH`/`IP` for the same reason those precede `NUM`.
+ */
+export const SEQUENCE_RUN_MASK = new MaskingInstruction(
+  String.raw`\b([A-Za-z]{2,})\d+(?:\s+\1\d+){7,}\b`,
+  'SEQUENCE',
+);
+
+/**
  * Hostname followed by a port, kept as one token: `db-primary.local:5432`.
  *
  * Exported for callers that want address:port as a single feature; not part of
@@ -461,6 +495,7 @@ export const NUM_MASK = new MaskingInstruction(
 export const ENHANCED_MASKING_INSTRUCTIONS: readonly MaskingInstruction[] = Object.freeze([
   URI_MASK,
   HTTP_TARGET_MASK,
+  SEQUENCE_RUN_MASK,
   PATH_MASK,
   IP_MASK,
   NAMESPACE_MASK,

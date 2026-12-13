@@ -179,6 +179,22 @@ export interface PipelineLayerConfig {
      * 66.7. Deterministic and free.
      */
     readonly measuredUnits: { readonly enabled: boolean };
+    /**
+     * Merge the clusters one sentence was split into by a single one-off spelling.
+     *
+     * `removing chargen` and `removing daytime` are 0.5-similar, so Drain keeps them
+     * apart; the annotation writes one `removing <*>` for both. Nothing in a
+     * fixed-width similarity threshold can join them — three tokens of four differ
+     * whenever the field is a single word — so the merge has to be made where the
+     * evidence is: a position whose **every** spelling is a one- or two-line cluster
+     * is a field the masking chain missed, not a group boundary.
+     *
+     * The gates are measured, not assumed (see {@link LogParserPipeline.generalizeSiblings}):
+     * a spelling with three lines is a group the annotation may keep, and the first
+     * token of a line names the program, so it is an identity rather than a field.
+     * Deterministic and free.
+     */
+    readonly siblingVocabulary: { readonly enabled: boolean };
     readonly drain?: {
       readonly engine: string;
       readonly simTh: number;
@@ -305,6 +321,10 @@ export interface PipelineStats {
   readonly spansCollapsed: number;
   /** Events the span-collapse stage merged out of several clusters. */
   readonly spanFamilies: number;
+  /** Families the sibling-vocabulary stage read as one event. */
+  readonly siblingFamilies: number;
+  /** Clusters the sibling-vocabulary stage folded into another spelling. */
+  readonly siblingTemplatesMerged: number;
   /** Per-model statistics when a router or several models are in play. */
   readonly modelStats?: ReadonlyMap<string, { calls: number; tokens: number }>;
 }
@@ -331,6 +351,9 @@ export function defaultPipelineConfig(): PipelineLayerConfig {
       // On by default: a quantity the members spell with different units is one value,
       // and no corpus pays for it — the licence requires the variation.
       measuredUnits: { enabled: true },
+      // On by default: measured over 16 corpora at GA +0.05pp, PA +0.05pp, FTA +0.42pp,
+      // with no corpus lower — the gates are all one-sided (see the stage's header).
+      siblingVocabulary: { enabled: true },
       drain: {
         engine: 'Drain',
         // Measured over all 16 Loghub-2.0 corpora (macro FTA): 0.4 → 61.8,

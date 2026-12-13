@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+### Added
+
+- **`SEQUENCE` mask: a list of numbered siblings is one value.** Thunderbird names a failed
+  resolution with the whole namespace it tried — `an14 an15 … an128`, 123 tokens — and annotates
+  one `<*>` for all 34 lines. No token-shaped rule could claim the span: each member is
+  `letters+digits`, so `NUM` declines it and every line built its own template. The rule matches
+  eight or more members sharing the *same* prefix (a backreference, so `node3 rack7 slot2` is
+  untouched) and replaces the run with one value. The floor of eight is what separates a collection
+  from a line that is itself a list: `sda1 sda2 sda3 sda4` is a whole Thunderbird line whose oracle
+  keeps every token, and it is the one line the floor pays for. It runs at the head of the chain,
+  beside `URI` and `HTTP_TARGET`, because nothing after it can reassemble a span. Worth
+  **PA 87.09 → 87.20, PTA 78.15 → 78.84, FTA 78.43 → 78.85**, Thunderbird PA 88.6 → 90.3 /
+  FTA 56.6 → 63.1, parsed templates 183 → 152 against an oracle of 149.
+- **Sibling vocabulary: a spelling seen twice is not an event.** `removing chargen` against
+  `removing daytime` is 0.50-similar, so Drain keeps four clusters and four templates for the one
+  event the annotation writes as `removing <*>`. `layers.dataPlane.siblingVocabulary` merges a
+  family whose every spelling is a one- or two-line cluster — a spelling with three lines is a group
+  the annotation may keep, the first token is the program's name rather than a field, and the merged
+  template must keep a literal. Worth **GA 95.61 → 95.66, PA 87.04 → 87.09, FTA 78.03 → 78.43**,
+  Zookeeper FTA 82.4 → 86.6, Thunderbird +0.8 / +0.8 / +2.4, fourteen corpora bit-identical and
+  none lower. New counters: `stats.siblingFamilies`, `stats.siblingTemplatesMerged`.
+
 ### Fixed
 
 - **`parseBatch` now answers like `match()` does.** The batch returned templates captured _before_

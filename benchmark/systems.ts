@@ -179,6 +179,13 @@ export interface SystemOptions {
    * measured against the cluster evidence that licenses it.
    */
   readonly measuredUnits?: boolean;
+  /**
+   * Whether a family of one-off spellings is read as one event.
+   *
+   * Only the ablation sets this to `false`: the stage merges templates by evidence about
+   * how many lines each spelling has, so its price is measured against the merge.
+   */
+  readonly siblingVocabulary?: boolean;
 }
 
 /** Token and call accounting for one corpus run. */
@@ -260,6 +267,7 @@ export function engineSystem(
             },
             spanCollapse: { enabled: options.spanCollapse ?? true },
             measuredUnits: { enabled: options.measuredUnits ?? true },
+            siblingVocabulary: { enabled: options.siblingVocabulary ?? true },
           },
         },
       });
@@ -280,6 +288,7 @@ export const SYSTEM_IDS = [
   'engine-strict-minority',
   'engine-strict-outlier',
   'engine-no-units',
+  'engine-no-siblings',
   'engine+llm',
 ] as const;
 
@@ -382,6 +391,19 @@ export function buildSystems(
             'deterministic',
             FULL_SWITCHES,
             { ...options, spanCollapse: false },
+          ),
+        );
+        break;
+      case 'engine-no-siblings':
+        // The sibling-vocabulary ablation: every switch the measured engine uses, minus
+        // the merge that reads a family of one-off spellings as one event.
+        systems.push(
+          engineSystem(
+            'engine-no-siblings',
+            'log-parser (no sibling merge)',
+            'deterministic',
+            FULL_SWITCHES,
+            { ...options, siblingVocabulary: false },
           ),
         );
         break;
