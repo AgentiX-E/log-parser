@@ -53,6 +53,20 @@ describe('defaultPipelineConfig', () => {
     expect(config.tokenization.fallbackLanguage).toBe('en');
   });
 
+  it('pins the shipped data-plane switches the benchmark ablates', () => {
+    // Each of these is a switch the SOTA harness turns *off* to price one mechanism, so an
+    // accidental change here silently renames the baseline the ablation is measured
+    // against. The harness reads this object for its non-ablated fields for the same
+    // reason: a benchmark that spells a default out inline can drift from the product.
+    const config = defaultPipelineConfig();
+    expect(config.dataPlane.spanCollapse).toEqual({ enabled: true, unboundedValueRun: true });
+    expect(config.dataPlane.measuredUnits.enabled).toBe(true);
+    expect(config.dataPlane.siblingVocabulary.enabled).toBe(true);
+    expect(config.dataPlane.templateEnrichment.bracketFrame).toBe(true);
+    expect(config.dataPlane.eventSeparation.witnessLiteral).toBe(true);
+    expect(config.dataPlane.eventSeparation.wordVocabulary).toBe(true);
+  });
+
   it('returns a frozen-like config structure', () => {
     const config1 = defaultPipelineConfig();
     const config2 = defaultPipelineConfig();
