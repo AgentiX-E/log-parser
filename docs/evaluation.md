@@ -811,6 +811,13 @@ Worth, measured against the engine without the reading (`engine-no-closer-absorp
 corpora are bit-identical**. It is the largest single gain since the word vocabulary: 0.34pp of
 template F1 for one predicate and zero tokens.
 
+Those two numbers are the chain as it stood when the reading landed, because an ablation is a
+statement about a chain, not about a rule in the abstract. On the current chain the same switch reads
+**89.3625 / 80.9465** against 89.9031 / 81.2889 — a delta of +0.54 / +0.34, i.e. the contribution is
+stable while every later reading moved the baseline it is measured from. The file
+`benchmark/results/annotation-conventions.json` is regenerated on every push, so the current pair is
+always the one CI produced.
+
 ### Two readings the template metric refused
 
 Two more readings looked the same way and did not survive the same test. Both are recorded here with
