@@ -226,6 +226,23 @@ export const GENERIC_CALL_MASK = new MaskingInstruction(
   'GENERIC_CALL',
 );
 
+/**
+ * The selector index an Objective-C runtime writes before a method signature:
+ * `__73-[NetworkAnalyticsEngine observeValueForKeyPath:…]` → `<*>-[…]`.
+ *
+ * A method name in a stack frame is the event, and the number in front of it is the
+ * value — Mac's annotation collapses the whole `__73` on all 26 lines that carry one.
+ * `NUM` claimed only the digits and left `__` behind, producing `__<*>-…`, a template no
+ * oracle contains and no member line renders back.
+ *
+ * The lookahead on `-[` is the licence: it is Objective-C's method-signature bracket, so
+ * an underscored number anywhere else stays whatever the numeric rules make of it.
+ */
+export const OBJC_BLOCK_MASK = new MaskingInstruction(
+  String.raw`(?<![\w])__\d+(?=-\[)`,
+  'OBJC_BLOCK',
+);
+
 export const BLOCK_ID_MASK = new MaskingInstruction(String.raw`\b(blk_[-\d]+)\b`, 'BLOCK_ID');
 
 /**
@@ -612,6 +629,7 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly MaskingInstruction[] = Obje
   LOGGER_MASK,
   BUNDLE_CALL_MASK,
   GENERIC_CALL_MASK,
+  OBJC_BLOCK_MASK,
   BLOCK_ID_MASK,
   COMPOSITE_ID_MASK,
   BRACKET_ID_MASK,

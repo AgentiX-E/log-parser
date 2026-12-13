@@ -33,6 +33,7 @@ import {
   NAMESPACE_MASK,
   NUMBER_LIST_MASK,
   NUM_MASK,
+  OBJC_BLOCK_MASK,
   PATH_MASK,
   PRE_NAMESPACE_INSTRUCTIONS,
   SYSLOG_NUM_MASK,
@@ -73,6 +74,7 @@ describe('instruction order', () => {
       'LOGGER',
       'BUNDLE_CALL',
       'GENERIC_CALL',
+      'OBJC_BLOCK',
       'BLOCK_ID',
       'COMPOSITE_ID',
       'BRACKET_ID',
@@ -739,6 +741,27 @@ describe('HOSTNAME leaves source file names alone', () => {
   it('still masks a host name that is a host name', () => {
     expect(mask('connect to db-primary.local:5432')).toBe('connect to <HOSTNAME>:<NUM>');
     expect(mask('Resolving api.prod.example.com')).toBe('Resolving <HOSTNAME>');
+  });
+});
+
+describe('OBJC_BLOCK: the selector index belongs to the value', () => {
+  it('masks the index in front of a method signature', () => {
+    // Mac writes `__73-[NetworkAnalyticsEngine …]_block_invoke` and its annotation is
+    // `<*>-[…]` on all 26 lines that carry one. `NUM` claimed only the digits and left
+    // `__` behind, which no oracle contains.
+    expect(
+      mask('__73-[NetworkAnalyticsEngine observeValueForKeyPath:ofObject:change:context:] x'),
+    ).toBe(
+      '<OBJC_BLOCK>-[NetworkAnalyticsEngine observeValueForKeyPath:ofObject:change:context:] x',
+    );
+    expect(OBJC_BLOCK_MASK.mask('__12-[Foo bar]', '<', '>')).toBe('<OBJC_BLOCK>-[Foo bar]');
+  });
+
+  it('leaves an underscored number alone when no signature follows', () => {
+    // The lookahead on `-[` is the whole licence: elsewhere the numeric rules keep their
+    // own reading, and `__73` is `__<NUM>`.
+    expect(mask('slot __73 is reserved')).toBe('slot __<NUM> is reserved');
+    expect(OBJC_BLOCK_MASK.mask('slot __73 is reserved', '<', '>')).toBe('slot __73 is reserved');
   });
 });
 

@@ -35,6 +35,7 @@ import {
   type RunUsage,
   controlPlaneLayers,
   DEFAULT_TUNING,
+  ENHANCED_MASKING_INSTRUCTIONS,
   PRE_NAMESPACE_INSTRUCTIONS,
   FULL_SWITCHES,
   type ControlSwitches,
@@ -166,6 +167,12 @@ export interface SystemOptions {
    */
   readonly absorbClosingBracket?: boolean;
   /**
+   * Whether the selector index of an Objective-C method signature is a value.
+   *
+   * Only the ablation sets this to `false`: without it `__73-[…]` stays `__<*>-[…]`.
+   */
+  readonly objcSelector?: boolean;
+  /**
    * Whether the name before a call is read as a value.
    *
    * Covers the four changes that make up that reading: `BUNDLE_CALL`, `GENERIC_CALL`, the
@@ -295,6 +302,13 @@ export function engineSystem(
           ...(options.valueNamespaces === false
             ? { maskingInstructions: PRE_NAMESPACE_INSTRUCTIONS }
             : {}),
+          ...(options.objcSelector === false
+            ? {
+                maskingInstructions: ENHANCED_MASKING_INSTRUCTIONS.filter(
+                  (instruction) => instruction.maskName !== 'OBJC_BLOCK',
+                ),
+              }
+            : {}),
         },
         layers: {
           controlPlane: controlPlaneLayers(switches, tuning, options.budget),
@@ -338,6 +352,7 @@ export const SYSTEM_IDS = [
   'engine-no-value-run',
   'engine-no-closer-absorption',
   'engine-no-value-namespaces',
+  'engine-no-objc-selector',
   'engine-strict-minority',
   'engine-strict-outlier',
   'engine-no-units',
@@ -475,6 +490,19 @@ export function buildSystems(
             'deterministic',
             FULL_SWITCHES,
             { ...options, valueNamespaces: false },
+          ),
+        );
+        break;
+      case 'engine-no-objc-selector':
+        // The selector ablation: the engine minus the reading that `__73-[…]` is one
+        // value. Without it Mac keeps `__<*>-…`, a template no oracle contains.
+        systems.push(
+          engineSystem(
+            'engine-no-objc-selector',
+            'log-parser (selector index split)',
+            'deterministic',
+            FULL_SWITCHES,
+            { ...options, objcSelector: false },
           ),
         );
         break;
