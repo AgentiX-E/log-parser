@@ -124,6 +124,15 @@ invalid user <name>` carries a two-word vocabulary at the method and 52 spelling
 
 ### Fixed
 
+- **`TemplateRegex` can read a run template.** The self-consistency gate failed on exactly the
+  947 Proxifier lines span collapse had just grouped: each was a member of
+  `<*>:<*> close, <*> bytes <+> sent, …` and the engine's own matcher denied all 947, because a run
+  placeholder is a span and compiled as `\S+` it demands exactly one token. Membership for a run
+  template now goes through `RunTemplate.matches` from `matchStrict`, `matchLoose` and `matchTier`
+  alike — a run has no looser reading, since every placeholder it carries is validated against the
+  token it covers. `escapeRegExp` moved to `templating/escape.ts` (re-exported from
+  `TemplateRegex`) so the two compilers depend on the escaper instead of on each other. Gate result
+  over 16 corpora: **0 failures, 2 unmatched**, score unchanged.
 - **`match()` and `parse()` now agree on every line either of them recognises.** `match()`
   returned `null` for 33 of 32,000 Loghub-2.0 lines that `parse()` had just templated (31
   Android, 2 Linux): the data plane's matcher counts a wildcard position as a parameter only
