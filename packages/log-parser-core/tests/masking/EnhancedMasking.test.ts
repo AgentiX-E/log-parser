@@ -48,6 +48,7 @@ describe('instruction order', () => {
       'HTTP_TARGET',
       'PATH',
       'IP',
+      'NAMESPACE',
       'BLOCK_ID',
       'COMPOSITE_ID',
       'BRACKET_ID',
@@ -201,6 +202,44 @@ describe('IP list', () => {
     // A comma between integers is a list in the event's own text, and masking it
     // would erase a separator the annotation keeps.
     expect(mask('assigned 1,2,3')).toBe('assigned <NUM>,<NUM>,<NUM>');
+  });
+});
+
+describe('NAMESPACE', () => {
+  // A bundle identifier is `com.<vendor>.<Entity>`: the vendor is the namespace the
+  // event is filed under, and the entity after it is the value. The annotation keeps
+  // the namespace and masks the entity — 131 Mac lines want `com.apple.<*>`.
+  it('keeps the vendor namespace and masks the bundle', () => {
+    expect(mask('com.apple.Safari.SafeBrowsing.Update: scheduler_evaluate_activity')).toBe(
+      'com.apple.<NAMESPACE>: scheduler_evaluate_activity',
+    );
+    expect(mask('com.apple.CacheDelete.daily: told me to run this job')).toBe(
+      'com.apple.<NAMESPACE>: told me to run this job',
+    );
+  });
+
+  it('requires an entity of two labels, because a bare one is the whole value', () => {
+    // `com.apple.Addres(<*>)` is annotated as `<*>(<*>)`: the abbreviated bundle is the
+    // value, not a namespace plus a value. Only a dotted entity gets framed.
+    expect(mask('com.apple.Addres(<*>) deny network-outbound <*>')).toBe(
+      'com.apple.Addres(<*>) deny network-outbound <*>',
+    );
+  });
+
+  it('does not fire on a lower-case third label, which is a package path', () => {
+    // Android writes `com.android.server.wm.WindowStateAnimator.destroySurface` in a
+    // stack, and its annotation masks the whole token. Case is what tells a bundle id
+    // from a package path here, the same discriminator `HOSTNAME` uses.
+    expect(mask('com.android.server.wm.WindowStateAnimator.destroySurface: 1')).toBe(
+      'com.android.server.wm.WindowStateAnimator.destroySurface: <NUM>',
+    );
+  });
+
+  it('requires an entity label, and leaves a bare vendor name to HOSTNAME', () => {
+    // `com.huawei.health` has no entity after the vendor, so this rule has nothing to
+    // frame; the hostname rule already reads it as one value, which is what the
+    // HealthApp annotation keeps.
+    expect(mask('packageName = com.huawei.health')).toBe('packageName = <HOSTNAME>');
   });
 });
 

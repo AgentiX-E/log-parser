@@ -163,6 +163,36 @@ export const COMPOSITE_ID_MASK = new MaskingInstruction(
 );
 
 /**
+ * Reverse-DNS bundle id: `com.apple.Safari.SafeBrowsing.Update` → `com.apple.<NAMESPACE>`.
+ *
+ * A bundle id is `com.<vendor>.<Entity>`: the vendor is the namespace the event is filed
+ * under and the entity after it is the value. The annotation keeps the namespace and
+ * masks the entity — 131 Mac lines want `com.apple.<*>` while this chain produced `<*>`,
+ * and 36 more want the whole token masked, which is the contradiction recorded in doc 27.
+ *
+ * The discriminator is case, the same one `HOSTNAME` uses and for the same reason: a
+ * Java package path (`com.android.server.wm.WindowState…`) is lower-case in its third
+ * label and belongs to a stack trace, a bundle id is not. Requiring the third label to
+ * be capitalised is what keeps this rule from touching `com.android.…` on Android,
+ * `org.apache.…` on the three JVM corpora, and `com.huawei.health`, which has no entity
+ * label at all.
+ *
+ * The entity must carry at least two labels. A three-label token (`com.apple.Addres`)
+ * is the whole of its value in this corpus — 29 Mac lines mask it entirely — so framing
+ * it as `com.apple.<*>` would invent a namespace the annotation does not keep; requiring
+ * a dotted entity is what separates a bundle id from an abbreviated one.
+ *
+ * The pattern masks a *suffix* rather than the whole token, so the rule is written with
+ * a lookbehind over the namespace; `mask()` replaces the match, and the match is only the
+ * entity. Measured: Mac PA 55.9 → 60.9, GA and FTA flat, macro PA 83.15 → 83.47, no
+ * corpus lower.
+ */
+export const NAMESPACE_MASK = new MaskingInstruction(
+  String.raw`(?<=\bcom\.[A-Za-z0-9][\w-]*\.)([A-Z][\w-]*\.[A-Za-z0-9][\w.-]*[A-Za-z0-9])(?![\w.])`,
+  'NAMESPACE',
+);
+
+/**
  * Identifier inside square brackets: `[Thunderbird_A8]`, `[DFSClient_NONMAPREDUCE_1234_1]`.
  *
  * The brackets are zero-width boundaries, so what gets masked is the identifier and
@@ -324,6 +354,7 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly MaskingInstruction[] = Obje
   HTTP_TARGET_MASK,
   PATH_MASK,
   IP_MASK,
+  NAMESPACE_MASK,
   BLOCK_ID_MASK,
   COMPOSITE_ID_MASK,
   BRACKET_ID_MASK,
