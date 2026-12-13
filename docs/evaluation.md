@@ -171,11 +171,11 @@ actionable rather than descriptive:
 
 | Kind         | Wrong lines at 63.3% PA |   Now | Reading                                                       |
 | ------------ | ----------------------: | ----: | ------------------------------------------------------------- |
-| `shape`      |                   3,180 | 1,981 | the value spans several whitespace tokens; no threshold helps |
+| `shape`      |                   3,180 | 1,978 | the value spans several whitespace tokens; no threshold helps |
 | `over-mask`  |                   5,300 |   449 | a literal the event keeps was replaced by a wildcard          |
-| `literal`    |                   2,216 |   976 | two aligned literals disagree                                 |
+| `literal`    |                   2,216 |   975 | two aligned literals disagree                                 |
 | `under-mask` |                   1,043 |   169 | a value was kept as a literal                                 |
-| **total**    |                  11,739 | 3,575 | out of 32,000 scored lines                                    |
+| **total**    |                  11,739 | 3,571 | out of 32,000 scored lines                                    |
 
 One behaviour used to sit outside this taxonomy and no longer does: `match()` returned `null`
 for 33 of 32,000 lines the batch had just parsed (31 Android, 2 Linux). Both defects were in
@@ -788,48 +788,63 @@ of "a spelling belongs to its line"): **PA 88.8375 → 88.8406, PTA 80.6702 → 
 at **32,000 lines / 0 failures / 0 unmatched**. The line count is one; the contract it closes is the
 one the engine is built on, and this is the first round where that contract is exact.
 
-### The rest is the annotation's own shape
+### What is lost, and how much of it the annotation allows
 
-Once the readings are in, the question is no longer "which mechanism is missing" but "how much of
-what is left _any_ line-preserving parser could reach". Answering it needs the annotation compared
-with the line's own tokens, template token by template token, allowing a placeholder to stand for
-exactly one token and for the empty value:
+Once the readings are in, the question changes from "which mechanism is missing" to "how much of
+what is left could _any_ line-preserving parser reach". `benchmark/reachability.ts` answers it per
+line: a wrong line is **reachable** when its oracle template can be laid over the line's own tokens
+with one wildcard per token, and the rest need an annotation that no member line satisfies.
 
-| Corpus      | Wrong lines | Reachable | What the rest needs                                                                                      |
-| ----------- | ----------: | --------: | -------------------------------------------------------------------------------------------------------- |
-| Linux       |         955 |         2 | the annotation drops `uid=` and `euid=` and compresses `at Fri Jun 17 07:07:00 2005` to `at <*>:<*>:<*>` |
-| Proxifier   |         949 |         0 | `<*> <*>,` covers five tokens (`0 bytes (1 KB) sent,`) — the template is _narrower_ than any line        |
-| Mac         |         695 |        50 | class names that never vary inside a 2,000-line sample, and bracket frames the annotation keeps          |
-| Android     |         298 |        13 | `getTopPadding=<*>.<*>` splits a decimal, and `Translation=<*>.<*>` drops its minus sign                 |
-| Thunderbird |         126 |         5 | `(root)` is masked by the annotation although every sampled line spells it                               |
-| HPC         |         114 |         0 | `via interface alt0` is kept as text while `Failed password for root` is masked                          |
-| BGL         |          66 |         2 | `Function=int IdoTransportMgr::Sen…` — the annotation truncates a name                                   |
-| HealthApp   |          35 |         0 | numeric fields the annotation reads as one value                                                         |
-| Windows     |          29 |         0 | stack frames the annotation spans with one wildcard                                                      |
-| OpenSSH     |           5 |         0 | a port the annotation keeps                                                                              |
-| **All**     |   **3,575** |    **79** | **2.2%**                                                                                                 |
+| Corpus       |     Wrong | Reachable |     PA |    FTA |
+| ------------ | --------: | --------: | -----: | -----: |
+| Mac          |       695 |       643 |  65.3% |  62.0% |
+| Android      |       298 |       266 |  85.1% |  68.2% |
+| Hadoop       |       229 |       229 |  88.5% |  70.1% |
+| Thunderbird  |       126 |       111 |  93.7% |  66.4% |
+| HPC          |       111 |       105 |  94.5% |  78.7% |
+| BGL          |        66 |        59 |  96.7% |  84.4% |
+| Linux        |       954 |        43 |  52.3% |  77.6% |
+| OpenStack    |        37 |        37 |  98.2% |  95.3% |
+| HealthApp    |        35 |        35 |  98.3% |  80.0% |
+| Windows      |        29 |        23 |  98.6% |  78.8% |
+| Zookeeper    |        24 |        21 |  98.8% |  86.6% |
+| Spark        |        13 |        13 |  99.4% |  75.8% |
+| OpenSSH      |         5 |         3 |  99.8% |  88.5% |
+| Proxifier    |       949 |         2 |  52.5% |  77.8% |
+| HDFS, Apache |         0 |         0 | 100.0% | 100.0% |
+| **All**      | **3,571** | **1,590** |        |        |
 
-Two of those rows deserve their numbers in the record, because both look reachable and neither is:
+**1,590 of 3,571 wrong lines (44.5%) are reachable**, and the taxonomy of those 1,590 is the useful
+part: **446** are `over-mask` (a name the annotation keeps that masking replaced), **974** are
+`literal` (the same number of tokens with a different literal frame) and **173** are `under-mask` (a
+literal masking kept that the annotation replaced). Almost none of it is a missing _shape_.
 
-- **HPC's 91 lines are the same shape as OpenSSH's 368.** `via interface alt0|ee0|scip0` is a closed
-  vocabulary of names in which the annotation keeps every spelling; `Failed password for root|uucp|
-ftp` is a closed vocabulary of names in which the annotation masks every spelling. No token, no
-  count and no statistic distinguishes them — the difference is what the two annotations decided. The
-  rule that would split HPC (a vocabulary entry needs two sightings, not three) was measured across
-  all 16 corpora: **GA 96.36 → 95.07, PA 88.84 → 87.64, FTA 80.59 → 79.82**, with HPC **+4.55/+4.61**
-  and OpenSSH **−19.15/−11.27**, Zookeeper **−2.00/−2.92**, Hadoop **−1.95/−1.44**, BGL **−0.90/−0.71**,
-  Mac **−1.25/−0.46**. The floor at three is load-bearing, and HPC's 89 lines are not honestly
-  reachable with it.
+Three families are worth naming with their numbers, because the ledger counts all three as reachable
+and only one of them can be reached by a rule that survives the other corpora:
+
+- **HPC's 105 lines are reachable one at a time and not together.** `via interface alt0|ee0|scip0` is
+  a closed vocabulary of names in which the annotation keeps every spelling; `Failed password for
+  root|uucp|ftp` is a closed vocabulary of names in which the annotation masks every spelling. No
+  token, no count and no statistic distinguishes them, so the per-line ledger says reachable while the
+  joint template that would reach them says otherwise. The rule that would split HPC was measured
+  across all 16 corpora: **GA 96.36 → 95.07, PA 88.84 → 87.64, FTA 80.59 → 79.82**, with HPC
+  **+4.55/+4.61** and OpenSSH **−19.15/−11.27**, Zookeeper **−2.00/−2.92**, Hadoop **−1.95/−1.44**,
+  BGL **−0.90/−0.71**.
 - **Proxifier's 947 lines need a template narrower than its lines.** The annotation writes
-  `<*> <*>,` for `0 bytes (1 KB) sent,`, which is five tokens; no template that keeps the text the
-  line has can produce two tokens from five. A run could (`<+>,`), but then the row would read
-  `<*> close, <*>, <*>, lifetime <*>` — six tokens against the annotation's eight. The shape is a
-  convention of the annotation, not a shape of the event.
+  `<*> <*>,` for `0 bytes (1 KB) sent,`, five tokens as two; a run could collapse the span (`<+>,`),
+  but the row would then read `<*> close, <*>, <*>, lifetime <*>` — six tokens against eight. The
+  shape is a convention of the annotation, not a shape of the event.
+- **The structured frame is the one candidate without a counterexample.** Mac writes
+  `Dir file [<*>-<*>-<*>,<*>,<*>]-<*>` (31 lines) and OpenStack writes
+  `network-vif-plugged:<*>-<*>-<*>-<*>-<*>` (22), while this engine collapses both interiors to
+  `<*>`. 53 lines, one shape, no corpus that argues the other way.
+  Keeping the bracket and its internal separators is the same direction as Linux's `by (uid=<NUM>)`,
+  which the engine already does — so it is the next experiment rather than a ceiling.
 
-That is why the remaining 0.4pp of template F1 is not a mechanism gap: it is the distance between
-this engine's reading of an event and two annotation conventions that no line satisfies. Closing it
-honestly means learning the _convention_ from examples — which is what the LLM control plane is for,
-and what `benchmark/results/hybrid.json` measures separately.
+That is what the remaining 0.35pp of template F1 is: masking conventions, each of which has a corpus
+that argues the other way. The honest way across the ones that remain contested is to learn the
+convention from examples, which is what the LLM control plane is for and what
+`benchmark/results/hybrid.json` measures separately.
 
 ### A batch answers like a reader does
 

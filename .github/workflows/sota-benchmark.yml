@@ -214,6 +214,17 @@ jobs:
             --json benchmark/results/token-ceiling.json \
             --md benchmark/results/token-ceiling.md
 
+      # The ceiling says how much room the annotation leaves; this says how much of
+      # the *loss* sits inside it. A wrong line the annotation makes unreachable is a
+      # ceiling, and a wrong line that is reachable is a bug — separating them is what
+      # keeps a "we are behind" claim actionable.
+      - name: Reachability of the lines still lost
+        run: |
+          npx tsx benchmark/reachability.ts \
+            --datasets all \
+            --json benchmark/results/reachability.json \
+            --md benchmark/results/reachability.md
+
       # PA tells you that the template string is wrong; the taxonomy tells you
       # which mistake. Zero tokens, same corpora, so it runs beside the score
       # rather than in a later investigation.
@@ -228,7 +239,7 @@ jobs:
       - name: Publish job summary
         if: always()
         run: |
-          for report in deterministic masking-ablation span-collapse event-evidence measured-units sibling-vocabulary witness-frame word-vocabulary value-run self-consistency pa-diagnosis token-ceiling; do
+          for report in deterministic masking-ablation span-collapse event-evidence measured-units sibling-vocabulary witness-frame word-vocabulary value-run self-consistency pa-diagnosis token-ceiling reachability; do
             if [ -f "benchmark/results/$report.md" ]; then
               cat "benchmark/results/$report.md" >> "$GITHUB_STEP_SUMMARY"
               echo '' >> "$GITHUB_STEP_SUMMARY"
