@@ -4,6 +4,20 @@
 
 ### Added
 
+- **Reachability of the lines still lost, and four rules the corpora refuse.** Two zero-token
+  measurements that price the remaining gap instead of describing it. `benchmark/reachability.ts`
+  reads every wrong line against its own annotation — the same class the token ceiling uses — and
+  reports **1,590 of 3,571 wrong lines (44.5%) reachable**, with the cross-tab that matters: **all
+  1,978 `shape` lines are outside** the class, **every** `over-mask` (449) and `under-mask` (169)
+  line is inside it, and `literal` is 972 of 975. The three exceptions are annotations that invent
+  a wildcard (`vibrate=[]` written `vibrate=[<*>]`). `benchmark/annotation-claims.ts` then measures
+  the four rules that would close part of that half against the same 32,000 annotations, before any
+  of them is written as code: a closer with no opener in its token belongs to the value (**176 won,
+  1,722 taken away**), a glued remnant is part of the value (51 / **2,125**), a name with a digit
+  index is text (101 / **104** — HPC keeps `ee0` and masks `storage234`), the `::` qualifier is a
+  value (193 / **327** — Mac contradicts itself 193 to 287). Both run in the SOTA workflow and
+  neither touches the engine: PA 88.8406 / FTA 80.6394 unchanged.
+
 - **An empty field is a value.** A `<*>` that ends a keyed token now stands for the _empty_ value
   (`rhost=<*>` admits `rhost=`), the key frame survives a member that reports nothing instead of
   decaying to a bare `<*>`, and the line renders the field the way it spelled it. This closes the
