@@ -600,7 +600,7 @@ export class LogParserPipeline {
       // `bytes<*>sent`) is compared as literal text against the value, so the cluster
       // refuses the very lines that widened it. Structure is the only tier left, and
       // the only one that reads the data plane's own templates rather than its memory.
-      this.shapeMemory.refresh(this.shapeRevision, this.drain.shapes());
+      this.shapeMemory.refresh(this.shapeRevision, () => this.drain.shapes());
       const shape = this.shapeMemory.recall(this.drain.normalize(text));
       if (!shape) return null;
       return {

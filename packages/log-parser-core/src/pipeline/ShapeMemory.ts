@@ -103,17 +103,18 @@ export class ShapeMemory {
   /**
    * Bring the index up to date.
    *
-   * Called with the revision the owner last wrote and the data plane's current shapes.
-   * A repeat of the same revision is free, which is what keeps a caller that matches
-   * every line of a corpus from rebuilding a 400-cluster index per line.
+   * `shapes` is a thunk, not an array: the owner computes its shapes by walking every
+   * cluster, and a repeat of the same revision has to cost nothing — an eager argument
+   * would rebuild a 400-cluster array on every line that misses both matchers, which is
+   * exactly the workload (`match()` over a corpus) this tier exists to serve.
    */
-  refresh(revision: number, shapes: readonly Shape[]): void {
+  refresh(revision: number, shapes: () => readonly Shape[]): void {
     if (revision === this.revision) return;
     this.revision = revision;
     this.buckets.clear();
     this.indexed = 0;
 
-    for (const shape of shapes) {
+    for (const shape of shapes()) {
       const template = shape.tokens.join(' ');
       if (template.length === 0) continue;
       const regex = new TemplateRegex(template, { lexicon: this.lexicon });

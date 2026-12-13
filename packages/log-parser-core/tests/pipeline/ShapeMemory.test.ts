@@ -23,7 +23,7 @@ const shape = (clusterId: number, template: string) => ({
 describe('ShapeMemory', () => {
   it('recalls a cluster whose wildcard stands where the line has a literal', () => {
     const memory = new ShapeMemory();
-    memory.refresh(0, [shape(7, 'session opened for user <*> by <*>')]);
+    memory.refresh(0, () => [shape(7, 'session opened for user <*> by <*>')]);
 
     expect(memory.recall('session opened for user root by LOGIN(uid=0)')).toEqual({
       clusterId: 7,
@@ -33,56 +33,70 @@ describe('ShapeMemory', () => {
 
   it('refuses a line whose literals differ', () => {
     const memory = new ShapeMemory();
-    memory.refresh(0, [shape(7, 'session opened for user <*> by <*>')]);
+    memory.refresh(0, () => [shape(7, 'session opened for user <*> by <*>')]);
 
     expect(memory.recall('session closed for user root by LOGIN(uid=0)')).toBeNull();
   });
 
   it('refuses a line of a different length', () => {
     const memory = new ShapeMemory();
-    memory.refresh(0, [shape(7, 'session opened for user <*>')]);
+    memory.refresh(0, () => [shape(7, 'session opened for user <*>')]);
 
     expect(memory.recall('session opened for user root by sshd')).toBeNull();
   });
 
   it('refuses a line whose token contradicts a typed placeholder', () => {
     const memory = new ShapeMemory();
-    memory.refresh(0, [shape(3, 'connection from <IP> closed')]);
+    memory.refresh(0, () => [shape(3, 'connection from <IP> closed')]);
 
     expect(memory.recall('connection from nowhere closed')).toBeNull();
   });
 
   it('prefers the most specific template when several admit the line', () => {
     const memory = new ShapeMemory();
-    memory.refresh(0, [shape(1, 'disk <*> at <*>'), shape(2, 'disk usage at <*>')]);
+    memory.refresh(0, () => [shape(1, 'disk <*> at <*>'), shape(2, 'disk usage at <*>')]);
 
     expect(memory.recall('disk usage at 42')?.clusterId).toBe(2);
   });
 
   it('breaks a specificity tie by cluster age so the answer is stable', () => {
     const memory = new ShapeMemory();
-    memory.refresh(0, [shape(9, 'a <*> c'), shape(4, 'a b <*>')]);
+    memory.refresh(0, () => [shape(9, 'a <*> c'), shape(4, 'a b <*>')]);
 
     expect(memory.recall('a b c')?.clusterId).toBe(4);
   });
 
   it('reaches a template that starts with a placeholder', () => {
     const memory = new ShapeMemory();
-    memory.refresh(0, [shape(5, '<IP> accepted <NUM>')]);
+    memory.refresh(0, () => [shape(5, '<IP> accepted <NUM>')]);
 
     expect(memory.recall('session opened for user root')).toBeNull();
     expect(memory.recall('10.0.0.7 accepted 42')?.clusterId).toBe(5);
   });
 
+  it('does not compute the shapes at all when the revision has not moved', () => {
+    const memory = new ShapeMemory();
+    let walks = 0;
+    const shapes = () => {
+      walks += 1;
+      return [shape(1, 'a <*>')];
+    };
+    memory.refresh(1, shapes);
+    memory.refresh(1, shapes);
+    memory.refresh(1, shapes);
+
+    expect(walks).toBe(1);
+  });
+
   it('rebuilds only when the revision moves', () => {
     const memory = new ShapeMemory();
-    memory.refresh(1, [shape(1, 'a <*>')]);
-    memory.refresh(1, [shape(2, 'b <*>')]);
+    memory.refresh(1, () => [shape(1, 'a <*>')]);
+    memory.refresh(1, () => [shape(2, 'b <*>')]);
 
     expect(memory.recall('a x')?.clusterId).toBe(1);
     expect(memory.recall('b x')).toBeNull();
 
-    memory.refresh(2, [shape(2, 'b <*>')]);
+    memory.refresh(2, () => [shape(2, 'b <*>')]);
     expect(memory.recall('b x')?.clusterId).toBe(2);
   });
 
@@ -91,21 +105,21 @@ describe('ShapeMemory', () => {
     // `release:lock=<NUM>,`. Keying the bucket by the first token as written would put
     // them in two different buckets and the template could never be found.
     const memory = new ShapeMemory();
-    memory.refresh(0, [shape(4, 'release:lock=<NUM>, flg=<HEX>, <*>, uid=<NUM>,')]);
+    memory.refresh(0, () => [shape(4, 'release:lock=<NUM>, flg=<HEX>, <*>, uid=<NUM>,')]);
 
     expect(memory.recall('release:lock=189667585, flg=0x0, tag="x", uid=1000,')?.clusterId).toBe(4);
   });
 
   it('keeps the incumbent when the next candidate is less specific', () => {
     const memory = new ShapeMemory();
-    memory.refresh(0, [shape(1, 'a x b'), shape(2, 'a <*> b')]);
+    memory.refresh(0, () => [shape(1, 'a x b'), shape(2, 'a <*> b')]);
 
     expect(memory.recall('a x b')?.clusterId).toBe(1);
   });
 
   it('skips a cluster with no template', () => {
     const memory = new ShapeMemory();
-    memory.refresh(0, [{ clusterId: 1, tokens: [] }]);
+    memory.refresh(0, () => [{ clusterId: 1, tokens: [] }]);
 
     expect(memory.size).toBe(0);
     expect(memory.recall('a b')).toBeNull();
@@ -113,7 +127,7 @@ describe('ShapeMemory', () => {
 
   it('reports how many clusters it holds', () => {
     const memory = new ShapeMemory();
-    memory.refresh(1, [shape(1, 'a <*>'), shape(2, 'b <*>'), shape(3, 'a <*>')]);
+    memory.refresh(1, () => [shape(1, 'a <*>'), shape(2, 'b <*>'), shape(3, 'a <*>')]);
 
     expect(memory.size).toBe(3);
   });
@@ -127,7 +141,7 @@ describe('ShapeMemory', () => {
 
   it('ignores an empty line', () => {
     const memory = new ShapeMemory();
-    memory.refresh(0, [shape(1, 'a <*>')]);
+    memory.refresh(0, () => [shape(1, 'a <*>')]);
 
     expect(memory.recall('')).toBeNull();
   });
@@ -140,7 +154,7 @@ describe('ShapeMemory', () => {
     expect(new ShapeMemory({ maxCandidates: 2 }).recall('a x')).toBeNull();
 
     const memory = new ShapeMemory();
-    memory.refresh(0, shapes);
+    memory.refresh(0, () => shapes);
     expect(memory.recall('a x')?.clusterId).toBe(3);
   });
 });
