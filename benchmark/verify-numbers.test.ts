@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import {
   compareClaims,
+  compareCounts,
   deltaClaim,
+  fullScaleClaims,
+  fullScalePaths,
+  fullScaleTotals,
   headlineClaims,
   perCorpusClaims,
   referenceRowClaims,
@@ -194,5 +198,95 @@ describe('sections', () => {
 
   it('returns empty for a heading the document no longer has', () => {
     expect(sectionOf('### A\nbody', '### B')).toBe('');
+  });
+});
+
+/** Two corpora, as `full-scale-*.json` states them. */
+const FULL = [
+  { dataset: 'HDFS', lines: 11167740, batches: 224, templates: 49, denied: 0, unmatched: 0 },
+  { dataset: 'Apache', lines: 51978, batches: 2, templates: 33, denied: 0, unmatched: 0 },
+] as const;
+
+/** The same table as `full-scale.ts` renders it, pasted into a document. */
+const TABLE = [
+  '| Dataset | Lines | Batches | Templates | Denied | Unmatched | Lines/s | Peak RSS |',
+  '|---|---:|---:|---:|---:|---:|---:|---:|',
+  '| HDFS | 11,167,740 | 224 | 49 | 0 | 0 | 12,498 | 422 MB |',
+  '| Apache | 51,978 | 2 | 33 | 0 | 0 | 11,085 | 619 MB |',
+  '| **All** | **11,219,718** | — | — | **0** | **0** | 11,394 | — |',
+].join('\n');
+
+describe('full-scale table', () => {
+  it('reads every count in every row, and nothing that is a rate', () => {
+    const claims = fullScaleClaims(TABLE, FULL);
+    expect(claims).toHaveLength(10);
+    expect(claims.map((claim) => claim.measured)).toContain(11167740);
+    // A rate describes the machine, so it is printed and not gated.
+    expect(claims.some((claim) => claim.where.includes('lines/s'))).toBe(false);
+    expect(compareCounts(claims)).toEqual([]);
+  });
+
+  it('catches a template count that drifted by one — a count is not rounded', () => {
+    // The whole reason counts do not reuse the percentage comparison: 33 and 32 both
+    // print as `33%`-ish one place in, and this gate must see the difference.
+    const stale = TABLE.replace('| Apache | 51,978 | 2 | 33 |', '| Apache | 51,978 | 2 | 32 |');
+    expect(compareCounts(fullScaleClaims(stale, FULL))).toEqual([
+      {
+        where: 'docs/evaluation.md §full scale: Apache templates',
+        claim: '32',
+        measured: '33',
+      },
+    ]);
+  });
+
+  it('fails when the table describes fewer corpora than the run — a row that never grew', () => {
+    const short = TABLE.split('\n')
+      .filter((line) => !line.startsWith('| Apache |'))
+      .join('\n');
+    expect(() => fullScaleClaims(short, FULL)).toThrow(/describes 1 of 2 corpora/);
+  });
+
+  it('fails when a cell is not a count, because a reader that cannot read is broken', () => {
+    const prose = TABLE.replace('| 33 |', '| thirty-three |');
+    expect(() => fullScaleClaims(prose, FULL)).toThrow(/templates cell is not a count/);
+  });
+
+  it('sums the totals row instead of trusting it', () => {
+    expect(compareCounts(fullScaleTotals(TABLE, FULL))).toEqual([]);
+    const wrong = TABLE.replace('**11,219,718**', '**11,167,740**');
+    expect(compareCounts(fullScaleTotals(wrong, FULL))).toEqual([
+      {
+        where: 'docs/evaluation.md §full scale: total lines',
+        claim: '11167740',
+        measured: '11219718',
+      },
+    ]);
+  });
+
+  it('reads nothing when the totals row is absent rather than inventing one', () => {
+    const headless = TABLE.split('\n')
+      .filter((line) => !line.startsWith('| **All**'))
+      .join('\n');
+    expect(fullScaleTotals(headless, FULL)).toEqual([]);
+  });
+});
+
+describe('full-scale mode', () => {
+  it('defaults to the three group artefacts when no --json is given', () => {
+    expect(fullScalePaths(['--full-scale'])).toEqual([
+      'benchmark/results/full-scale-a.json',
+      'benchmark/results/full-scale-b.json',
+      'benchmark/results/full-scale-c.json',
+    ]);
+  });
+
+  it('reads the flag as a flag, never as a filename', () => {
+    // The first version did `argv[argv.indexOf('--json') + 1]` and, with the flag absent,
+    // took `argv[0]` — the mode flag — for a path and crashed on `open('--full-scale')`.
+    expect(fullScalePaths(['--full-scale'])).not.toContain('--full-scale');
+    expect(fullScalePaths(['--full-scale', '--json', 'x.json,y.json'])).toEqual([
+      'x.json',
+      'y.json',
+    ]);
   });
 });

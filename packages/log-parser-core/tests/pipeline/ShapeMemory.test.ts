@@ -158,3 +158,35 @@ describe('ShapeMemory', () => {
     expect(memory.recall('a x')?.clusterId).toBe(3);
   });
 });
+
+describe('recall across a mask that changes the token count', () => {
+  it('finds the template filed at the masked width when the line is wider', () => {
+    // Templates are filed at the width they were mined at, which is the *masked* width; a
+    // span mask collapses the line before it is filed. `[Fri Jun 10 11:32:27 2005]` is
+    // five tokens unmasked and one in the template, so a lookup keyed only on the
+    // unmasked width never reaches the bucket: 180 lines of the full Apache error log
+    // were answered `null` for a template sitting one bucket over.
+    const memory = new ShapeMemory();
+    memory.refresh(1, () => [
+      { clusterId: 7, tokens: ['[<ALPHA_DATE>]', 'error', 'customer', '<NUM>'] },
+    ]);
+    const line = '[Fri Jun 10 11:32:27 2005] error customer 42';
+
+    expect(memory.recall(line)).toBeNull();
+    expect(memory.recall(line, ['[<ALPHA_DATE>]', 'error', 'customer', '42'])).toEqual({
+      clusterId: 7,
+      template: '[<ALPHA_DATE>] error customer <NUM>',
+    });
+  });
+
+  it('still prefers the more specific template when both buckets answer', () => {
+    const memory = new ShapeMemory();
+    memory.refresh(1, () => [
+      { clusterId: 1, tokens: ['<*>', 'error', '<*>'] },
+      { clusterId: 2, tokens: ['<*>', 'error', 'customer <NUM>'] },
+    ]);
+    expect(
+      memory.recall('time error customer 42', ['<*>', 'error', 'customer 42'])?.clusterId,
+    ).toBe(2);
+  });
+});

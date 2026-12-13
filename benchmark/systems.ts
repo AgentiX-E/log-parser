@@ -173,6 +173,14 @@ export interface SystemOptions {
    */
   readonly objcSelector?: boolean;
   /**
+   * Whether a date written in words is one value.
+   *
+   * Only the ablation sets this to `false`: the rule is neutral on all sixteen 2,000-line
+   * corpora and collapses eighty-four spellings of one event into one on a full Apache
+   * error log, so the switch is what proves both halves.
+   */
+  readonly alphaDate?: boolean;
+  /**
    * Whether the name before a call is read as a value.
    *
    * Covers the four changes that make up that reading: `BUNDLE_CALL`, `GENERIC_CALL`, the
@@ -309,6 +317,13 @@ export function engineSystem(
                 ),
               }
             : {}),
+          ...(options.alphaDate === false
+            ? {
+                maskingInstructions: ENHANCED_MASKING_INSTRUCTIONS.filter(
+                  (instruction) => instruction.maskName !== 'ALPHA_DATE',
+                ),
+              }
+            : {}),
         },
         layers: {
           controlPlane: controlPlaneLayers(switches, tuning, options.budget),
@@ -353,6 +368,7 @@ export const SYSTEM_IDS = [
   'engine-no-closer-absorption',
   'engine-no-value-namespaces',
   'engine-no-objc-selector',
+  'engine-no-alpha-date',
   'engine-strict-minority',
   'engine-strict-outlier',
   'engine-no-units',
@@ -490,6 +506,20 @@ export function buildSystems(
             'deterministic',
             FULL_SWITCHES,
             { ...options, valueNamespaces: false },
+          ),
+        );
+        break;
+      case 'engine-no-alpha-date':
+        // The date ablation: the engine minus the reading that `Sun Dec 04 04:49:06 2005`
+        // is one value. Without it the weekday and the month stay literal and one event
+        // is filed under eighty-four names.
+        systems.push(
+          engineSystem(
+            'engine-no-alpha-date',
+            'log-parser (date split)',
+            'deterministic',
+            FULL_SWITCHES,
+            { ...options, alphaDate: false },
           ),
         );
         break;

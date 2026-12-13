@@ -14,6 +14,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
+  ALPHA_DATE_MASK,
   BARE_HEX_MASK,
   BLOCK_ID_MASK,
   BUNDLE_CALL_MASK,
@@ -43,6 +44,7 @@ import {
   UUID_MASK,
   UUID_NODASH_MASK,
 } from '../../src/masking/EnhancedMasking.js';
+import { TemplateRegex } from '../../src/templating/TemplateRegex.js';
 
 /** Apply the policy exactly as drain-ts does: sequentially, in order. */
 function mask(line: string): string {
@@ -83,7 +85,8 @@ describe('instruction order', () => {
       'EMAIL',
       'HEX',
       'HOSTNAME',
-      'HOSTNAME', // HYPHEN_HOST
+      'HYPHEN_HOST',
+      'ALPHA_DATE',
       'NUM', // DECIMAL
       'NUM', // BYTE_AMOUNT
       'NUM',
@@ -412,20 +415,20 @@ describe('HOSTNAME', () => {
 describe('HYPHEN_HOST', () => {
   it('masks a node name whose last segment is numeric and leaves the port to NUM', () => {
     expect(mask('Connecting to server: msra-sa-41:8030.')).toBe(
-      'Connecting to server: <HOSTNAME>:<NUM>.',
+      'Connecting to server: <HYPHEN_HOST>:<NUM>.',
     );
   });
 
   it('masks the same node name in a path position', () => {
     expect(mask('Old: msra-sa-41/10.190.173.170:9000 New: msra-sa-41:9000')).toBe(
-      'Old: <HOSTNAME>/<IP>:<NUM> New: <HOSTNAME>:<NUM>',
+      'Old: <HYPHEN_HOST>/<IP>:<NUM> New: <HYPHEN_HOST>:<NUM>',
     );
   });
 
   it.each([
-    ['reached mesos-slave-07:55904 today', 'reached <HOSTNAME>:<NUM> today'],
-    ['reached kafka-broker-3:9092 today', 'reached <HOSTNAME>:<NUM> today'],
-    ['reached web-node-12/api today', 'reached <HOSTNAME>/api today'],
+    ['reached mesos-slave-07:55904 today', 'reached <HYPHEN_HOST>:<NUM> today'],
+    ['reached kafka-broker-3:9092 today', 'reached <HYPHEN_HOST>:<NUM> today'],
+    ['reached web-node-12/api today', 'reached <HYPHEN_HOST>/api today'],
   ])('masks the cluster member in %s', (line, expected) => {
     expect(mask(line)).toBe(expected);
   });
@@ -762,6 +765,65 @@ describe('OBJC_BLOCK: the selector index belongs to the value', () => {
     // own reading, and `__73` is `__<NUM>`.
     expect(mask('slot __73 is reserved')).toBe('slot __<NUM> is reserved');
     expect(OBJC_BLOCK_MASK.mask('slot __73 is reserved', '<', '>')).toBe('slot __73 is reserved');
+  });
+});
+
+describe('a placeholder validates the token its own rule produced', () => {
+  // The defect this test exists for was found at 16 million lines, not at 32,000: a run
+  // template is validated against the *line*, so every other placeholder in it has to
+  // accept the token its own rule masked. `mesos-master-1` is read by the hyphenated-host
+  // rule and was written as `<HOSTNAME>`, whose pattern demands a dot — so the template
+  // denied 371,903 Spark lines that were its own members.
+  it('accepts a hyphenated cluster member under the name its rule emits', () => {
+    expect(new TemplateRegex('<HYPHEN_HOST>:<NUM>').matchStrict('mesos-master-1:48869')).toBe(true);
+    expect(mask('on mesos-master-1:48869 now')).toBe('on <HYPHEN_HOST>:<NUM> now');
+  });
+
+  it('would refuse the same token under the dotted host name, which is why it has its own', () => {
+    expect(new TemplateRegex('<HOSTNAME>:<NUM>').matchStrict('mesos-master-1:48869')).toBe(false);
+    expect(new TemplateRegex('<HOSTNAME>:<NUM>').matchStrict('mesos-master-1.example:48869')).toBe(
+      true,
+    );
+  });
+});
+
+describe('ALPHA_DATE: a bracketed date written in words is one value', () => {
+  // Apache's error log opens every line with `[Sun Dec 04 04:49:06 2005]`, and the seven
+  // weekday names times the twelve month names split one event into eighty-four clusters
+  // once the numerals around them are masked: the full 51,978-line corpus reads 371
+  // templates where its annotated 2,000-line slice has 29.
+  it('masks the whole date, not the numbers inside it', () => {
+    expect(
+      mask('[Sun Dec 04 04:49:06 2005] [error] [client <IP>] File does not exist: <PATH>'),
+    ).toBe('[<ALPHA_DATE>] [error] [client <IP>] File does not exist: <PATH>');
+    expect(ALPHA_DATE_MASK.mask('[Sun Dec 04 04:49:06 2005]', '<', '>')).toBe('[<ALPHA_DATE>]');
+  });
+
+  it('accepts the space padding a single-digit day gets', () => {
+    // `date` pads with a space, not a zero: `Sun Dec  4 04:49:06 2005`.
+    expect(ALPHA_DATE_MASK.mask('[Sun Dec  4 04:49:06 2005]', '<', '>')).toBe('[<ALPHA_DATE>]');
+  });
+
+  it('keeps the fractional seconds some writers add', () => {
+    expect(ALPHA_DATE_MASK.mask('[Mon Jan 02 15:04:05.123 2006]', '<', '>')).toBe('[<ALPHA_DATE>]');
+  });
+
+  it('does not claim an unbracketed date, which the annotation reads as three values', () => {
+    // Linux writes `… at Fri Jun 17 07:07:00 2005` and annotates it `… at <*>:<*>:<*>`.
+    // Claiming the whole run there measured **Linux GA 81.2 → 35.75 and macro GA
+    // 96.36 → 93.52** with PA flat: the wider template merges events the annotation keeps
+    // apart. The bracket is the licence, and this is the number that bought it.
+    expect(ALPHA_DATE_MASK.mask('at Fri Jun 17 07:07:00 2005', '<', '>')).toBe(
+      'at Fri Jun 17 07:07:00 2005',
+    );
+  });
+
+  it('does not claim a bracketed date that carries no year', () => {
+    expect(ALPHA_DATE_MASK.mask('[Fri Jun 17 07:07:00]', '<', '>')).toBe('[Fri Jun 17 07:07:00]');
+  });
+
+  it('does not claim a month and a time without a weekday', () => {
+    expect(ALPHA_DATE_MASK.mask('[Dec 04 04:49:06 2005]', '<', '>')).toBe('[Dec 04 04:49:06 2005]');
   });
 });
 

@@ -79,6 +79,11 @@ function bucketKey(length: number, first: string): string {
   return `${length}|${first}`;
 }
 
+/** The token width a bucket key was filed under. */
+function widthOf(key: string): number {
+  return Number(key.slice(0, key.indexOf('|')));
+}
+
 /** An angle-bracketed run inside a token: `uid=<NUM>`, `tag="<*>"`, `bytes<*>sent`. */
 const ANGLE_RUN = /<[^<>\s]+>/;
 
@@ -154,18 +159,31 @@ export class ShapeMemory {
    * token `<NUM>` that replaced it. Comparing masked text against a compiled template
    * asks `<NUM>` to equal the literal string `<NUM>`, which is the mistake that made
    * this tier refuse every correct proposal in its first iteration.
+   *
+   * `masked` is the same line after the chain has run, and it is read for one thing
+   * only: which bucket to open. The candidate match still runs against `text`, because
+   * a template's placeholder is a claim about the value and never about the mask token.
    */
-  recall(text: string): ShapeHit | null {
+  recall(text: string, masked?: readonly string[]): ShapeHit | null {
     if (text.length === 0) return null;
     const tokens = text.split(' ');
     const first = tokens[0]!;
 
-    const exact = this.buckets.get(bucketKey(tokens.length, first));
-    const wildcard = this.buckets.get(bucketKey(tokens.length, WILDCARD));
-    if (exact === undefined && wildcard === undefined) return null;
+    // Two widths, because a mask may *change* the token count. Templates are filed by the
+    // width they were mined at — masked — while `text` is the line before masking, and a
+    // span mask collapses it: `[Fri Jun 10 11:32:27 2005]` is five tokens unmasked and
+    // one (`[<ALPHA_DATE>]`) in the template. Looking only under the unmasked width means
+    // the bucket is never found, and the tier answers `null` for a line whose template is
+    // sitting one bucket over. Measured on the full Apache error log: 180 such lines.
+    const exact: string[] = [bucketKey(tokens.length, this.bucketOf(first))];
+    if (masked !== undefined && masked.length > 0) {
+      exact.push(bucketKey(masked.length, this.bucketOf(masked[0]!)));
+    }
+    const keys = [...exact, ...exact.map((key) => bucketKey(widthOf(key), WILDCARD))];
 
     let best: Indexed | null = null;
-    for (const bucket of [exact, wildcard]) {
+    for (const key of keys) {
+      const bucket = this.buckets.get(key);
       if (bucket === undefined) continue;
       for (const candidate of bucket.slice(0, this.maxCandidates)) {
         if (!candidate.regex.matchStrict(text)) continue;

@@ -470,7 +470,7 @@ export const HOSTNAME_MASK = new MaskingInstruction(
  */
 export const HYPHEN_HOST_MASK = new MaskingInstruction(
   String.raw`(?<=[^A-Za-z0-9/])([a-z][a-z0-9]*(?:-[a-z0-9]+)*-\d{1,4})(?=[/:])`,
-  'HOSTNAME',
+  'HYPHEN_HOST',
 );
 
 /**
@@ -598,6 +598,28 @@ export const USER_FIELD_MASK = new MaskingInstruction(
 );
 
 /**
+ * The date a log writes in words: `Sun Dec 04 04:49:06 2005`.
+ *
+ * Apache's error log opens every line with one, and it is the only timestamp shape the
+ * numeric rules cannot finish: `NUM` masks the day, the time and the year and leaves the
+ * weekday and the month as literals, so one event is filed under seven weekday names
+ * times twelve month names. Measured on the full 51,978-line corpus: **371 templates
+ * where the annotated 2,000-line slice has 29**.
+ *
+ * The licence is the bracket, not the words. A weekday name, a month name, a day, a time
+ * and a four-digit year, in that order, filling a bracketed span. Unbracketed, the same
+ * run is read differently — Linux writes `… at Fri Jun 17 07:07:00 2005` and annotates
+ * `… at <*>:<*>:<*>` — and claiming it there measured **Linux GA 81.2 → 35.75, macro GA
+ * 96.36 → 93.52** with PA flat, because the wider template merges events the annotation
+ * keeps apart. So the narrow reading is the one that ships, and the ablation is what
+ * keeps both halves of that statement a measurement.
+ */
+export const ALPHA_DATE_MASK = new MaskingInstruction(
+  String.raw`(?<=\[)(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}(?:[.,]\d+)?\s+\d{4}(?=\])`,
+  'ALPHA_DATE',
+);
+
+/**
  * The masking policy used whenever extended masking is requested.
  *
  * Frozen so that a caller cannot reorder it at runtime and silently reproduce the
@@ -639,6 +661,9 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly MaskingInstruction[] = Obje
   HEX_MASK,
   HOSTNAME_MASK,
   HYPHEN_HOST_MASK,
+  // Before the numeric rule it pre-empts: once `NUM` has taken the day, the time and the
+  // year, the weekday and the month are literals and no later rule can put the date back.
+  ALPHA_DATE_MASK,
   DECIMAL_MASK,
   BYTE_AMOUNT_MASK,
   NUM_MASK,

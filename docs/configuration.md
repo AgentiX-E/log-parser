@@ -55,7 +55,7 @@ const pipeline = new LogParserPipeline({
 > `disableMasking` are then ignored.
 >
 > **Order is part of the policy.** The chain runs
-> `NUMBER_LIST → USER → URI → HTTP_TARGET → SEQUENCE → PATH → IP → NAMESPACE → LOGGER → BUNDLE_CALL → GENERIC_CALL → OBJC_BLOCK → BLOCK_ID → COMPOSITE_ID → BRACKET_ID → UUID → MAC → EMAIL → HEX → HOSTNAME → HOSTNAME (hyphenated) → DECIMAL → BYTE_AMOUNT → NUM`.
+> `NUMBER_LIST → USER → URI → HTTP_TARGET → SEQUENCE → PATH → IP → NAMESPACE → LOGGER → BUNDLE_CALL → GENERIC_CALL → OBJC_BLOCK → BLOCK_ID → COMPOSITE_ID → BRACKET_ID → UUID → MAC → EMAIL → HEX → HOSTNAME → HOSTNAME (hyphenated) → ALPHA_DATE → DECIMAL → BYTE_AMOUNT → NUM`.
 > `NUMBER_LIST` is first because it claims a whole field: `setTodayTotalDetailSteps=1514…##7007##…`
 > is one value in the annotation, and after `NUM` has run it is `<NUM>##<NUM>##…` — a span no later
 > rule can reassemble. `USER` follows it for the same reason: the name in `for user <name>` is a
@@ -67,10 +67,14 @@ const pipeline = new LogParserPipeline({
 > protocol, and after `PATH` has run the target is `<PATH>` and the span is gone. `SEQUENCE` follows
 > them and must precede `PATH`/`IP` for the same reason: it claims a run of eight or more tokens that
 > share a `letters+digits` prefix (`an14 an15 … an128`), and any rule that rewrites one member at a
-> time destroys the run. `MAC` sits before
-> `HEX` and `NUM`, because only a rule that can claim the whole address may run first; `BYTE_AMOUNT`
-> sits immediately before `NUM`, the rule it exists to pre-empt (a digit run followed by a letter is
-> declined by `NUM` on purpose). `PATH` in turn must stay
+> time destroys the run.
+> `MAC` sits before `HEX` and `NUM`, because only a rule that can claim the whole address may run
+> first; `BYTE_AMOUNT` sits immediately before `NUM`, the rule it exists to pre-empt (a digit run
+> followed by a letter is declined by `NUM` on purpose). `ALPHA_DATE` sits before `DECIMAL` for the
+> same reason: it claims a *bracketed* date written in words (`[Sun Dec 04 04:49:06 2005]`), and once
+> `NUM` has taken the day, the time and the year, the weekday and the month are literals no later rule
+> can absorb — one Apache error-log event then files itself under seven weekday names times twelve
+> month names. `PATH` in turn must stay
 > ahead of `IP`: a token that begins with `/` is a path, and letting `IP` claim the address first
 > leaves a dangling `/` in `src: /<IP>:<NUM>`, which no oracle template contains. Moving `PATH`
 > back after `IP` costs 3.3pp of macro FTA in the ablation harness and 4.2pp in the benchmark

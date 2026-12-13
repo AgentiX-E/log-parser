@@ -2,7 +2,60 @@
 
 ## [Unreleased]
 
+### Known
+
+- **56 Mac lines are denied by their own template**, published by the full-scale run rather than
+  smoothed. The same shape masks two ways: `com.apple.CoreLocation.agent` → `com.apple.<NAMESPACE>`
+  (the segment is camel case, so the namespace rule claims a sub-span) and `com.apple.bsd.dirhelper`
+  → `<HOSTNAME>` (no camel case, so the host rule takes the whole token). A cluster holding both
+  spellings can write only the first down, and then denies the second. Not a threshold: a template
+  has to generalise a token whose literal prefix only some of its members carry, which is drain-ts's
+  generalisation policy. The count is read back from the artefact by `verify:full-scale`.
+
 ### Added
+
+- **A date written in words is one value, when it is bracketed.** Apache's error log opens every line
+  with `[Sun Dec 04 04:49:06 2005]`; `NUM` took the day, the time and the year and left the weekday
+  and the month as literals, so one event filed itself under seven weekday names times twelve month
+  names — the full 51,978-line corpus read **365 templates where its annotated slice has 29**. The new
+  `ALPHA_DATE` rule claims the whole bracketed run and the same corpus reads **32**. The bracket is the
+  licence: claimed anywhere, the same run costs **Linux GA 81.2 → 35.75 and macro GA 96.36 → 93.52**
+  with PA flat, because Linux writes `… at Fri Jun 17 07:07:00 2005` and annotates it
+  `… at <*>:<*>:<*>` — three values, not one. Bracketed, the sixteen corpora are **bit-identical to
+  four decimal places**; ablated in CI as `engine-no-alpha-date`
+  (`benchmark/results/alpha-date.*`).
+
+- **`HYPHEN_HOST` is its own placeholder.** The hyphenated-host rule (`msra-sa-41:8030`,
+  `mesos-master-1:48869`) wrote `<HOSTNAME>`, whose pattern demands a dot. Nothing noticed until a run
+  template was validated against the line it came from: `<HOSTNAME>:<NUM>` cannot validate
+  `mesos-master-1:48869`, so the template **denied 371,903 of its own 16 million members** on the full
+  Spark log. The rule now emits `<HYPHEN_HOST>` with its own pattern; the sixteen corpora are
+  bit-identical, because both names abstract to `<*>`. What changed is whether the template is true.
+
+- **Structural recall opens the width the template is filed at.** The tier is the last one: it answers
+  when both the registry and the data plane's matcher have declined. It searched under the line's token
+  count *before* masking, and a span mask changes that count — `[Fri Jun 10 11:32:27 2005]` is five
+  tokens unmasked and one (`[<ALPHA_DATE>]`) in the template mined from it. The tier held the answer and
+  returned `null`, leaving **180 Apache lines with no template at all**, one bucket away from the row
+  that described them. Recall now opens both widths: the corpus reads **0 unmatched** and its distinct
+  template count falls **33 → 32**, because the residue those lines were rendering stops existing. One
+  single-variable measurement, both directions (33 / 180 without the second width, 32 / 0 with it).
+
+- **`benchmark/full-scale.ts` — the run the slices cannot replace.** Thirty-nine million lines across
+  thirteen full corpora, with no oracle and therefore no accuracy claim: every line must be admitted by
+  the template the memory holds for it, and none may be left without one. Batches of 50,000 against one
+  pipeline, two passes (the memory's *final* answer is what a reader gets tomorrow), throughput and peak
+  RSS reported per corpus. `--merge` combines sharded runs in corpus order.
+
+- **`benchmark/verify-numbers.ts` — a published number is a claim about a run.** Eighteen figures in
+  `README.md` and `docs/evaluation.md` are read back out of the artefact and compared at the precision
+  the prose prints; the SOTA job fails when one has stopped being true. Its first run found five: the
+  reference-points row still said 87.2% / 78.8% two rounds after the engine read 89.9% / 81.3%, and two
+  per-corpus sentences carried the FTA of a corpus from before the mechanism that fixed it. A second
+  mode, `--full-scale`, reads the thirteen-corpus table back from `full-scale-{a,b,c}.json` and compares
+  the counts exactly (33 and 32 are different claims); it is a local gate because it needs 5.4 GB of raw
+  corpora, and it fails when those artefacts are absent rather than passing without evidence. Rates are
+  printed and not gated: `Lines/s` describes the host, not the engine.
 
 - **The name before a call is a value.** Four positions now read one way: a bundle id whose entity
   is a single label (`com.apple.Addres(31211)` → `<*>(<*>)`, 58 Mac lines), a parameterised class

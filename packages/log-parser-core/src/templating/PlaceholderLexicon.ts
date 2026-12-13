@@ -102,6 +102,8 @@ const PLACEHOLDER_PATTERNS: Readonly<Record<string, string>> = {
   // wildcard instead of demanding the characters `<MAC>` from a line that holds an
   // address.
   MAC: String.raw`[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5,}`,
+  // A date written in words, produced by the `ALPHA_DATE` masking rule.
+  ALPHA_DATE: String.raw`(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}(?:[.,]\d+)?\s+\d{4}`,
   // A URI with its scheme, produced by the `URI` masking rule. The scheme stays literal in
   // the template and the span after `://` is the value.
   URI: String.raw`[^\s<>]+`,
@@ -121,6 +123,12 @@ const PLACEHOLDER_PATTERNS: Readonly<Record<string, string>> = {
   // differently and split the template in two.
   HEX: String.raw`(?:0[xX][0-9a-fA-F]+|(?=[0-9a-fA-F]*[a-fA-F])[0-9a-fA-F]{4,})`,
   HOSTNAME: String.raw`(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,24}`,
+  // A cluster member named with hyphens and a numeric suffix (`msra-sa-41`,
+  // `mesos-master-1`), produced by the hyphenated-host rule in an address position. It
+  // is its own name because the pattern is its own: the dotted `HOSTNAME` above cannot
+  // validate a name with no dot, and a template whose placeholder refuses the token the
+  // chain derived it from denies its own members at the validation gates.
+  HYPHEN_HOST: String.raw`[a-z][a-z0-9]*(?:-[a-z0-9]+)*-\d{1,4}`,
   PATH: String.raw`(?:/|[A-Za-z]:[\\/])[^\s<>]*`,
   NUM: String.raw`[+-]?(?:\d+(?:[.,]\d+)*|\.\d+)`,
   /** The generic wildcard. Every other placeholder is a refinement of this one. */

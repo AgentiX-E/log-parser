@@ -209,8 +209,9 @@ function render(verdicts: readonly CorpusVerdict[], chunkSize: number): string {
   }
   const rate = totalSeconds === 0 ? 0 : Math.round(totalLines / totalSeconds);
   out.push(
-    `| **All** | **${totalLines.toLocaleString('en-US')}** | — | — | **${totalDenied}** | ` +
-      `**${totalUnmatched}** | ${rate.toLocaleString('en-US')} | — |`,
+    `| **All** | **${totalLines.toLocaleString('en-US')}** | — | — | ` +
+      `**${totalDenied.toLocaleString('en-US')}** | **${totalUnmatched.toLocaleString('en-US')}** | ` +
+      `${rate.toLocaleString('en-US')} | — |`,
     '',
   );
   for (const v of verdicts) {
