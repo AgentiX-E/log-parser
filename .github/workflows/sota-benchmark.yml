@@ -131,7 +131,7 @@ jobs:
         run: |
           npx tsx benchmark/loghub-benchmark.ts \
             --datasets all \
-            --systems engine,engine-no-closer-absorption \
+            --systems engine,engine-no-closer-absorption,engine-no-value-namespaces \
             --out benchmark/results/annotation-conventions.json \
             --md benchmark/results/annotation-conventions.md
 

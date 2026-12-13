@@ -35,6 +35,7 @@ import {
   type RunUsage,
   controlPlaneLayers,
   DEFAULT_TUNING,
+  PRE_NAMESPACE_INSTRUCTIONS,
   FULL_SWITCHES,
   type ControlSwitches,
   type ControlTuning,
@@ -165,6 +166,15 @@ export interface SystemOptions {
    */
   readonly absorbClosingBracket?: boolean;
   /**
+   * Whether the name before a call is read as a value.
+   *
+   * Covers the four changes that make up that reading: `BUNDLE_CALL`, `GENERIC_CALL`, the
+   * `jvm` kind in `COMPOSITE_ID` and the source-extension guard in `HOSTNAME`. Only the
+   * ablation sets this to `false`, which installs the chain as it stood before the
+   * reading; see `benchmark/results/annotation-conventions.md`.
+   */
+  readonly valueNamespaces?: boolean;
+  /**
    * Whether a span that holds only values may collapse however wide it is.
    *
    * Only the ablation sets this to `false`: a list is the one span whose length the
@@ -282,6 +292,9 @@ export function engineSystem(
         drain: {
           ...drainConfigFor(corpus.name),
           absorbClosingBracket: options.absorbClosingBracket ?? true,
+          ...(options.valueNamespaces === false
+            ? { maskingInstructions: PRE_NAMESPACE_INSTRUCTIONS }
+            : {}),
         },
         layers: {
           controlPlane: controlPlaneLayers(switches, tuning, options.budget),
@@ -324,6 +337,7 @@ export const SYSTEM_IDS = [
   'engine-no-collapse',
   'engine-no-value-run',
   'engine-no-closer-absorption',
+  'engine-no-value-namespaces',
   'engine-strict-minority',
   'engine-strict-outlier',
   'engine-no-units',
@@ -449,6 +463,20 @@ export function buildSystems(
           ),
         );
         break;
+      case 'engine-no-value-namespaces':
+        // The namespace ablation: the engine minus the whole reading that the name before
+        // a call is a value. Mac keeps `com.apple.Addres(31211)`, Hadoop keeps
+        // `jvm_1635735334421_0001_m_000000_0` split into four placeholders, and BGL keeps
+        // `idotransportmgr.cpp` read as a host name.
+        systems.push(
+          engineSystem(
+            'engine-no-value-namespaces',
+            'log-parser (names kept literal)',
+            'deterministic',
+            FULL_SWITCHES,
+            { ...options, valueNamespaces: false },
+          ),
+        );
         break;
       case 'engine-no-value-run':
         // The value-list ablation: a run may collapse only within the width ceiling, so

@@ -185,6 +185,47 @@ export const HOST_PORT_MASK = new MaskingInstruction(
  * Must run before any numeric rule, otherwise only the digits are masked and the
  * `blk_` prefix survives as a literal, which no oracle template contains.
  */
+/**
+ * A bundle id used as a call target: `com.apple.Addres(31211)` → `<*>(<*>)`.
+ *
+ * `NAMESPACE` keeps the vendor and masks the entity, which is the reading an annotation
+ * uses when the entity carries two labels (`com.apple.Safari.SafeBrowsing.Update` →
+ * `com.apple.<*>`). A single-label entity is read differently — the whole token is a
+ * value and only the call's arguments survive:
+ *
+ * ```text
+ * observed   com.apple.Addres(31211) deny network-outbound
+ * NAMESPACE  (does not fire: the entity is one label)
+ * oracle     <*>(<*>) deny network-outbound          (58 Mac lines, no counterexample)
+ * ```
+ *
+ * The lookahead on `(` is the whole licence: it restricts the rule to a namespace used
+ * as a call target, so `com.apple.FaceTime` standing on its own keeps its name (1 Mac
+ * line). Measured: Mac PA +1.4pp, no corpus lower.
+ */
+export const BUNDLE_CALL_MASK = new MaskingInstruction(
+  String.raw`(?<![\w.])(?:[a-z][a-z0-9-]*\.[a-z0-9][\w-]*\.[A-Z][\w-]*)(?=\()`,
+  'BUNDLE_CALL',
+);
+
+/**
+ * A class name carrying a template argument, used as a call target:
+ * `IOThunderboltSwitch<0>(0x0)::listenerCallback` → `<*>(<*>)::listenerCallback`.
+ *
+ * The `::` qualifier itself is not a value: measured over the 16 corpora the annotation
+ * keeps the qualifier in most of the 287 positions where the engine keeps it too, so a
+ * blanket "qualifier is a value" rule was refused (`docs/evaluation.md`). What the
+ * annotation does mask is the *name before the arguments*: a class name and its template
+ * argument are the value, the call is the literal text.
+ *
+ * The lookahead on `(` is the licence, and the `<…>` group is what restricts the rule to
+ * a parameterised name — 36 Mac lines, no counterexample.
+ */
+export const GENERIC_CALL_MASK = new MaskingInstruction(
+  String.raw`(?<![\w])(?:[A-Za-z][\w]*(?:<[^<>()\s]+>)+)(?=\()`,
+  'GENERIC_CALL',
+);
+
 export const BLOCK_ID_MASK = new MaskingInstruction(String.raw`\b(blk_[-\d]+)\b`, 'BLOCK_ID');
 
 /**
@@ -220,7 +261,7 @@ export const BLOCK_ID_MASK = new MaskingInstruction(String.raw`\b(blk_[-\d]+)\b`
  * `BLOCK_ID` owns it, and two rules for one shape would drift.
  */
 export const COMPOSITE_ID_MASK = new MaskingInstruction(
-  String.raw`(?<![\w-])((?:attempt|appattempt|container|application|broadcast|task|job|rdd|stage|executor)_(?=[\w-]*\d)[\w-]+)(?![\w-])`,
+  String.raw`(?<![\w-])((?:attempt|appattempt|container|application|broadcast|task|job|jvm|rdd|stage|executor)_(?=[\w-]*\d)[\w-]+)(?![\w-])`,
   'COMPOSITE_ID',
 );
 
@@ -381,7 +422,7 @@ export const HEX_MASK = new MaskingInstruction(
  * explained is a regression.
  */
 export const HOSTNAME_MASK = new MaskingInstruction(
-  String.raw`(?<![\w.])\b((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24})(?![\w.])`,
+  String.raw`(?<![\w.])\b((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?!(?:cpp|hpp|cc|cxx|java|py|js|ts|rb|go|rs|h|properties)\b)[a-z]{2,24})(?![\w.])`,
   'HOSTNAME',
 );
 
@@ -569,6 +610,8 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly MaskingInstruction[] = Obje
   IP_MASK,
   NAMESPACE_MASK,
   LOGGER_MASK,
+  BUNDLE_CALL_MASK,
+  GENERIC_CALL_MASK,
   BLOCK_ID_MASK,
   COMPOSITE_ID_MASK,
   BRACKET_ID_MASK,
@@ -582,6 +625,40 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly MaskingInstruction[] = Obje
   BYTE_AMOUNT_MASK,
   NUM_MASK,
 ]);
+
+/**
+ * The chain as it stood before the namespace reading, kept as an ablation reference.
+ *
+ * Four changes make up one reading — *the name before a call is the value*:
+ * `BUNDLE_CALL` and `GENERIC_CALL` are new rules, `COMPOSITE_ID` gained the `jvm` kind,
+ * and `HOSTNAME` gained the source-extension guard. Each was measured on its own before
+ * it went in, and this chain is what measures them together: with it a single run shows
+ * what the reading is worth (FTA 80.98 → 81.27, GA unchanged) instead of leaving the
+ * contribution as an assertion in a commit message.
+ *
+ * The two pattern changes are rebuilt here rather than imported, because a rule is its
+ * pattern: anything sharing an object with the live chain would drift silently. A test
+ * asserts the difference between the two chains is exactly these four positions.
+ */
+const LEGACY_COMPOSITE_ID_MASK = new MaskingInstruction(
+  String.raw`(?<![\w-])((?:attempt|appattempt|container|application|broadcast|task|job|rdd|stage|executor)_(?=[\w-]*\d)[\w-]+)(?![\w-])`,
+  'COMPOSITE_ID',
+);
+
+const LEGACY_HOSTNAME_MASK = new MaskingInstruction(
+  String.raw`(?<![\w.])\b((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24})(?![\w.])`,
+  'HOSTNAME',
+);
+
+export const PRE_NAMESPACE_INSTRUCTIONS: readonly MaskingInstruction[] = Object.freeze(
+  ENHANCED_MASKING_INSTRUCTIONS.filter(
+    (instruction) => instruction !== BUNDLE_CALL_MASK && instruction !== GENERIC_CALL_MASK,
+  ).map((instruction) => {
+    if (instruction === COMPOSITE_ID_MASK) return LEGACY_COMPOSITE_ID_MASK;
+    if (instruction === HOSTNAME_MASK) return LEGACY_HOSTNAME_MASK;
+    return instruction;
+  }),
+);
 
 /** Backwards-compatible alias for the hex instruction. */
 export const BARE_HEX_MASK = HEX_MASK;

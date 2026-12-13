@@ -81,7 +81,12 @@ const PLACEHOLDER_PATTERNS: Readonly<Record<string, string>> = {
   // `<COMPOSITE_ID>` from a member line that never contains them.
   NAMESPACE: String.raw`[A-Za-z0-9][\w.-]*[A-Za-z0-9]|[A-Za-z0-9]`,
   LOGGER: String.raw`[a-z][\w-]*(?:\.[a-z0-9][\w-]*)+`,
-  COMPOSITE_ID: String.raw`(?:attempt|appattempt|container|application|broadcast|task|job|rdd|stage|executor)_[\w-]*\d[\w-]*`,
+  COMPOSITE_ID: String.raw`(?:attempt|appattempt|container|application|broadcast|task|job|jvm|rdd|stage|executor)_[\w-]*\d[\w-]*`,
+  // A bundle id used as a call target, produced by the `BUNDLE_CALL` masking rule: the
+  // whole namespace is the value and only the call's arguments survive.
+  BUNDLE_CALL: String.raw`[a-z][a-z0-9-]*\.[a-z0-9][\w-]*\.[A-Z][\w-]*`,
+  // A parameterised class name used as a call target, produced by `GENERIC_CALL`.
+  GENERIC_CALL: String.raw`[A-Za-z][\w]*(?:<[^<>()\s]+>)+`,
   // An identifier that carries a digit or an underscore, which is what makes it a
   // value rather than a level tag. The brackets around it are literal and stay.
   BRACKET_ID: String.raw`[A-Za-z][\w.-]*(?:_|\d)[\w.-]*`,

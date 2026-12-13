@@ -16,6 +16,9 @@ import { describe, it, expect } from 'vitest';
 import {
   BARE_HEX_MASK,
   BLOCK_ID_MASK,
+  BUNDLE_CALL_MASK,
+  COMPOSITE_ID_MASK,
+  GENERIC_CALL_MASK,
   BYTE_AMOUNT_MASK,
   MAC_MASK,
   DECIMAL_MASK,
@@ -26,9 +29,12 @@ import {
   HOST_PORT_MASK,
   HYPHEN_HOST_MASK,
   IP_MASK,
+  LOGGER_MASK,
+  NAMESPACE_MASK,
   NUMBER_LIST_MASK,
   NUM_MASK,
   PATH_MASK,
+  PRE_NAMESPACE_INSTRUCTIONS,
   SYSLOG_NUM_MASK,
   SEQUENCE_RUN_MASK,
   URI_MASK,
@@ -65,6 +71,8 @@ describe('instruction order', () => {
       'IP',
       'NAMESPACE',
       'LOGGER',
+      'BUNDLE_CALL',
+      'GENERIC_CALL',
       'BLOCK_ID',
       'COMPOSITE_ID',
       'BRACKET_ID',
@@ -238,9 +246,13 @@ describe('NAMESPACE', () => {
 
   it('requires an entity of two labels, because a bare one is the whole value', () => {
     // `com.apple.Addres(<*>)` is annotated as `<*>(<*>)`: the abbreviated bundle is the
-    // value, not a namespace plus a value. Only a dotted entity gets framed.
+    // value, not a namespace plus a value. This rule therefore stays out of it, and
+    // `BUNDLE_CALL` — which runs after, and only at a call target — masks the whole
+    // namespace. Before that rule existed this assertion recorded the gap itself as the
+    // expected behaviour: the annotation asked for `<*>(<*>)` and nothing produced it.
+    expect(NAMESPACE_MASK.mask('com.apple.Addres(<*>)', '<', '>')).toBe('com.apple.Addres(<*>)');
     expect(mask('com.apple.Addres(<*>) deny network-outbound <*>')).toBe(
-      'com.apple.Addres(<*>) deny network-outbound <*>',
+      '<BUNDLE_CALL>(<*>) deny network-outbound <*>',
     );
   });
 
@@ -276,9 +288,12 @@ describe('LOGGER', () => {
 
   it('requires the colon, because without it the token is not a logger name', () => {
     // A bundle id inside a sentence is a value: `com.apple.Addres(<*>)` is annotated
-    // `<*>(<*>)`, so the rule fires only where the token ends the logger position.
+    // `<*>(<*>)`, so the rule fires only where the token ends the logger position. The
+    // whole-namespace reading is `BUNDLE_CALL`'s job, and it is anchored on the call's
+    // parenthesis rather than on a colon — the two rules split the position between them.
+    expect(LOGGER_MASK.mask('com.apple.Addres(<*>)', '<', '>')).toBe('com.apple.Addres(<*>)');
     expect(mask('com.apple.Addres(<*>) deny network-outbound <*>')).toBe(
-      'com.apple.Addres(<*>) deny network-outbound <*>',
+      '<BUNDLE_CALL>(<*>) deny network-outbound <*>',
     );
   });
 
@@ -650,6 +665,117 @@ describe('EMAIL, PATH and NUM', () => {
 
   it('does not let a numeric rule eat an identifier suffix', () => {
     expect(mask('Thread-3 exited')).toBe('Thread-<NUM> exited');
+  });
+});
+
+describe('BUNDLE_CALL and GENERIC_CALL: the name before a call is the value', () => {
+  it('masks a bundle id whose entity is a single label when it is called', () => {
+    // Mac writes `com.apple.Addres(31211)` and its annotation `<*>(<*>)`: the whole
+    // namespace is the value, and only the call's arguments survive. `NAMESPACE` keeps
+    // the vendor, but only when the entity carries two labels, so it leaves this
+    // spelling untouched — 58 Mac lines, no counterexample.
+    expect(mask('com.apple.Addres(31211) deny network-outbound')).toBe(
+      '<BUNDLE_CALL>(<NUM>) deny network-outbound',
+    );
+    expect(BUNDLE_CALL_MASK.mask('com.apple.Addres(31229):', '<', '>')).toBe(
+      '<BUNDLE_CALL>(31229):',
+    );
+  });
+
+  it('keeps the vendor reading for a two-label entity, and a bare name as text', () => {
+    // The reading `NAMESPACE` already implements, unchanged.
+    expect(mask('com.apple.Safari.SafeBrowsing.Update: started')).toBe(
+      'com.apple.<NAMESPACE>: started',
+    );
+    // Not a call target: no `(` follows, so the name stays literal (1 Mac line).
+    expect(mask('bundle com.apple.FaceTime loaded')).toBe('bundle com.apple.FaceTime loaded');
+  });
+
+  it('masks a parameterised class name used as a call target', () => {
+    // Mac writes `IOThunderboltSwitch<0>(0x0)::listenerCallback`; its annotation is
+    // `<*>(<*>)::listenerCallback` on all 36 lines. The `::` qualifier is *not* a value
+    // on its own — 53 Mac lines keep `CCFile::captureLogRun` — so the rule is anchored
+    // on the call's parenthesis, not on the separator.
+    expect(mask('IOThunderboltSwitch<0>(0x0)::listenerCallback - Thunderbolt HPD packet')).toBe(
+      '<GENERIC_CALL>(<HEX>)::listenerCallback - Thunderbolt HPD packet',
+    );
+    expect(GENERIC_CALL_MASK.mask('Box<List>(1)', '<', '>')).toBe('<GENERIC_CALL>(1)');
+  });
+
+  it('leaves an unparameterised name and a bare qualifier alone', () => {
+    expect(mask('CCFile::captureLogRun Skipping current file')).toBe(
+      'CCFile::captureLogRun Skipping current file',
+    );
+    expect(mask('IO80211AWDLPeerManager::setAwdlAutoMode Resuming AWDL')).toBe(
+      'IO80211AWDLPeerManager::setAwdlAutoMode Resuming AWDL',
+    );
+  });
+});
+
+describe('COMPOSITE_ID covers the JVM worker kind', () => {
+  it('masks a `jvm_` id as one value', () => {
+    // Hadoop writes `jvm_1635735334421_0001_m_000000_0` and its annotation collapses the
+    // whole token. Without the kind in the list, `NUM` left four placeholders behind and
+    // the template matched no oracle row — 10 Hadoop lines.
+    expect(mask('JVM with ID : jvm_1635735334421_0001_m_000000_0 asked for a task')).toBe(
+      'JVM with ID : <COMPOSITE_ID> asked for a task',
+    );
+    expect(COMPOSITE_ID_MASK.mask('jvm_1_2_m_3_4', '<', '>')).toBe('<COMPOSITE_ID>');
+    // The digit guard still holds: a word that merely starts with `jvm_` stays text.
+    expect(COMPOSITE_ID_MASK.mask('jvm_options', '<', '>')).toBe('jvm_options');
+  });
+});
+
+describe('HOSTNAME leaves source file names alone', () => {
+  it('does not read a code file name as a host name', () => {
+    // BGL writes `Source file=idotransportmgr.cpp` and its annotation keeps the name on
+    // all 35 lines. The suffix is what separates a file from a host.
+    expect(mask('Source file=idotransportmgr.cpp Source line=1234')).toBe(
+      'Source file=idotransportmgr.cpp Source line=<NUM>',
+    );
+    expect(mask('loaded hadoop-metrics2.properties')).toBe('loaded hadoop-metrics2.properties');
+  });
+
+  it('still masks a host name that is a host name', () => {
+    expect(mask('connect to db-primary.local:5432')).toBe('connect to <HOSTNAME>:<NUM>');
+    expect(mask('Resolving api.prod.example.com')).toBe('Resolving <HOSTNAME>');
+  });
+});
+
+describe('the ablation chain prices exactly the namespace reading', () => {
+  // An ablation is only evidence if it differs from the measured chain in the switch it
+  // names. `PRE_NAMESPACE_INSTRUCTIONS` rebuilds the two changed patterns rather than
+  // sharing objects with the live chain, so this test is what keeps the two in step: it
+  // fails if a later rule is added to one chain and not the other, or if a rebuilt
+  // pattern drifts from the reading it is supposed to preserve.
+  const live = ENHANCED_MASKING_INSTRUCTIONS;
+  const legacy = PRE_NAMESPACE_INSTRUCTIONS;
+
+  it('drops exactly the two new rules and keeps every other position', () => {
+    expect(legacy.map((instruction) => instruction.maskName)).toStrictEqual(
+      live
+        .filter((instruction) => !['BUNDLE_CALL', 'GENERIC_CALL'].includes(instruction.maskName))
+        .map((instruction) => instruction.maskName),
+    );
+  });
+
+  it('keeps the old composite-id kinds and the old hostname pattern', () => {
+    const composite = legacy.find((instruction) => instruction.maskName === 'COMPOSITE_ID')!;
+    const hostname = legacy.filter((instruction) => instruction.maskName === 'HOSTNAME')[0]!;
+
+    expect(composite).not.toBe(COMPOSITE_ID_MASK);
+    expect(composite.mask('jvm_1635735334421_0001_m_000000_0', '<', '>')).toBe(
+      'jvm_1635735334421_0001_m_000000_0',
+    );
+    expect(hostname).not.toBe(HOSTNAME_MASK);
+    expect(hostname.mask('Source file=idotransportmgr.cpp', '<', '>')).toBe(
+      'Source file=<HOSTNAME>',
+    );
+  });
+
+  it('is frozen and shorter by the two rules the reading introduced', () => {
+    expect(Object.isFrozen(legacy)).toBe(true);
+    expect(live.length - legacy.length).toBe(2);
   });
 });
 
