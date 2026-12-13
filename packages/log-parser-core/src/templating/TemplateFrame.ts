@@ -76,6 +76,39 @@ function markerCount(parts: readonly string[]): number {
   return parts.filter((part) => part === '<*>').length;
 }
 
+/** Stands in for a filled placeholder when two tokens' physical shapes are compared. */
+const VALUE_MARKER = '\u0000';
+
+/**
+ * A token's literal skeleton: every filled placeholder replaced by one marker.
+ *
+ * The question it answers is whether two spellings of a position differ in their
+ * *text* or only in how the masking chain wrote the same value down:
+ *
+ * | pair                            | skeletons        | reading                       |
+ * | ------------------------------- | ---------------- | ----------------------------- |
+ * | `rhost=<IP>` / `rhost=<HOSTNAME>`| `rhost=\0` …     | one value, two maskings → same |
+ * | `(uid=<NUM>)` / `LOGIN(uid=<NUM>)`| `(uid=\0)` / `LOGIN(uid=\0)` | different text → two events |
+ * | `rhost=` / `rhost=<IP>`         | `rhost=` / `rhost=\0` | a field carrying no value → two events |
+ *
+ * Event separation uses it as the *only* test on its outlier path: an outlier is
+ * either a different rendering of the same text (keep the cluster together) or
+ * different text (a second event), and nothing in a token distinguishes those two
+ * cases except the literals around the placeholder.
+ *
+ * @param token - One template or masked token.
+ * @param lexicon - Placeholder vocabulary, so a literal `<init>` is not a marker.
+ */
+export function literalSkeleton(
+  token: string,
+  lexicon: PlaceholderLexicon = DEFAULT_PLACEHOLDER_LEXICON,
+): string {
+  return token
+    .split(/(<[A-Za-z_*]+>)/)
+    .map((part) => (lexicon.isPlaceholderToken(part) ? VALUE_MARKER : part))
+    .join('');
+}
+
 /**
  * The literal that closes a keyed value, which is `''` when nothing does.
  *

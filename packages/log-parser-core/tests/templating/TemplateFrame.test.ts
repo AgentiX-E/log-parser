@@ -10,7 +10,11 @@
  *    of a value — is not invented (`<*>`, `<*>:<*>`).
  */
 import { describe, it, expect } from 'vitest';
-import { enrichTemplateTokens, enrichWildcard } from '../../src/templating/TemplateFrame.js';
+import {
+  enrichTemplateTokens,
+  enrichWildcard,
+  literalSkeleton,
+} from '../../src/templating/TemplateFrame.js';
 import { PlaceholderLexicon } from '../../src/templating/PlaceholderLexicon.js';
 
 describe('enrichWildcard — key frames', () => {
@@ -220,5 +224,43 @@ describe('enrichTemplateTokens', () => {
 
   it('returns the template unchanged when there is no wildcard', () => {
     expect(enrichTemplateTokens(['a', 'b'], [['a', 'b']])).toEqual(['a', 'b']);
+  });
+});
+
+describe('enrichWildcard — nothing to keep', () => {
+  it('returns a bare wildcard when the values share no frame at all', () => {
+    // No key, no skeleton, no trailing delimiter: the two values have nothing in common
+    // but their position, and a frame would be invented.
+    expect(enrichWildcard(['foo', 'bar'])).toBe('<*>');
+    expect(enrichWildcard([])).toBe('<*>');
+  });
+});
+
+describe('literalSkeleton — is this the same text, or the same value twice?', () => {
+  it('reads two maskings of one value as one skeleton', () => {
+    // The pair that must never separate a cluster: same literal, different placeholder.
+    expect(literalSkeleton('rhost=<IP>')).toBe(literalSkeleton('rhost=<HOSTNAME>'));
+    expect(literalSkeleton('<IP>:<NUM>')).toBe(literalSkeleton('<HOSTNAME>:<NUM>'));
+  });
+
+  it('reads different text around a value as two skeletons', () => {
+    // Linux, 1 line: `by LOGIN(uid=0)` is not `by (uid=0)`, and the annotation says so.
+    expect(literalSkeleton('LOGIN(uid=<NUM>)')).not.toBe(literalSkeleton('(uid=<NUM>)'));
+    // A field that carries no value at all is a different statement too.
+    expect(literalSkeleton('rhost=')).not.toBe(literalSkeleton('rhost=<IP>'));
+  });
+
+  it('keeps a token the vocabulary does not recognise as a literal', () => {
+    // `<init>` is a word in a Zookeeper line, not a placeholder: only the lexicon decides.
+    expect(literalSkeleton('<init>')).toBe('<init>');
+    const lexicon = new PlaceholderLexicon([]);
+    expect(literalSkeleton('<IP>', lexicon)).toBe('<IP>');
+  });
+
+  it('handles a token with several placeholders and mixed literals', () => {
+    expect(literalSkeleton('(uid=<NUM>,gid=<NUM>)')).toBe(literalSkeleton('(uid=<IP>,gid=<NUM>)'));
+    expect(literalSkeleton('(uid=<NUM>,gid=<NUM>)')).not.toBe(
+      literalSkeleton('(uid=<NUM>):gid=<NUM>'),
+    );
   });
 });

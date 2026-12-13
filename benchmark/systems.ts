@@ -158,6 +158,19 @@ export interface SystemOptions {
    * one switch, which is the whole claim an ablation makes.
    */
   readonly spanCollapse?: boolean;
+  /**
+   * Event separation's evidence policy.
+   *
+   * `minority` is how many lines a second spelling needs before the position counts as
+   * a vocabulary, and `alternativeText` asks whether an outlier's spelling is different
+   * text or the same value masked two ways. Both have defaults; the ablation systems
+   * below set them to their historical values so the rules stay priced.
+   */
+  readonly eventSeparation?: {
+    readonly minority?: number;
+    readonly alternativeText?: boolean;
+    readonly structuralLiteral?: boolean;
+  };
 }
 
 /** Token and call accounting for one corpus run. */
@@ -233,6 +246,10 @@ export function engineSystem(
           controlPlane: controlPlaneLayers(switches, tuning, options.budget),
           dataPlane: {
             ...defaultPipelineConfig().dataPlane,
+            eventSeparation: {
+              ...defaultPipelineConfig().dataPlane.eventSeparation,
+              ...options.eventSeparation,
+            },
             spanCollapse: { enabled: options.spanCollapse ?? true },
           },
         },
@@ -251,6 +268,8 @@ export const SYSTEM_IDS = [
   'drain-ts-default',
   'engine',
   'engine-no-collapse',
+  'engine-strict-minority',
+  'engine-strict-outlier',
   'engine+llm',
 ] as const;
 
@@ -353,6 +372,38 @@ export function buildSystems(
             'deterministic',
             FULL_SWITCHES,
             { ...options, spanCollapse: false },
+          ),
+        );
+        break;
+      case 'engine-strict-minority':
+        // The historical floor: a minority spelling was never structural, so a second
+        // spelling had to appear three times to be a vocabulary at all.
+        systems.push(
+          engineSystem(
+            'engine-strict-minority',
+            'log-parser (floor only, no sibling literal)',
+            'deterministic',
+            FULL_SWITCHES,
+            {
+              ...options,
+              eventSeparation: { ...options.eventSeparation, structuralLiteral: false },
+            },
+          ),
+        );
+        break;
+      case 'engine-strict-outlier':
+        // The historical outlier test: a placeholder inside the spelling refused the pair,
+        // even when the two spellings were different text.
+        systems.push(
+          engineSystem(
+            'engine-strict-outlier',
+            'log-parser (outlier by value)',
+            'deterministic',
+            FULL_SWITCHES,
+            {
+              ...options,
+              eventSeparation: { ...options.eventSeparation, alternativeText: false },
+            },
           ),
         );
         break;

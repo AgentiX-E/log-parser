@@ -72,8 +72,8 @@ importers:
   packages/log-parser-browser:
     dependencies:
       '@agentix-e/drain-ts':
-        specifier: ^1.1.1
-        version: 1.1.1
+        specifier: ^1.1.2
+        version: 1.1.2
       '@agentix-e/log-parser-core':
         specifier: workspace:*
         version: link:../log-parser-core
@@ -100,8 +100,8 @@ importers:
   packages/log-parser-core:
     dependencies:
       '@agentix-e/drain-ts':
-        specifier: ^1.1.1
-        version: 1.1.1
+        specifier: ^1.1.2
+        version: 1.1.2
       franc-min:
         specifier: ^6.0.0
         version: 6.2.0
@@ -161,8 +161,8 @@ importers:
 
 packages:
 
-  '@agentix-e/drain-ts@1.1.1':
-    resolution: {integrity: sha512-c9oPaDwgG1dkRIUfDxT64q518iRcno5VGMwlmNu90U/qVCfJfBs6p1PMZG197wrL/ISx+l3c9S3RRH8se2746A==}
+  '@agentix-e/drain-ts@1.1.2':
+    resolution: {integrity: sha512-n0JsIkCfUTH888I52yCMAV4gyiitAeRAhBdpKaqaeXPgzbXd1Qn8nTg4VCG2bNri7TM1ddFcU+kQ60fvGXm/+Q==}
     engines: {node: '>=22.0.0', pnpm: '>=10.0.0'}
 
   '@ai-sdk/gateway@4.0.32':
@@ -1883,7 +1883,7 @@ packages:
 
 snapshots:
 
-  '@agentix-e/drain-ts@1.1.1': {}
+  '@agentix-e/drain-ts@1.1.2': {}
 
   '@ai-sdk/gateway@4.0.32(zod@4.6.7)':
     dependencies:

@@ -308,6 +308,16 @@ describe('buildRunTemplate', () => {
     expect(buildRunTemplate(reference, spans)).toBe('a <+> c <+> e');
   });
 
+  it('keeps one copy of a span the family reports twice', () => {
+    // Two spellings can yield the same gap; writing it twice would splice the template.
+    const spans = [
+      [{ start: 1, end: 3, width: 2 }],
+      [{ start: 1, end: 3, width: 2 }],
+      [{ start: 1, end: 4, width: 3 }],
+    ];
+    expect(buildRunTemplate(reference, spans)).toBe('a <+> e');
+  });
+
   it('drops a span nested inside one that starts at the same place', () => {
     const spans = [[{ start: 1, end: 3, width: 2 }], [{ start: 1, end: 4, width: 3 }]];
     expect(buildRunTemplate(reference, spans)).toBe('a <+> e');

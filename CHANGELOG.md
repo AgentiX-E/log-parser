@@ -4,6 +4,35 @@
 
 ### Added
 
+- **Structural literals: a rare spelling is a vocabulary when another event already keeps it.**
+  Event separation separates a closed vocabulary of unmasked literals, and it required three
+  sightings per spelling. Proxifier is the case that rule gets wrong: 946 of its 954 `open through
+proxy` lines form one cluster whose last token is `HTTPS`, the other 8 carry an **IP** target
+  instead of a hostname and land in a second cluster that also holds the corpus's only two `SOCKS5`
+  lines — which wildcards the protocol for all ten, so the 954-line group is never credited and the
+  corpus scores 51.2% grouping. The floor is now waived, down to two sightings, when the majority
+  spelling is a literal that some _other_ cluster's template keeps at the same position: the log has
+  already declared that token structural text, and the floor exists only to guess at exactly that.
+  Lowering the floor for every position was measured first and rejected — it separates OpenSSH's
+  `Failed password for root|uucp|ftp` at the user position and costs that corpus 18.8pp of GA.
+  Ablation (`--systems engine,engine-strict-minority`): **GA 91.7 → 94.8, FTA 75.3 → 76.3**, no corpus
+  lower on GA, Proxifier **GA 51.2 → 99.0**, PA 52.0 → 52.5, FTA 66.7 → 77.8.
+- **Adjacent outliers: a single sighting is a second event when its text contains the majority's.**
+  An outlier used to be admissible only when no spelling carried a placeholder, which refused Linux's
+  `session opened for user root by LOGIN(uid=0)` — one line among 122 `by (uid=0)` — and left it
+  unreadable by the template it belongs to. The two spellings' literal skeletons decide it now: a
+  skeleton that _contains_ the other (`LOGIN(uid=<NUM>)` ⊃ `(uid=<NUM>)`, `rhost=` ⊂ `rhost=<IP>`)
+  is a sub-typed event. Two unrelated literals are a value the annotation masks, and accepting them
+  was measured: HPC's component name, spelled `"alt0"` eleven times and `"SCSI-WWID:01000010:6005-…"`
+  once, cost 0.7pp of PA. Ablation (`--systems engine,engine-strict-outlier`): **GA 94.8 → 95.2,
+  FTA 76.3 → 76.4**, Linux **GA 69.2 → 75.3**, and the self-consistency gate goes from 2 unreadable
+  lines to 1.
+- **`eventSeparation.minority` / `alternativeText` / `structuralLiteral`** — the two rules and the
+  floor are configuration, so the ablations above stay reproducible from the CLI instead of becoming
+  folklore.
+- **`templating/TemplateFrame.literalSkeleton()`** — a token with its filled placeholders normalised
+  to one marker, which is how two spellings are compared for "same text, two maskings" against
+  "different text". Used by the outlier rule and unit-tested on the four cases that matter.
 - **`templating/SpanCollapse.ts` — one event, several rendered widths, one template.** Drain groups
   by similarity over a fixed-width token vector, so a field the annotation writes as one greedy
   wildcard becomes one cluster per width: Proxifier is 947 of 2,000 lines in nine clusters, and
@@ -12,7 +41,7 @@
   four gates that all had to be paid for — `≥3` shared tokens, no **word** added or removed on
   either side (BGL −1.0pp FTA), the same literal frame for a same-width swap (`<*>:<*>` against
   `<*>`, Proxifier −0.9pp PA), and a family of `≥3` clusters (Linux −1.4pp FTA) — and a cluster the
-  licence cannot reach is still *adopted* when every line it holds is admitted by the template the
+  licence cannot reach is still _adopted_ when every line it holds is admitted by the template the
   family built. Measured as an ablation against the same engine with the stage off, over 16 corpora:
   **GA 88.7% → 91.7%, FGA 86.2% → 87.8%, FTA 73.9% → 75.3%, PA unchanged**, fifteen corpora exactly
   unchanged and Proxifier **GA 3.9% → 51.2%, FTA 44.4% → 66.7%**. `benchmark/systems.ts` gains an
@@ -20,7 +49,7 @@
 - **`<+>`, the run placeholder** — a wildcard over a contiguous run of tokens (`0 bytes sent,` and
   `1,024 bytes (1 KB) sent,` are the same field). It renders as `<*>` (the annotation has no notation
   for a span, and scoring reads the abstract form), compiles to `\S+` in the lexicon so every
-  regex-based gate *under*-reads it — a gate that under-reads refuses a write it could have made,
+  regex-based gate _under_-reads it — a gate that under-reads refuses a write it could have made,
   which is the safe direction — and admits **zero** tokens, because the reference width is the
   cluster that named the event: a run that demanded one token refused the 230 lines of the narrowest
   rendering and left grouping at 3.9%. Matching is a memoised partition search, not
@@ -121,6 +150,14 @@ invalid user <name>` carries a two-word vocabulary at the method and 52 spelling
   the span and leaves the method literal via a zero-width lookbehind; it runs before `PATH`, which
   would otherwise consume the target. On its own it moves nothing (a cluster still wildcards the
   method); with event separation it is what makes the OpenStack request family score.
+
+### Changed
+
+- **`@agentix-e/drain-ts` 1.1.2** (from 1.1.1). The release unifies the template miner's two
+  parameter-extraction caches into one entry and teaches `ClusterMergeStrategy` that a position-wise
+  strategy requires equal-length templates, so the merge pass stops evaluating pairs it must reject.
+  No clustering behaviour changed: every published number in this file reproduced exactly after the
+  bump.
 
 ### Fixed
 

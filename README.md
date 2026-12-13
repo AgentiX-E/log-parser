@@ -33,9 +33,10 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 - **Granularity Distance + HITL** — Needleman-Wunsch alignment distinguishes granularity preferences from parsing errors
 - **ConfigAutoTuner** — staged grid search optimizing 9 hyperparameters; WeeklyReplay pipeline for offline-to-production config optimization
 - **Real WebLLM** — browser-local LLM inference via `@mlc-ai/web-llm` with WebGPU acceleration; zero data egress
+- **Evidence-gated event separation** — a cluster built by similarity holds several events, and the literal that tells them apart gets wildcarded. Two rules decide whether a rare spelling is a vocabulary or a second event, and both are ablations with a number attached: **+3.5pp macro GA, +1.1pp FTA**, fifteen of sixteen corpora unchanged
 - **Span collapse** — a field the annotation writes as one greedy wildcard (`0 bytes sent,` / `1,024 bytes (1 KB) sent,`) is one event, and Drain splits it once per rendered width. The engine merges the family into a single `<+>` template and aliases the clusters onto one event: **+2.96pp macro GA, +1.39pp FTA**, no corpus lower, zero tokens
 - **Any repeated line, not only logs** — `adapter` → `tokenizer` → `preprocessor` decide what the text is, and the placeholder vocabulary comes from the masking chain, so a custom `<ORDER_ID>` needs no code change; `<init>` and `<ok>` stay literal
-- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 91.7% / PA 86.0% / FTA 75.3% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
+- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 95.2% / PA 86.1% / FTA 76.4% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
 
 ## Documentation
 
@@ -155,39 +156,52 @@ published Loghub-2.0 oracle. 16 corpora, 32,000 lines.
 
 | System                            |        GA |        PA |       FTA | tokens/1k | $/1k |
 | --------------------------------- | --------: | --------: | --------: | --------: | ---: |
-| **log-parser** (tuned data plane) | **91.7%** | **86.0%** | **75.3%** |         0 |   $0 |
+| **log-parser** (tuned data plane) | **95.2%** | **86.1%** | **76.4%** |         0 |   $0 |
 | drain-ts (library defaults)       |     56.3% |     41.2% |     42.9% |         0 |   $0 |
 
-16 of 16 corpora improve on the library defaults at equal cost, by **+32.4pp of macro FTA**.
+16 of 16 corpora improve on the library defaults at equal cost, by **+33.5pp of macro FTA**.
 The gains are concentrated where the defaults fail outright — HDFS 0.0% → 93.3%, OpenStack
-4.3% → 93.0%, Proxifier 0.0% → 66.7%, Hadoop 35.1% → 61.1%.
+4.3% → 93.0%, Proxifier 0.0% → 77.8%, Hadoop 35.1% → 61.1%.
 
 ### Where the remaining gap is
 
-| Gap            |                               Size | Cause                                                                                                                                                                                                                                            |
-| -------------- | ---------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Grouping (GA)  |            **1.04pp** vs LILAC (92.7%) | one corpus still splits one event by width (Proxifier 51.2%); OpenStack rose to 100.0% once a comma-joined address run was read as one value                                                                                                    |
-| Parsing (PA)   | **+1.80pp ahead** of LILAC (84.2%) | measured, not guessed: of 4,544 wrong lines, 2,163 differ in token _count_, 1,439 differ in an aligned literal word, 671 mask a literal, 271 keep a literal the oracle masks                                                                     |
-| Template (FTA) |            5.70pp vs LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
+| Gap            |                              Size | Cause                                                                                                                                                                                                                                            |
+| -------------- | --------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Grouping (GA)  | **+2.5pp ahead** of LILAC (92.7%) | five corpora at 100.0% and eleven above 99.0%; the two that are not are Linux (75.3%, one 909-line family the annotation writes in a shape no line contains) and Spark (93.8%, a `stored as bytes` field the annotation separates)               |
+| Parsing (PA)   | **+1.9pp ahead** of LILAC (84.2%) | measured, not guessed: of 4,461 wrong lines, 2,163 differ in token _count_, 1,389 differ in an aligned literal word, 638 mask a literal, 271 keep a literal the oracle masks                                                                     |
+| Template (FTA) |            4.6pp vs LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
 
 The last row used to end with a stronger claim — that those families are annotations _no_
 line-preserving template can satisfy. `benchmark/token-ceiling.ts` measures that claim and refutes
 it: a line-preserving parser that is allowed to **collapse a run** of tokens into one wildcard
 (`0 bytes sent,` → `<*>,`) can reach `PA` 100.0% on Proxifier and Linux 69.2%, for a macro ceiling of
-**98.1% against the 86.0% measured**.
+**98.1% against the 86.1% measured**.
 
 That mechanism now exists (`<+>`, below), and it is why grouping moved. Collapsing the rendered
 widths of one event is worth **+2.96pp of macro GA and +1.39pp of FTA at zero tokens**, measured as
 an ablation against the same engine with the stage switched off, with no corpus lower and Proxifier
-at GA 3.9% → 51.2%. The remaining 1.04pp of grouping is a different defect on the same corpus: the
-open-through-proxy event is split by the *type* of its address, not by width — see
-[`docs/evaluation.md`](docs/evaluation.md#what-closing-the-run-gap-left).
+at GA 3.9% → 51.2%.
+
+The last 3pp of grouping were a different defect on the same corpus, and they are closed too. Two
+rules decide what a _rare spelling_ means, and both are measured against themselves:
+
+| Rule                                                                      | What it decides                                                                                                                                                                                | Worth                     |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| a rare spelling is a vocabulary when another event keeps it as text       | Proxifier's 954-line `open through proxy` event was split in two by the _type_ of its address; the 8 lines that landed in a second cluster with 2 `SOCKS5` lines had their protocol wildcarded | **+3.0pp GA, +1.1pp FTA** |
+| a rare spelling is a second event when its text _contains_ the majority's | Linux writes `by LOGIN(uid=0)` once among 122 `by (uid=0)` lines, and `rhost=` inside a family of `rhost=<IP>`; the annotation carries both as their own templates                             | **+0.4pp GA, +0.1pp FTA** |
+
+Proxifier now reads **GA 99.0% / FTA 77.8%** (from 51.2 / 66.7), Linux **75.3 / 74.5** (from
+69.2 / 73.0) and OpenSSH **100.0 / 80.8** (from 99.6 / 74.5). Fifteen corpora are unchanged; the
+sixteenth, Spark, trades **+1.8pp of GA for −1.8pp of FTA** because its partition is right and its
+template strings are wrong for an unrelated reason — a `stored as bytes` field the annotation
+separates and this engine wildcards. That trade is documented rather than hidden: see
+[`docs/evaluation.md`](docs/evaluation.md#what-a-rare-spelling-means).
 
 Both figures compare against LILAC's 14-corpus macro; this table is a 16-corpus macro that also
 covers Android and Windows, which Loghub-2.0 does not annotate. Against the best published syntax
-parser (Drain, FTA 28.2%) this is +47.1pp at zero tokens, and against the best published semantic
-one (LogPPT, 47.8%) +27.5pp. On parsing accuracy the deterministic engine is now **ahead of every
-published system, LILAC included**, at zero tokens.
+parser (Drain, FTA 28.2%) this is +48.2pp at zero tokens, and against the best published semantic
+one (LogPPT, 47.8%) +28.6pp. On grouping and on parsing accuracy the deterministic engine is now
+**ahead of every published system, LILAC included**, at zero tokens.
 
 The hybrid stage (LLM on misses, then template review) exists for the second row. It is opt-in and
 **behind the deterministic engine on every measured corpus**, so the numbers above are the ones the

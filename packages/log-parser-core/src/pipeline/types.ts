@@ -139,8 +139,22 @@ export interface PipelineLayerConfig {
      * only one that varies and its values are unmasked literals from a small
      * vocabulary, the annotation keeps it and so does the template. Measured over 16
      * corpora: PA 74.4 → 78.1, FTA 69.0 → 71.2 (OpenStack FTA 67.5 → 92.0).
+     *
+     * `minority` is how many lines a *second* spelling needs before the position counts
+     * as a vocabulary: one sighting is an outlier, three are a field. `structuralLiteral`
+     * waives that floor down to two when the majority spelling is a literal another event
+     * keeps at the same position — the log has already declared it structural text.
+     * `alternativeText` asks whether an outlier's spelling is different text or the same
+     * value masked two ways: `(uid=<NUM>)` against `LOGIN(uid=<NUM>)` is a second event,
+     * while `rhost=<IP>` against `rhost=<HOSTNAME>` is one. All three are defaults; the
+     * ablation systems in `benchmark/systems.ts` set them to their historical values.
      */
-    readonly eventSeparation: { readonly enabled: boolean };
+    readonly eventSeparation: {
+      readonly enabled: boolean;
+      readonly minority: number;
+      readonly alternativeText: boolean;
+      readonly structuralLiteral: boolean;
+    };
     /**
      * Merge the clusters one event was split into by rendered width.
      *
@@ -291,7 +305,12 @@ export function defaultPipelineConfig(): PipelineLayerConfig {
       // keeps, so leaving it off ships a template that is knowingly wrong at a
       // position the engine had the evidence to get right.
       templateEnrichment: { enabled: true },
-      eventSeparation: { enabled: true },
+      eventSeparation: {
+        enabled: true,
+        minority: 3,
+        alternativeText: true,
+        structuralLiteral: true,
+      },
       // On by default: without it an event the annotation writes with one greedy
       // wildcard is split once per rendered width, and grouping accuracy — the metric the
       // published leaderboard ranks on — is what pays. Measured: no corpus lower.

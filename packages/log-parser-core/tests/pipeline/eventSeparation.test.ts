@@ -169,3 +169,86 @@ describe('LogParserPipeline — event separation', () => {
     expect(run.match(lines[0]!)?.abstractTemplate).toBe(first);
   });
 });
+
+describe('LogParserPipeline — what makes a rare spelling a second event', () => {
+  const OPEN = (target: string, protocol: string): string =>
+    `${target} open through proxy proxy.example.com:5070 ${protocol}`;
+  /** Hostname targets: the event that already declares `HTTPS` at the last position. */
+  const hostnameTargets = Array.from({ length: 12 }, () => OPEN('proxy.example.com:5070', 'HTTPS'));
+  /** Internet targets: a second cluster, because the first token masks as `<IP>`. */
+  const internetTargets = (protocol: string): string => OPEN('183.62.156.108:22', protocol);
+
+  it('separates a minority of two when another event keeps the majority spelling', () => {
+    // Proxifier, measured: 946 lines of `… HTTPS` in one cluster and 8 of them in a second
+    // cluster with 2 `SOCKS5` lines, which wildcarded the protocol for all ten. The floor
+    // of three refuses the pair, and refusing it costs the whole 954-line event its
+    // grouping (GA 51.2 against 99.0). The floor is waived because `HTTPS` is not a value
+    // here — another event's template keeps it as text.
+    const lines = [
+      ...hostnameTargets,
+      ...Array.from({ length: 8 }, () => internetTargets('HTTPS')),
+      internetTargets('SOCKS5'),
+      internetTargets('SOCKS5'),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(1);
+    expect(run.match(internetTargets('HTTPS'))?.abstractTemplate).toContain(' HTTPS');
+    expect(run.match(internetTargets('SOCKS5'))?.abstractTemplate).toContain(' SOCKS5');
+  });
+
+  it('keeps the floor when no event declares the majority spelling', () => {
+    // The same shape without the sibling: `shard b` twice is a value with two spellings,
+    // and the floor is what stops a value distribution being read as a vocabulary.
+    const lines = [
+      ...Array.from({ length: 8 }, () => internetTargets('HTTPS')),
+      internetTargets('SOCKS5'),
+      internetTargets('SOCKS5'),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(0);
+  });
+
+  it('separates an outlier whose text contains the majority spelling', () => {
+    // Linux, measured: 122 lines write `by (uid=0)` and one writes `by LOGIN(uid=0)`. The
+    // annotation carries the second as its own template, and the outlier's text *contains*
+    // the majority's — a sub-typed event, not a different value.
+    const session = (user: string, tail: string): string =>
+      `session opened for user ${user} by ${tail}`;
+    const lines = [
+      ...['cyrus', 'news', 'test'].flatMap((user) =>
+        Array.from({ length: 4 }, () => session(user, '(uid=0)')),
+      ),
+      session('root', 'LOGIN(uid=0)'),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(1);
+    expect(run.match(session('root', 'LOGIN(uid=0)'))?.abstractTemplate).toContain(
+      'LOGIN(uid=<*>)',
+    );
+    // The invariant the self-consistency gate reads: the template admits its own member.
+    expect(run.match(session('news', '(uid=0)'))).not.toBeNull();
+  });
+
+  it('keeps an outlier whose text does not contain the majority spelling', () => {
+    // HPC, measured: the component name is a value, and one line spells it as a long
+    // `SCSI-WWID:…` instead of `alt0`. Separating there writes a device name into eleven
+    // other lines' template (PA 94.5 → 93.8).
+    const component = (name: string, hwid: number): string =>
+      `Component State Change: Component "${name}" is in the unavailable state (HWID=${hwid})`;
+    const lines = [
+      ...Array.from({ length: 11 }, (_unused, index) => component('alt0', 3000 + index)),
+      component('SCSI-WWID:01000010:6005-08b4', 4096),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(0);
+    expect(run.match(lines[0]!)?.abstractTemplate).toContain('Component <*> is in');
+  });
+});

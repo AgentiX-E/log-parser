@@ -36,7 +36,7 @@ import type { GranularityConfig } from '../granularity/GranularityDistance.js';
 import { ShapeMemory } from './ShapeMemory.js';
 import { findCollapseGroups, type ClusterShape } from '../templating/SpanCollapse.js';
 import { toAbstractTemplate } from '../templating/TemplateCanonicalizer.js';
-import { enrichTemplateTokens } from '../templating/TemplateFrame.js';
+import { enrichTemplateTokens, literalSkeleton } from '../templating/TemplateFrame.js';
 import type { PlaceholderLexicon } from '../templating/PlaceholderLexicon.js';
 import type {
   ExtractedParam,
@@ -54,10 +54,10 @@ import { defaultPipelineConfig } from './types.js';
  */
 const MAX_MEMBERS_PER_CLUSTER = 32;
 
-/** Lines kept per cluster as evidence for discriminator detection. */
 /** Any placeholder span inside a token: `<IP>`, `<*>`, `<BLOCK_ID>`. */
 const PLACEHOLDER_SPAN = /<[A-Za-z_*]+>/;
 
+/** Lines kept per cluster as evidence for discriminator detection. */
 const MAX_DISCRIMINATOR_EVIDENCE = 4096;
 
 /** Member lines per cluster used as evidence that a collapsed template covers it. */
@@ -65,6 +65,15 @@ const MAX_COLLAPSE_EVIDENCE = 8;
 
 /** Occurrences a discriminator value needs before it is trusted. */
 const MIN_DISCRIMINATOR_MEMBERS = 3;
+
+/**
+ * Sightings a spelling needs when the floor is waived, because the majority spelling is
+ * literal text another event keeps at the same position.
+ *
+ * Two is the smallest number that can be called a spelling rather than a typo, and it is
+ * the number `SOCKS5` has on Proxifier. One is the outlier path and takes its own test.
+ */
+const MIN_DISCRIMINATOR_OUTLIER = 2;
 
 /** Largest closed vocabulary a wildcard may stand for and still be a discriminator. */
 const MAX_DISCRIMINATOR_VALUES = 8;
@@ -970,6 +979,20 @@ export class LogParserPipeline {
       else if (bucket.length < MAX_DISCRIMINATOR_EVIDENCE) bucket.push(line);
     }
 
+    // Literals that some event already declares at a given position. A spelling that is a
+    // literal for one event is structural text for the log, not a value: it is the same
+    // evidence the repetition floor is trying to approximate, measured directly. Built
+    // once, before any rewrite, from the templates the data plane learned.
+    const siblingLiterals = new Map<number, Set<string>>();
+    for (const shape of this.drain.shapes()) {
+      shape.tokens.forEach((token, position) => {
+        if (PLACEHOLDER_SPAN.test(token)) return;
+        const literals = siblingLiterals.get(position) ?? new Set<string>();
+        literals.add(token);
+        siblingLiterals.set(position, literals);
+      });
+    }
+
     let separated = 0;
     for (const [clusterId, recorded] of members) {
       if (recorded.length < MIN_DISCRIMINATOR_MEMBERS) continue;
@@ -994,18 +1017,47 @@ export class LogParserPipeline {
       //
       // Two closed positions stay ambiguous and are refused: `task 0 step 5` against
       // `task 1 step 5` is a value at each of them, and nothing in the tokens says which
-      // one the event is about.
+      // one the event is about — unless one of them is evidently not a value. A position
+      // whose every spelling *carries a placeholder* is a value with a frame around it,
+      // and the frame is the part the statement keeps:
+      //
+      //   `by (uid=<NUM>)` ×122   against   `by LOGIN(uid=<NUM>)` ×1
+      //   `for user cyrus|news|test|root`   ← bare words, a field the annotation masks
+      //
+      // Linux holds both positions in one cluster, and refusing the pair is what left
+      // `session opened for user root by LOGIN(uid=0)` unable to be read by the template
+      // it belongs to. When exactly one candidate is framed, it is the discriminator;
+      // when every candidate is framed, or none is and there are several, the cluster
+      // stays ambiguous and nothing is separated.
       const closed = varying.filter((entry) => entry.values.size <= MAX_DISCRIMINATOR_VALUES);
-      if (closed.length !== 1) continue;
+      // The framed candidate has to divide the cluster in two, not spread it across a
+      // vocabulary: Spark holds `broadcast_<NUM>_piece0` ×37, `broadcast_<NUM>` ×37 and
+      // `<COMPOSITE_ID>` ×75 at one framed position, and separating on it writes three
+      // templates where the corpus has one group — GA +1.8 for FTA −1.8, because the
+      // strings were wrong for a different reason and three wrong strings cost more than
+      // one. A two-spelling framed position is a typed variant; three is a distribution.
+      const framed = closed.filter(
+        (entry) =>
+          entry.values.size === 2 &&
+          [...entry.values.keys()].every((token) => PLACEHOLDER_SPAN.test(token)),
+      );
+      const chosen = framed.length === 1 ? framed[0] : closed.length === 1 ? closed[0] : undefined;
+      if (chosen === undefined) continue;
 
-      const { position, values } = closed[0]!;
-      const tokens = [...values.keys()];
+      const { position, values } = chosen;
+      // Most frequent spelling first: it is the one whose shape the event has, and the
+      // one the outlier path compares every other spelling against.
+      const tokens = [...values.entries()]
+        .sort((left, right) => right[1] - left[1])
+        .map(([t]) => t);
       // A value the masker already replaced is a value: `(uid=<NUM>)` and
       // `LOGIN(uid=<NUM>)` would be a structural split, and relaxing this to compare
       // skeletons was measured at PA 78.1 → 78.0 (Mac −0.1) with no corpus gaining, so
-      // the stricter rule is the one that ships.
+      // the stricter rule is the one that ships. The outlier path below keeps the same
+      // floor for the *spelling that opens the position*, and uses the skeleton only to
+      // ask whether its single sighting is the same text as the majority's.
       const isValue = tokens.some((token) => isPlaceholder(token, this.lexicon));
-      const carriesValue = tokens.some((token) => PLACEHOLDER_SPAN.test(token));
+      const skeleton = literalSkeleton(tokens[0]!, this.lexicon);
       // A literal that belongs to a key is a value, not a discriminator: the
       // annotation writes `EventType: <*>`, not `EventType: CONTAINER_REMOTE_LAUNCH`.
       // Syntax has no key, which is why `"GET` stays and `EventType:`'s value does not.
@@ -1024,25 +1076,83 @@ export class LogParserPipeline {
       //
       // | spelling counts | reading                                     | verdict  |
       // |-----------------|---------------------------------------------|----------|
-      // | 608 / 1         | a literal, and one line that is not evidence | separate |
-      // | 8 / 2           | a two-word vocabulary                        | refuse   |
+      // | 608 / 1         | a literal, and one line that is not evidence  | separate |
+      // | 8 / 2           | a two-word vocabulary                        | separate |
       // | 43 / 43 / 36 / 1| a vocabulary, plus an outlier                | refuse   |
       //
       // The last row is measured, not hypothetical: Linux's `session closed for user …`
       // separates into four spellings and costs 122 of its 123 lines (PA 46.2 → 40.1), so
       // an outlier is only admissible when it is the *only* alternative spelling.
-      const counts = [...values.values()].sort((left, right) => right - left);
+      const counts = tokens.map((token) => values.get(token)!);
+      const { minority, alternativeText, structuralLiteral } =
+        this.config.dataPlane.eventSeparation;
       const singleOutlier =
         counts.length === 2 && counts[1] === 1 && counts[0]! >= MIN_DISCRIMINATOR_MEMBERS;
       if (singleOutlier) {
-        // The looser floor is paid for with a stricter token test: a literal that carries
-        // a placeholder is a value with structure (`rhost=<IP>`, `<IP>`, `<IP>:<NUM>`), and
-        // `rhost=<IP>` against one `rhost=<HOSTNAME>` is two maskings of one value, not an
-        // event difference.
-        if (isValue || carriesValue) continue;
+        // The looser floor is paid for with a stricter token test. The test asks whether
+        // the two spellings are the *same text* written two ways — `rhost=<IP>` against
+        // `rhost=<HOSTNAME>` is one value and separating on it divides one event — or
+        // different text, which is a second event that Drain merged because they agree
+        // everywhere else:
+        //
+        // | pair                                | skins            | verdict |
+        // |-------------------------------------|------------------|---------|
+        // | `rhost=<IP>` / `rhost=<HOSTNAME>`    | equal            | refuse  |
+        // | `(uid=<NUM>)` / `LOGIN(uid=<NUM>)`   | different        | separate|
+        // | `rhost=` / `rhost=<IP>`              | different        | separate|
+        //
+        // The last two rows are the two lines of the 16 published corpora that no
+        // template admitted: Linux writes `session opened for user root by LOGIN(uid=0)`
+        // once among 122 `by (uid=0)` lines, and `authentication failure` with an empty
+        // `rhost=` once among 489. Both annotations carry the outlier as its own
+        // template, so separating it recovers a line *and* an oracle template.
+        // A spelling that is *exactly* a placeholder is a value, whatever surrounds it.
+        if (isValue) continue;
+        // The outlier is a second event when its text *contains* the majority's text —
+        // `LOGIN(uid=<NUM>)` against `(uid=<NUM>)`, `rhost=` against `rhost=<IP>`. Two
+        // unrelated literals at one position are a value the annotation masks: HPC writes
+        // a device name once as `"alt0"` and once as `"SCSI-WWID:01000010:6005-…"`, and
+        // separating there writes a device name into the template of 11 other lines
+        // (PA 94.5 → 93.8).
+        const other = tokens.find((token) => token !== tokens[0]!)!;
+        const neighbour = literalSkeleton(other, this.lexicon);
+        const adjacent =
+          skeleton.startsWith(neighbour) ||
+          neighbour.startsWith(skeleton) ||
+          skeleton.endsWith(neighbour) ||
+          neighbour.endsWith(skeleton);
+        const framed = tokens.some((token) => PLACEHOLDER_SPAN.test(token));
+        // Without the adjacency test an outlier is admissible only when no spelling
+        // carries a placeholder — the rule this pipeline shipped for three rounds, kept
+        // as the ablated variant because it is what HPC's device name needs.
+        const secondEvent = alternativeText ? adjacent || !framed : !framed;
+        if (!secondEvent) continue;
       } else {
         if (isValue) continue;
-        if (counts.some((count) => count < MIN_DISCRIMINATOR_MEMBERS)) continue;
+        // A majority needs `MIN_DISCRIMINATOR_MEMBERS` lines; every other spelling needs
+        // `eventSeparation.minority`. The two floors answer different questions: the
+        // first is "is this cluster's shape established", the second is "is this
+        // alternative a spelling or a single mistyped line". A minority of one is the
+        // outlier path above; a minority of two is a vocabulary entry — Proxifier writes
+        // `HTTPS` 954 times and `SOCKS5` twice, which is a protocol field, not noise, and
+        // refusing the pair left the whole 954-line event split in two.
+        if (counts[0]! < MIN_DISCRIMINATOR_MEMBERS) continue;
+        if (counts.slice(1).some((count) => count < minority)) {
+          // A minority below the floor is a value with a rare spelling — unless the
+          // majority spelling is a literal some *other* event already keeps at this
+          // position. Then the minority is the part that does not belong to that event,
+          // and the floor does not apply: Proxifier's 946-line `… HTTPS` family and the 8
+          // lines of it that landed in a cluster with 2 `SOCKS5` lines is exactly this
+          // shape, and the floor was costing the whole 954-line event its grouping.
+          //
+          // The exception cannot rescue a *distribution*: a spelling still needs two
+          // sightings, because one is the outlier path above and nothing else. And it is
+          // why `Failed password for root|uucp|ftp` stays one event — `root` is a literal
+          // no event declares at that position, so the floor still decides.
+          const structural = structuralLiteral && siblingLiterals.get(position)?.has(tokens[0]!);
+          if (!structural) continue;
+          if (counts.slice(1).some((count) => count < MIN_DISCRIMINATOR_OUTLIER)) continue;
+        }
       }
 
       this.discriminators.set(clusterId, { position, values: new Set(tokens) });
@@ -1116,6 +1226,16 @@ export class LogParserPipeline {
       if (members.some((tokens) => tokens.length !== base.length)) continue;
 
       const enriched = enrichTemplateTokens(base, members, this.lexicon);
+      // A position event separation has claimed is a *value* the annotation keeps per
+      // line, and a frame freezes one spelling for the whole cluster. Writing `(uid=<*>)`
+      // over a discriminator that also holds `LOGIN(uid=<*>)` makes the template deny the
+      // member it was built from — the one failure mode this pipeline treats as a defect
+      // rather than a loss. `specialize` supplies each line's own token instead, which is
+      // both narrower and exactly what the annotation writes.
+      const claim = this.discriminators.get(clusterId);
+      if (claim !== undefined && claim.position < enriched.length) {
+        enriched[claim.position] = base[claim.position]!;
+      }
       this.frameBase.set(clusterId, base);
       if (enriched.every((token, index) => token === base[index])) continue;
 
