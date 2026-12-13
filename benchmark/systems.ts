@@ -273,9 +273,13 @@ export function engineSystem(
               ...defaultPipelineConfig().dataPlane.eventSeparation,
               ...options.eventSeparation,
             },
+            // Spread the shipped defaults, then override only what the ablation names:
+            // a benchmark that spells a default out inline is a benchmark that can drift
+            // from the product without anyone noticing (docs/evaluation.md §"What would
+            // make this a false claim").
             templateEnrichment: {
-              enabled: true,
-              bracketFrame: options.bracketFrame ?? true,
+              ...defaultPipelineConfig().dataPlane.templateEnrichment,
+              ...(options.bracketFrame === undefined ? {} : { bracketFrame: options.bracketFrame }),
             },
             spanCollapse: { enabled: options.spanCollapse ?? true },
             measuredUnits: { enabled: options.measuredUnits ?? true },
