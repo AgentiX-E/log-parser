@@ -60,19 +60,49 @@ export const RUN_TOKEN = '<+>';
 /** An angle-bracketed run with no whitespace, wherever it sits in a token. */
 const PLACEHOLDER_SPLIT = /(<[^<>\s]+>)/;
 
+/** A run token, with whatever literal text sits on either side of it. */
+const RUN_FRAME = /^([\s\S]*)<\+>([\s\S]*)$/;
+
+/** The literal text a run carries, taken from the token it absorbed. */
+export interface RunFrame {
+  /** Text the absorbed span must begin with. */
+  readonly prefix: string;
+  /** Text the absorbed span must end with. */
+  readonly suffix: string;
+}
+
+/**
+ * The frame around a run token, or `null` when the token holds no run.
+ *
+ * A run absorbs whole tokens, and a token is not the unit the annotation writes: the
+ * punctuation around a value belongs to whatever sits beside it. Spark writes
+ * `(estimated size 5.2 KB, free 5.2 KB)`, and the annotation's wildcard covers `5.2 KB`
+ * *and* keeps the comma — `<*>,`. A bare run would drop that comma and turn a correct
+ * reading into a wrong string, so the run carries the frame of the token it absorbed.
+ */
+export function runFrameOf(token: string): RunFrame | null {
+  const match = RUN_FRAME.exec(token);
+  if (match === null) return null;
+  const [, prefix, suffix] = match;
+  // A frame is literal text beside the placeholder, never part of another angle-bracketed
+  // name: `<*<+>>` is one malformed placeholder, not a run with `<*` in front of it.
+  if (prefix!.includes('<') || suffix!.includes('>')) return null;
+  return { prefix: prefix!, suffix: suffix! };
+}
+
 /** True when the token is a run placeholder. */
 export function isRunToken(token: string): boolean {
   return token === RUN_TOKEN;
 }
 
-/** True when the template contains at least one run placeholder. */
+/** True when the template contains at least one run placeholder, framed or bare. */
 export function hasRunToken(template: string): boolean {
-  return template.split(' ').some((token) => token === RUN_TOKEN);
+  return template.split(' ').some((token) => runFrameOf(token) !== null);
 }
 
 /** How many run placeholders a template carries. */
 export function countRunTokens(template: string): number {
-  return template.split(' ').filter((token) => token === RUN_TOKEN).length;
+  return template.split(' ').filter((token) => runFrameOf(token) !== null).length;
 }
 
 /**
@@ -112,21 +142,19 @@ export class RunTemplate {
   readonly template: string;
   /** Template tokens. */
   readonly tokens: readonly string[];
-  /** Per-token matcher, or `null` for the run placeholder. */
-  private readonly patterns: ReadonlyArray<RegExp | null>;
+  /** Per-token matcher: a `RegExp` for a literal or placeholder, the frame for a run. */
+  private readonly patterns: ReadonlyArray<RegExp | RunFrame>;
 
   constructor(template: string, options: { readonly lexicon?: PlaceholderLexicon } = {}) {
     const lexicon = options.lexicon ?? DEFAULT_PLACEHOLDER_LEXICON;
     this.template = template.trim().replace(/\s+/g, ' ');
     this.tokens = this.template.length === 0 ? [] : this.template.split(' ');
-    this.patterns = this.tokens.map((token) =>
-      token === RUN_TOKEN ? null : compileToken(token, lexicon),
-    );
+    this.patterns = this.tokens.map((token) => runFrameOf(token) ?? compileToken(token, lexicon));
   }
 
   /** Number of run placeholders. */
   get runs(): number {
-    return this.patterns.filter((pattern) => pattern === null).length;
+    return this.patterns.filter((pattern) => !(pattern instanceof RegExp)).length;
   }
 
   /**
@@ -147,10 +175,14 @@ export class RunTemplate {
       if (failed.has(key)) return false;
 
       const pattern = this.patterns[t]!;
-      if (pattern === null) {
+      if (!(pattern instanceof RegExp)) {
         // Zero or more. Empty is the reference width — see the file header: the cluster
         // that named the event is exactly the one whose rendering the run must cover.
+        // A framed run additionally requires the span it absorbs to carry the frame, so
+        // `<+>,` needs at least one token and its last character must be a comma.
         for (let end = l; end <= line.length; end += 1) {
+          const span = line.slice(l, end).join(' ');
+          if (!span.startsWith(pattern.prefix) || !span.endsWith(pattern.suffix)) continue;
           if (walk(t + 1, end)) return true;
         }
         failed.add(key);

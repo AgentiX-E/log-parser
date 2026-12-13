@@ -172,6 +172,7 @@ export {
 } from './templating/TemplateCanonicalizer.js';
 export type { AbstractTemplateOptions } from './templating/TemplateCanonicalizer.js';
 export { enrichTemplateTokens, enrichWildcard } from './templating/TemplateFrame.js';
+export { hasRunToken } from './templating/RunTemplate.js';
 export {
   DEFAULT_PLACEHOLDER_LEXICON,
   DEFAULT_PLACEHOLDER_TYPES,

@@ -4,6 +4,30 @@
 
 ### Added
 
+- **Measured quantities: a number and a unit are one value when the unit varies.**
+  Spark writes `(estimated size 5.2 KB, free 5.2 KB)` and `(… 93.0 B, …)` in one cluster, and the
+  annotation covers both tokens with one wildcard while keeping the comma —
+  `(estimated size <*>, free <*>)`. No fixed-width template can say that, so the 149 lines were
+  wrong on parsing accuracy and their storage field was mixed into one group. The licence is the
+  variation itself: a unit every member spells the same way is a literal the event keeps (OpenStack
+  writes `memory <*> MB` on 168 lines and no cluster of it spells a unit two ways), while a unit
+  that drifts cannot be text the event keeps, so the field is `number + unit`. Once one quantity in
+  a cluster drifts, its sibling quantity is read the same way. Ablation
+  (`--systems engine,engine-no-units`): **PA 86.06 → 86.52, GA 95.09 → 95.56, FTA 76.48 → 76.80**;
+  Spark **PA 88.1 → 95.5, GA 92.0 → 99.5, FTA 61.5 → 66.7**, fifteen corpora bit-identical.
+- **Framed runs: a run placeholder may carry the punctuation of the token it absorbed.** `<+>,`
+  stands for a span whose last character is a comma, so a template _narrower_ than its line still
+  reads its line back and renders the annotation's own `<*>,`. `RunTemplate` compiles the frame into
+  the token matcher; `runFrameOf()`, `hasRunToken()` and `countRunTokens()` recognise it, and a
+  malformed `<*<+>>` is still literal text rather than a run with `<*` in front of it.
+- **`broadcast_…` joins the `COMPOSITE_ID` kinds.** Spark names a block `broadcast_9_piece0` and the
+  annotation collapses the whole token 74 times out of 74, as it does for `rdd_…` and `task_…`.
+  Without the kind the masker leaves `broadcast_<NUM>_piece0`, which no annotation contains, and the
+  block lands in a different cluster from the `rdd_…` spelling of the same event. On its own the
+  entry _costs_ 1.8pp of grouping — it merges two events into one cluster — and it is only a gain
+  beside the quantity rule: the two are a precondition pair, recorded as such.
+- **`measuredUnits`** — the quantity licence is a switch, so its ablation stays reproducible from the
+  CLI.
 - **Structural literals: a rare spelling is a vocabulary when another event already keeps it.**
   Event separation separates a closed vocabulary of unmasked literals, and it required three
   sightings per spelling. Proxifier is the case that rule gets wrong: 946 of its 954 `open through

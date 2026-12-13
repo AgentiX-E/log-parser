@@ -27,6 +27,7 @@ import {
   DrainDataPlane,
   LogParserPipeline,
   TemplateRegex,
+  hasRunToken,
   type DrainDataPlaneConfig,
 } from '@agentix-e/log-parser-core';
 import { loadCorpora, selectSpecs } from './corpora.js';
@@ -86,7 +87,14 @@ async function main(): Promise<void> {
       const matcher = new TemplateRegex(matched.template, {
         lexicon: pipeline.placeholderLexicon,
       });
-      const text = plane.maskedTokens(line).join(' ');
+      // A run template validates each placeholder *type* against the token it covers, so
+      // it has to be read against the line itself: the masked text substitutes `<NUM>`
+      // for the value, and `<NUM>` is not a number. Every other template is asked through
+      // the loose tier, where a placeholder stands for any token, and there the masked
+      // text is the right witness — it is the text the cluster was built from.
+      const text = hasRunToken(matched.template)
+        ? plane.normalize(line)
+        : plane.maskedTokens(line).join(' ');
       if (matcher.matchLoose(text)) continue;
 
       failures++;

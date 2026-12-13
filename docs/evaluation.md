@@ -108,7 +108,7 @@ numbers this project compares itself to, and the reason each one is admissible:
 | UniParser                      | WWW'22  | Loghub-2k  | 71.6% | 73.0%     | 31.7%     | LILAC Table 3          |
 | LogPPT                         | ICSE'23 | Loghub-2k  | 61.2% | 73.6%     | 47.8%     | LILAC Table 3          |
 | LILAC                          | FSE'24  | Loghub-2k  | 92.7% | 84.2%     | 81.0%     | LILAC Table 3          |
-| **log-parser (deterministic)** | —       | 16 corpora | 95.2% | **86.1%** | **76.4%** | this harness, 0 tokens |
+| **log-parser (deterministic)** | —       | 16 corpora | 95.6% | **86.5%** | **76.8%** | this harness, 0 tokens |
 
 > **Why the deterministic baseline moved by 0.1pp.** Abstraction used to rewrite _any_
 > angle-bracketed token to `<*>`, so a literal `<ok>` became a wildcard on both sides of the
@@ -202,23 +202,25 @@ and `COMPOSITE_ID` plus the comma-joined address run (doc 27) took it from 1,252
 
 Two mechanisms produced that, both deterministic and both measured one at a time:
 
-| Mechanism                                              | What it does                                                                                                                                                                                                                                                                                                                 | Δ macro                                                                                             |
-| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| **Frame completion** (`templating/TemplateFrame.ts`)   | when a token position is wildcarded, keep the literal frame every observation shares — `rhost=<IP>` + `rhost=<HOSTNAME>` → `rhost=<*>`, `<IP>,` → `<*>,`, `(<IP>)` → `(<*>)`                                                                                                                                                 | PA 63.8 → 67.4, FTA 68.1 → 68.2, GA flat                                                            |
-| **`BRACKET_ID` mask**                                  | mask the identifier _inside_ square brackets with zero-width boundaries, so `[Thunderbird_A8]` becomes `[<BRACKET_ID>]` and reads as `[<*>]` — the brackets survive, the value does not                                                                                                                                      | PA 67.4 → 72.4, FTA 68.2 → 68.8, no corpus lower                                                    |
-| **Param binning**                                      | drain-ts's root-layer param-count binning, off by default upstream                                                                                                                                                                                                                                                           | FTA +0.7 (Proxifier +7.4, OpenStack −0.9)                                                           |
-| **`HYPHEN_HOST` mask**                                 | a node name with no domain (`msra-sa-41`, `mesos-slave-07`) is one value when it stands in an address position, so 623 `literal` lines stop being literals                                                                                                                                                                   | PA 72.4 → 74.4, FTA 68.8 → 69.0, Hadoop PA 35.3 → 66.4                                              |
-| **Asymmetric evidence** (`consolidate()`)              | one dissenting line cannot generalize a position the other members agree on — `WindowsUpdateAgent.` ×608 against `SPP.` ×1 — and one closed vocabulary may be separated even when another position varies, as long as that other position is _open_ (52 user names) rather than a second vocabulary                          | PA 83.5 → 85.8, GA 86.4 → 88.7, Windows GA 69.5 → **99.9**, OpenSSH PA 92.8 → 99.2, no corpus lower |
-| **Structural literal** (`consolidate()`)               | a minority of two is a vocabulary when the majority spelling is a literal some other event keeps at that position — the log has already declared it text, so the repetition floor's job is done                                                                                                                              | GA 91.7 → 94.8, FTA 75.3 → 76.3, Proxifier GA 51.2 → 99.0, no corpus lower on GA                    |
-| **Adjacent outlier** (`consolidate()`)                 | a single sighting is a second event when its literal skeleton _contains_ the majority's (`LOGIN(uid=<NUM>)` ⊃ `(uid=<NUM>)`, `rhost=` ⊂ `rhost=<IP>`)                                                                                                                                                                        | GA 94.8 → 95.2, FTA 76.3 → 76.4, Linux GA 69.2 → 75.3                                               |
-| **`LOGGER` mask**                                      | a subsystem id at the logger position is `com.<vendor>.` plus an all-lower-case entity, and the vendor is the namespace the event is filed under: `com.apple.icloud.fmfd.heartbeat:` → `com.apple.<*>:` — capitalised entities belong to `NAMESPACE`, and a bare one to `HOSTNAME`                                           | Mac PA 61.1 → 64.3, macro PA 85.8 → 86.0, GA and FTA flat, no other corpus matches the rule         |
-| **Event separation** (`consolidate()`)                 | a wildcard over a small vocabulary of _unmasked_ literals is a discriminator, not a value: the position is the only one that varies, so each spelling gets its own template                                                                                                                                                  | PA 74.4 → 78.1, FTA 69.0 → 71.1, OpenStack FTA 67.5 → 92.0, no corpus lower                         |
-| **`HTTP_TARGET` mask**                                 | `"GET /v2/… HTTP/1.1"` is one value plus a literal method; masking the span keeps `"GET` and binds target to protocol                                                                                                                                                                                                        | PA ±0.0, FTA +0.1, and it is a precondition for event separation on request lines                   |
-| **Key frame keeps its closing literal** (`keyFrame()`) | a token that Drain widened is reassembled as `key + <*> + closing literal` when every observation shares the literal — `(uid=<*>)` instead of `(uid=<*>` — and a remainder carrying another placeholder is a value with internal structure, so the frame is the key alone (`rhost=<*>`)                                      | PA 79.8 → 80.2, Linux PA 40.2 → 46.3, OpenSSH held at 92.8, no corpus lower                         |
-| **Trailing list separator** (`punctuationFrame()`)     | when every observation at a wildcarded position ends with the same `,` or `;`, that separator is structure and stays outside the wildcard — `package: <*>`,` — while a run that touches a placeholder is trimmed back to the delimiter after it                                                                              | PA 78.1 → 79.8, FTA 71.1 → 71.3, FGA 84.7 → 85.0, Windows PA 40.2 → 68.1, no corpus lower           |
-| **`COMPOSITE_ID` mask**                                | a scheduler entity id (`attempt_…_m_…`, `container_…`, `application_…`, `task_…`, `rdd_…`) is one value: the kind is its type, not the event's wording, and the oracle collapses the whole token 805 times out of 806                                                                                                        | PA 80.2 → 82.5, FTA 71.3 → 73.4, Hadoop PA 66.4 → 85.2, Spark PA 70.0 → 88.1, no corpus lower       |
-| **`NAMESPACE` mask**                                   | a bundle id is `com.<vendor>.` plus the value: the vendor is the namespace the event is filed under and the entity is the value. Case decides what the token is — a Java package path is lower-case in its third label, a bundle id is not — and a three-label token is the whole value, so the entity must carry two labels | Mac PA 55.9 → 60.9, GA and FTA flat, macro PA 83.15 → 83.47, no corpus lower                        |
-| **`IP` reads a comma-joined run as one value**         | a proxy writes client and forwarder in one field (`10.11.21.132,10.11.10.1`), the annotation writes one `<*>`, and masking each address separately made two spellings of one event that Drain then merged into the wrong shape                                                                                               | PA 82.5 → 83.2, GA 83.5 → 86.4, OpenStack GA 53.4 → 100.0 on 208 lines, no corpus lower             |
+| Mechanism                                              | What it does                                                                                                                                                                                                                                                                                                                 | Δ macro                                                                                                    |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **Frame completion** (`templating/TemplateFrame.ts`)   | when a token position is wildcarded, keep the literal frame every observation shares — `rhost=<IP>` + `rhost=<HOSTNAME>` → `rhost=<*>`, `<IP>,` → `<*>,`, `(<IP>)` → `(<*>)`                                                                                                                                                 | PA 63.8 → 67.4, FTA 68.1 → 68.2, GA flat                                                                   |
+| **`BRACKET_ID` mask**                                  | mask the identifier _inside_ square brackets with zero-width boundaries, so `[Thunderbird_A8]` becomes `[<BRACKET_ID>]` and reads as `[<*>]` — the brackets survive, the value does not                                                                                                                                      | PA 67.4 → 72.4, FTA 68.2 → 68.8, no corpus lower                                                           |
+| **Param binning**                                      | drain-ts's root-layer param-count binning, off by default upstream                                                                                                                                                                                                                                                           | FTA +0.7 (Proxifier +7.4, OpenStack −0.9)                                                                  |
+| **`HYPHEN_HOST` mask**                                 | a node name with no domain (`msra-sa-41`, `mesos-slave-07`) is one value when it stands in an address position, so 623 `literal` lines stop being literals                                                                                                                                                                   | PA 72.4 → 74.4, FTA 68.8 → 69.0, Hadoop PA 35.3 → 66.4                                                     |
+| **Asymmetric evidence** (`consolidate()`)              | one dissenting line cannot generalize a position the other members agree on — `WindowsUpdateAgent.` ×608 against `SPP.` ×1 — and one closed vocabulary may be separated even when another position varies, as long as that other position is _open_ (52 user names) rather than a second vocabulary                          | PA 83.5 → 85.8, GA 86.4 → 88.7, Windows GA 69.5 → **99.9**, OpenSSH PA 92.8 → 99.2, no corpus lower        |
+| **Structural literal** (`consolidate()`)               | a minority of two is a vocabulary when the majority spelling is a literal some other event keeps at that position — the log has already declared it text, so the repetition floor's job is done                                                                                                                              | GA 91.7 → 94.8, FTA 75.3 → 76.3, Proxifier GA 51.2 → 99.0, no corpus lower on GA                           |
+| **Adjacent outlier** (`consolidate()`)                 | a single sighting is a second event when its literal skeleton _contains_ the majority's (`LOGIN(uid=<NUM>)` ⊃ `(uid=<NUM>)`, `rhost=` ⊂ `rhost=<IP>`)                                                                                                                                                                        | GA 94.8 → 95.2, FTA 76.3 → 76.4, Linux GA 69.2 → 75.3                                                      |
+| **`LOGGER` mask**                                      | a subsystem id at the logger position is `com.<vendor>.` plus an all-lower-case entity, and the vendor is the namespace the event is filed under: `com.apple.icloud.fmfd.heartbeat:` → `com.apple.<*>:` — capitalised entities belong to `NAMESPACE`, and a bare one to `HOSTNAME`                                           | Mac PA 61.1 → 64.3, macro PA 85.8 → 86.0, GA and FTA flat, no other corpus matches the rule                |
+| **Event separation** (`consolidate()`)                 | a wildcard over a small vocabulary of _unmasked_ literals is a discriminator, not a value: the position is the only one that varies, so each spelling gets its own template                                                                                                                                                  | PA 74.4 → 78.1, FTA 69.0 → 71.1, OpenStack FTA 67.5 → 92.0, no corpus lower                                |
+| **`HTTP_TARGET` mask**                                 | `"GET /v2/… HTTP/1.1"` is one value plus a literal method; masking the span keeps `"GET` and binds target to protocol                                                                                                                                                                                                        | PA ±0.0, FTA +0.1, and it is a precondition for event separation on request lines                          |
+| **Key frame keeps its closing literal** (`keyFrame()`) | a token that Drain widened is reassembled as `key + <*> + closing literal` when every observation shares the literal — `(uid=<*>)` instead of `(uid=<*>` — and a remainder carrying another placeholder is a value with internal structure, so the frame is the key alone (`rhost=<*>`)                                      | PA 79.8 → 80.2, Linux PA 40.2 → 46.3, OpenSSH held at 92.8, no corpus lower                                |
+| **Trailing list separator** (`punctuationFrame()`)     | when every observation at a wildcarded position ends with the same `,` or `;`, that separator is structure and stays outside the wildcard — `package: <*>`,` — while a run that touches a placeholder is trimmed back to the delimiter after it                                                                              | PA 78.1 → 79.8, FTA 71.1 → 71.3, FGA 84.7 → 85.0, Windows PA 40.2 → 68.1, no corpus lower                  |
+| **Measured quantity** (`consolidate()` + `<+>`)        | a number followed by a unit is one value when the members spell the unit differently — `5.2 KB` against `93.0 B` — and a unit every member shares stays literal text, which is what keeps OpenStack's `memory <*> MB` intact                                                                                                 | PA 86.06 → 86.52, GA 95.09 → 95.56, FTA 76.48 → 76.80, Spark PA 88.1 → 95.5, fifteen corpora bit-identical |
+| **Framed run** (`RunTemplate`)                         | a run placeholder may carry the punctuation of the token it absorbed — `<+>,` — so a template narrower than its line still reads its line back and renders the annotation's `<*>,`                                                                                                                                           | precondition for the row above; self-consistency stays at 0 failures                                       |
+| **`COMPOSITE_ID` mask**                                | a scheduler entity id (`attempt_…_m_…`, `container_…`, `application_…`, `task_…`, `rdd_…`) is one value: the kind is its type, not the event's wording, and the oracle collapses the whole token 879 times out of 880 (`broadcast_…` joined the list in this release)                                                        | PA 80.2 → 82.5, FTA 71.3 → 73.4, Hadoop PA 66.4 → 85.2, Spark PA 70.0 → 88.1, no corpus lower              |
+| **`NAMESPACE` mask**                                   | a bundle id is `com.<vendor>.` plus the value: the vendor is the namespace the event is filed under and the entity is the value. Case decides what the token is — a Java package path is lower-case in its third label, a bundle id is not — and a three-label token is the whole value, so the entity must carry two labels | Mac PA 55.9 → 60.9, GA and FTA flat, macro PA 83.15 → 83.47, no corpus lower                               |
+| **`IP` reads a comma-joined run as one value**         | a proxy writes client and forwarder in one field (`10.11.21.132,10.11.10.1`), the annotation writes one `<*>`, and masking each address separately made two spellings of one event that Drain then merged into the wrong shape                                                                                               | PA 82.5 → 83.2, GA 83.5 → 86.4, OpenStack GA 53.4 → 100.0 on 208 lines, no corpus lower                    |
 
 Candidates that were measured and rejected, with the numbers kept so they are not retried:
 
@@ -315,24 +317,24 @@ Measured on the 16 corpora (`benchmark/token-ceiling.ts`, zero tokens, this rele
 | Dataset     |        PA | `token` ceiling | `run` ceiling | Headroom (`run` − PA) |
 | ----------- | --------: | --------------: | ------------: | --------------------: |
 | Mac         |     64.3% |           97.4% |         99.9% |            **35.6pp** |
-| Proxifier   |     52.5% |           52.6% |        100.0% |            **48.0pp** |
-| Linux       |     46.3% |           54.4% |         69.2% |            **22.9pp** |
+| Proxifier   |     52.5% |           52.6% |        100.0% |            **47.5pp** |
+| Linux       |     46.3% |           54.4% |         69.2% |            **22.8pp** |
 | Android     |     85.1% |           98.4% |        100.0% |                14.9pp |
 | Hadoop      |     85.3% |          100.0% |        100.0% |                14.7pp |
 | HealthApp   |     86.2% |          100.0% |        100.0% |                13.8pp |
 | Thunderbird |     86.3% |           97.6% |        100.0% |                13.7pp |
-| Spark       |     88.1% |           92.5% |        100.0% |                11.9pp |
+| Spark       |     95.5% |           92.5% |        100.0% |                 4.4pp |
 | BGL         |     94.2% |           99.7% |        100.0% |                 5.8pp |
 | HPC         |     94.5% |           99.7% |        100.0% |                 5.5pp |
 | OpenStack   |     97.4% |           49.1% |        100.0% |                 2.6pp |
 | Windows     |     98.6% |           99.7% |        100.0% |                 1.4pp |
 | Zookeeper   |     98.8% |           99.9% |        100.0% |                 1.2pp |
-| OpenSSH     |     99.3% |           99.9% |        100.0% |                 0.7pp |
+| OpenSSH     |     99.7% |           99.9% |        100.0% |                 0.3pp |
 | HDFS        |     99.9% |           99.9% |        100.0% |                 0.1pp |
 | Apache      |    100.0% |          100.0% |        100.0% |                 0.0pp |
-| **Macro**   | **86.1%** |       **90.1%** |     **98.1%** |            **12.0pp** |
+| **Macro**   | **86.5%** |       **90.1%** |     **98.1%** |            **11.5pp** |
 
-OpenStack reads above its `token` ceiling, and that is not a contradiction: its annotation writes
+OpenStack and Spark read above their `token` ceiling, and that is not a contradiction: its annotation writes
 one `<*>` for `10.11.10.1 - - [date]`, a span of four tokens, and the engine's `HTTP_TARGET` rule
 already collapses it. The `token` ceiling is a bound for a parser that cannot collapse; it is kept in
 the table because the distance between the two ceilings prices a collapse mechanism per corpus.
@@ -426,6 +428,41 @@ Three things about the result are worth recording, because two of them are refus
   wildcards). Three wrong templates cost more PTA than one. The trade stays because the partition
   is the precondition for the strings to be fixable, and it is listed as open work rather than
   absorbed.
+
+### A quantity is one value
+
+Spark's last 149 wrong lines were one field: `(estimated size 5.2 KB, free 5.2 KB)`, which the
+annotation writes `(estimated size <*>, free <*>)`. Three answers were needed at once, and only one
+of them was about rare spellings:
+
+| Question                                               | Answer                                                                                                    | Worth on Spark                          |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| is `broadcast_9_piece0` one value or a prefix + value? | one value — the annotation collapses it **74 times out of 74**, as it does for `rdd_…`, `task_…`, `job_…` | precondition (alone: GA −1.8, FTA +1.8) |
+| is `bytes` / `values` a vocabulary or noise?           | a vocabulary, and now the only closed one in the cluster, so the existing rule separates it               | precondition                            |
+| is `5.2 KB` a number and a word, or one quantity?      | one quantity, because **the members spell its unit differently** — `5.2 KB` against `93.0 B`              | **PA +7.4, GA +7.5, FTA +5.2**          |
+
+The quantity rule is licensed by the variation itself, and that licence is what keeps it from
+eating a literal: OpenStack writes `memory <*> MB, disk <*> GB` on 168 lines and no cluster of it
+ever spells a unit two ways, so nothing there is read away. Once one quantity in a cluster drifts,
+the sibling quantity that happens to hold kilobytes on every line (`free 317.1 KB)`) is the same
+field with an unlucky sample, and is read the same way.
+
+The mechanism is a run, not a wider token: the field is _narrower_ than the line, so the value and
+its unit become one `<+>` that carries the unit's punctuation — `size <+>,` abstracts to `size <*>,`,
+which is the annotation's own notation. Two details were paid for:
+
+- **A run may carry a frame.** `RunTemplate` compiles `<+>,` as "a span whose last character is a
+  comma", so the template both reads its own line back (the self-consistency gate stayed at zero
+  failures) and renders the string scoring reads. Without the frame the template is `size <*> free`
+  — one character from the annotation, and wrong.
+- **A run template is never rewritten from per-line evidence.** Collapse answers the same question
+  for a whole family, and its positions do not map onto a line's tokens. Re-expanding it from a
+  cluster record put Proxifier's 947-line close event back to its per-width templates: GA 99.0 →
+  51.6, caught by the same round's measurement rather than by a test.
+
+Spark now reads **GA 99.5% / PA 95.5% / FTA 66.7%** (from 93.8 / 88.1 / 59.7). Its `PA` is above the
+`token` ceiling of 92.5% and below the `run` ceiling of 100.0%, which is the same lesson doc 32
+records for OpenStack: the ceiling is a property of the notation, not of the parser.
 
 ## Reproducing a published number
 

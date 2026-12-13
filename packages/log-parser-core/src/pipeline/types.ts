@@ -166,6 +166,19 @@ export interface PipelineLayerConfig {
      * no corpus lower (Proxifier GA 3.9 → 51.2 on its own). Deterministic and free.
      */
     readonly spanCollapse: { readonly enabled: boolean };
+    /**
+     * Read a number followed by a unit as one value, when the unit varies.
+     *
+     * `5.2 KB` is what the field holds, and the annotation writes it as one wildcard that
+     * keeps the comma — `(estimated size <*>, free <*>)`. The unit only proves it belongs
+     * to the number when the cluster's members disagree about it: a unit every member
+     * spells the same way is a literal the event keeps (OpenStack's `memory <*> MB`), and
+     * reading it away costs 168 lines. Measured over 16 corpora: **GA 95.09 → 95.56, PA
+     * 86.06 → 86.52, FTA 76.48 → 76.80**, fifteen corpora bit-identical and Spark — the
+     * only corpus where a unit drifts — at GA 92.0 → 99.5, PA 88.1 → 95.5, FTA 61.5 →
+     * 66.7. Deterministic and free.
+     */
+    readonly measuredUnits: { readonly enabled: boolean };
     readonly drain?: {
       readonly engine: string;
       readonly simTh: number;
@@ -315,6 +328,9 @@ export function defaultPipelineConfig(): PipelineLayerConfig {
       // wildcard is split once per rendered width, and grouping accuracy — the metric the
       // published leaderboard ranks on — is what pays. Measured: no corpus lower.
       spanCollapse: { enabled: true },
+      // On by default: a quantity the members spell with different units is one value,
+      // and no corpus pays for it — the licence requires the variation.
+      measuredUnits: { enabled: true },
       drain: {
         engine: 'Drain',
         // Measured over all 16 Loghub-2.0 corpora (macro FTA): 0.4 → 61.8,

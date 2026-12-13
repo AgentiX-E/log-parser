@@ -14,6 +14,7 @@ import {
   countRunTokens,
   hasRunToken,
   isRunToken,
+  runFrameOf,
 } from '../../src/templating/RunTemplate.js';
 
 describe('run token predicates', () => {
@@ -32,6 +33,21 @@ describe('run token predicates', () => {
   it('counts every run, including repeats', () => {
     expect(countRunTokens(`${RUN_TOKEN} x ${RUN_TOKEN} ${RUN_TOKEN}`)).toBe(3);
     expect(countRunTokens('x <*> y')).toBe(0);
+  });
+
+  it('reads a run that carries a frame as a run', () => {
+    // The frame is the punctuation the absorbed token brought with it: `<*>,` is what
+    // the annotation writes for a quantity field, and `<+>,` is the only template token
+    // that can both absorb two tokens and keep the comma.
+    expect(hasRunToken('size <+>, free <+>)')).toBe(true);
+    expect(countRunTokens('size <+>, free <+>)')).toBe(2);
+    expect(runFrameOf('<+>,')).toEqual({ prefix: '', suffix: ',' });
+    expect(runFrameOf('<+>')).toEqual({ prefix: '', suffix: '' });
+    expect(runFrameOf('<*>,')).toBeNull();
+  });
+
+  it('does not read a malformed placeholder as a framed run', () => {
+    expect(runFrameOf(`<*${RUN_TOKEN}>`)).toBeNull();
   });
 });
 
@@ -94,6 +110,16 @@ describe('RunTemplate matching', () => {
     const template = new RunTemplate('<NOT_A_PLACEHOLDER> here');
     expect(template.matches('<NOT_A_PLACEHOLDER> here')).toBe(true);
     expect(template.matches('anything here')).toBe(false);
+  });
+
+  it('keeps the frame of the token a run absorbed', () => {
+    // Spark's quantity field: the run covers the number and the unit, and the comma the
+    // unit brought with it stays. Absorbing `5.2 KB` into a bare `<+>` would write
+    // `size <*> free`, which is one character away from the annotation and still wrong.
+    const template = new RunTemplate('(estimated size <+>, free <+>)');
+    expect(template.matches('(estimated size 5.2 KB, free 5.2 KB)')).toBe(true);
+    expect(template.matches('(estimated size 93.0 B, free 317.1 KB)')).toBe(true);
+    expect(template.matches('(estimated size 5.2 KB free 5.2 KB)')).toBe(false);
   });
 
   it('keeps literal punctuation attached to a wildcard', () => {

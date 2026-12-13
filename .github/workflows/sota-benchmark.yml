@@ -131,6 +131,17 @@ jobs:
             --out benchmark/results/event-evidence.json \
             --md benchmark/results/event-evidence.md
 
+      # The quantity rule, priced against the engine with it switched off. It is the
+      # one switch in this round that changes what a cluster *is*, so the ablation is
+      # the only honest way to state its worth.
+      - name: Measured-units ablation
+        run: |
+          npx tsx benchmark/loghub-benchmark.ts \
+            --datasets all \
+            --systems engine,engine-no-units \
+            --out benchmark/results/measured-units.json \
+            --md benchmark/results/measured-units.md
+
       # A template that a member of its own cluster contradicts is not a shape of
       # that event. Zero tokens, and it fails the job rather than reporting a
       # number: the two stages that write templates from evidence (frame
@@ -169,7 +180,7 @@ jobs:
       - name: Publish job summary
         if: always()
         run: |
-          for report in deterministic masking-ablation span-collapse event-evidence self-consistency pa-diagnosis token-ceiling; do
+          for report in deterministic masking-ablation span-collapse event-evidence measured-units self-consistency pa-diagnosis token-ceiling; do
             if [ -f "benchmark/results/$report.md" ]; then
               cat "benchmark/results/$report.md" >> "$GITHUB_STEP_SUMMARY"
               echo '' >> "$GITHUB_STEP_SUMMARY"

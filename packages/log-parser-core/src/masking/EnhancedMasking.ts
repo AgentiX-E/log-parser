@@ -130,8 +130,9 @@ export const BLOCK_ID_MASK = new MaskingInstruction(String.raw`\b(blk_[-\d]+)\b`
  * Scheduler entity id: `attempt_1635735334421_0001_m_000000_0`, `container_…_01_000002`.
  *
  * A composite id is one value, and the annotation says so: across the 16 corpora the
- * nine kind prefixes below appear 806 times where input and oracle tokenise alike, and
- * the oracle collapses the whole token **805 times** (474/475 Hadoop, 332/332 Spark).
+ * ten kind prefixes below appear 880 times where input and oracle tokenise alike, and
+ * the oracle collapses the whole token **879 times** (474/475 Hadoop, 332/332 Spark,
+ * 74/74 for the `broadcast` kind added in v3.19).
  * Masking only the digits left a template that no annotation contains:
  *
  * ```text
@@ -158,7 +159,7 @@ export const BLOCK_ID_MASK = new MaskingInstruction(String.raw`\b(blk_[-\d]+)\b`
  * `BLOCK_ID` owns it, and two rules for one shape would drift.
  */
 export const COMPOSITE_ID_MASK = new MaskingInstruction(
-  String.raw`(?<![\w-])((?:attempt|appattempt|container|application|task|job|rdd|stage|executor)_(?=[\w-]*\d)[\w-]+)(?![\w-])`,
+  String.raw`(?<![\w-])((?:attempt|appattempt|container|application|broadcast|task|job|rdd|stage|executor)_(?=[\w-]*\d)[\w-]+)(?![\w-])`,
   'COMPOSITE_ID',
 );
 

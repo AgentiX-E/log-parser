@@ -298,6 +298,19 @@ describe('COMPOSITE_ID', () => {
     expect(mask('Found block rdd_12_45 locally')).toBe('Found block <COMPOSITE_ID> locally');
   });
 
+  it('collapses a broadcast variable and the block that carries a piece of it', () => {
+    // Spark names a broadcast's pieces `<broadcast>_<id>_piece<n>`, and the annotation
+    // collapses the whole token — 74 of 74 in the corpus. Without the kind, the masker
+    // leaves `broadcast_<NUM>_piece0`, which no annotation contains, and the block id
+    // lands in a different cluster from the `rdd_…` spelling of the same event.
+    expect(mask('Block broadcast_9_piece0 stored as bytes in memory')).toBe(
+      'Block <COMPOSITE_ID> stored as bytes in memory',
+    );
+    expect(mask('Block broadcast_9 stored as values in memory')).toBe(
+      'Block <COMPOSITE_ID> stored as values in memory',
+    );
+  });
+
   it('runs before the numeric rules so no fragment of the id survives', () => {
     // `NUM` last is what the whole chain depends on; if COMPOSITE_ID sat after it,
     // the digits would already be placeholders and the prefix would be stranded.

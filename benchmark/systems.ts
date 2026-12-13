@@ -171,6 +171,14 @@ export interface SystemOptions {
     readonly alternativeText?: boolean;
     readonly structuralLiteral?: boolean;
   };
+  /**
+   * Whether a quantity's unit is read as part of its value.
+   *
+   * Only the ablation sets this to `false`: how the masking chain tokenises `5.2 KB` is
+   * the one switch in this round that changes what a cluster *is*, and its price is
+   * measured against the cluster evidence that licenses it.
+   */
+  readonly measuredUnits?: boolean;
 }
 
 /** Token and call accounting for one corpus run. */
@@ -251,6 +259,7 @@ export function engineSystem(
               ...options.eventSeparation,
             },
             spanCollapse: { enabled: options.spanCollapse ?? true },
+            measuredUnits: { enabled: options.measuredUnits ?? true },
           },
         },
       });
@@ -270,6 +279,7 @@ export const SYSTEM_IDS = [
   'engine-no-collapse',
   'engine-strict-minority',
   'engine-strict-outlier',
+  'engine-no-units',
   'engine+llm',
 ] as const;
 
@@ -372,6 +382,19 @@ export function buildSystems(
             'deterministic',
             FULL_SWITCHES,
             { ...options, spanCollapse: false },
+          ),
+        );
+        break;
+      case 'engine-no-units':
+        // The 3.12 ablation: a quantity keeps its unit as literal text, so `5.2 KB` stays
+        // two tokens and the annotation's one wildcard cannot be reached.
+        systems.push(
+          engineSystem(
+            'engine-no-units',
+            'log-parser (unit kept literal)',
+            'deterministic',
+            FULL_SWITCHES,
+            { ...options, measuredUnits: false },
           ),
         );
         break;
