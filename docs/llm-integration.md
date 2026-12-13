@@ -263,6 +263,14 @@ const pipeline = new LogParserPipeline({
 `ModelRouter` chooses per batch, and per-model token usage is reported in
 `stats.modelStats`, so the split is measurable rather than assumed.
 
+**Measured, and the table above is a hypothesis it did not confirm.** On Android — 2,000 lines,
+one corpus, the same pipeline — replacing `deepseek-chat` with `deepseek-reasoner` moved FTA from
+51.8% to 49.7% while deterministic stays at 66.7%, at **185,137 tokens per 1,000 lines** (13×, and
+19 minutes of wall clock against 43 seconds for four corpora on the chat model). The interface is
+provider-agnostic and the contract holds; what the reasoning model cannot do is fix a mechanism
+whose only admissible move — widening — merges events. A stronger model does not buy a better
+answer when the answer that would help is the one the safety gate refuses.
+
 ### What a reasoning endpoint actually does differently
 
 A reasoning model is not a slower chat model, and the differences are all at the wire, not

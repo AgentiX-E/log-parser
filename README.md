@@ -179,9 +179,14 @@ package ships with. The last readback, on the four corpora the hybrid job covers
 
 | System                    |    GA |    PA |   FTA | tokens/1k |   $/1k |
 | ------------------------- | ----: | ----: | ----: | --------: | -----: |
-| deterministic data plane  | 65.6% | 68.9% | 69.1% |         0 |     $0 |
-| hybrid, with partitioning | 62.7% | 58.0% | 58.2% |    12,482 | $0.006 |
-| hybrid, partitioning off  | 65.6% | 68.9% | 69.1% |     5,124 | $0.002 |
+| deterministic data plane  | 65.8% | 76.2% | 70.0% |         0 |     $0 |
+| hybrid, with partitioning | 62.9% | 65.3% | 60.2% |    13,939 | $0.0067 |
+| hybrid, partitioning off  | 65.8% | 76.2% | 70.0% |     5,189 | $0.0025 |
+
+A reasoning model does not change the sign. On Android, `deepseek-reasoner` scores 49.7% FTA
+against the deterministic 66.7% while spending **185,137 tokens per 1,000 lines** — thirteen times
+the chat model's budget and nineteen minutes for 2,000 lines — because the deficit is in the
+mechanism, not in the model's ability: adoption may only widen, and widening merges events.
 
 With partitioning off the model is still called, and every answer leaves the score exactly where it
 was: adoption now refuses anything that would narrow a template, so the safety gate is what turns a
