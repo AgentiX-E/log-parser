@@ -224,10 +224,19 @@ Two mechanisms produced that, both deterministic and both measured one at a time
 | **`COMPOSITE_ID` mask**                                | a scheduler entity id (`attempt_…_m_…`, `container_…`, `application_…`, `task_…`, `rdd_…`) is one value: the kind is its type, not the event's wording, and the oracle collapses the whole token 879 times out of 880 (`broadcast_…` joined the list in this release)                                                        | PA 80.2 → 82.5, FTA 71.3 → 73.4, Hadoop PA 66.4 → 85.2, Spark PA 70.0 → 88.1, no corpus lower              |
 | **`NAMESPACE` mask**                                   | a bundle id is `com.<vendor>.` plus the value: the vendor is the namespace the event is filed under and the entity is the value. Case decides what the token is — a Java package path is lower-case in its third label, a bundle id is not — and a three-label token is the whole value, so the entity must carry two labels | Mac PA 55.9 → 60.9, GA and FTA flat, macro PA 83.15 → 83.47, no corpus lower                               |
 | **`SEQUENCE` mask**                                    | eight or more tokens sharing a `letters+digits` prefix are one value — a list is a field, not wording — which turns Thunderbird's 123-token resolution failure into the single `<*>` its oracle writes                                                                                                                        | PA 87.09 → 87.20, PTA 78.15 → 78.84, FTA 78.43 → 78.85, Thunderbird PA 88.6 → 90.3 / FTA 56.6 → 63.1     |
+| **`NUMBER_LIST` mask**                                 | a `#`-joined list of numbers after an unspaced `key=` is one field, not a number and a separator: HealthApp writes six numbers where its annotation has one wildcard, and no six-token template can ever equal `<*>`                                                                                                          | PA 87.20 → 87.95, FTA 78.85 → 78.93, HealthApp PA 86.2 → 98.3 / FTA 78.7 → 80.0, fifteen corpora bit-identical |
 | **Sibling vocabulary** (`generalizeSiblings()`)        | a family of one- or two-line spellings of one sentence is a field the masker missed, so the templates merge into the one event the annotation writes (`removing chargen` / `removing daytime` → `removing <*>`)                                                                                                              | GA 95.61 → 95.66, PA 87.04 → 87.09, FTA 78.03 → 78.43, Zookeeper FTA 82.4 → 86.6, Thunderbird +0.8/+0.8/+2.4 |
 | **`IP` reads a comma-joined run as one value**         | a proxy writes client and forwarder in one field (`10.11.21.132,10.11.10.1`), the annotation writes one `<*>`, and masking each address separately made two spellings of one event that Drain then merged into the wrong shape                                                                                               | PA 82.5 → 83.2, GA 83.5 → 86.4, OpenStack GA 53.4 → 100.0 on 208 lines, no corpus lower                    |
 
 Candidates that were measured and rejected, with the numbers kept so they are not retried:
+
+- **A blanket `key=value` field rule** (any value holding a punctuation is one value). It buys the
+  largest grouping jump measured so far — GA 95.66 → 97.05, Linux alone +18.6 — and loses parsing
+  to pay for it: PA 87.20 → 86.33, FTA 78.85 → 79.00, Linux −16.50 (a pure cluster makes
+  `user=root` a literal, and the old template had been accidentally right), Android −9.90 (its
+  annotation keeps `ready=true` and `force=false` as event text), HealthApp +12.35. The
+  unrestricted form — no punctuation required — is worse still: PA 83.93, FTA 77.67, OpenSSH −25.10.
+  What shipped is the `#`-list only — see _A field is not a token_.
 
 - **Partial separation** (separate the spellings that clear the floor, leave the rare one on the
   wildcard). HPC motivated it: its interface name is spelled 45, 44 and 2 times, the floor refuses
@@ -566,6 +575,42 @@ It has to run at the head of the chain, beside `URI` and `HTTP_TARGET`, because 
 can reassemble a span: a rule that rewrites one member at a time leaves `an<NUM> an<NUM> …`, and the
 list is gone. Measured: **PA 87.09 → 87.20, PTA 78.15 → 78.84, FTA 78.43 → 78.85**, Thunderbird
 PA 88.6 → 90.3 and FTA 56.6 → 63.1, parsed templates 183 → **152 against an oracle of 149**.
+
+### A field is not a token
+
+The tokenizer decides what a field is, and it decides by punctuation: `key=value` is two tokens,
+`a##b` is five, `com.apple.X` is one. The annotation decides the opposite way — by *role* — and the
+two disagree exactly where a field is wider than a token. HealthApp writes the same list twice:
+
+```text
+setTodayTotalDetailSteps=1514038440000##7007##548365##8661##12361##27173954
+  oracle  setTodayTotalDetailSteps=<*>                 ← the field is one value
+  tokens  setTodayTotalDetailSteps= <NUM> ## <NUM> ##  ← six values, five literals
+
+getTodayTotalDetailSteps = 1514038440000##7007##548365##8661##12361##27173954
+  oracle  getTodayTotalDetailSteps = <*>##<*>##<*>##<*>##<*>##<*>   ← the opposite reading
+```
+
+So the rule cannot be "a value is a field". Three versions were built and measured, and the two that
+lost are the interesting ones:
+
+| Version                                                                  | What it claims                                        | Measurement                                                                                                                                                                  |
+| ------------------------------------------------------------------------ | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| any unspaced `key=value`, whatever the value holds                        | every field, including bare words                     | macro **PA 87.20 → 83.93, FTA 78.85 → 77.67**, GA 95.66 → 95.85: HealthApp +12.50pp, OpenSSH −25.10 (`tty=ssh`, `user=root` are event text there), Linux −17.60, Android −21.65                                                              |
+| the same, but the value must hold a punctuation (bare words excluded)     | structured values only                                | macro **GA 95.66 → 97.05, PA 87.20 → 86.33, FTA 78.85 → 79.00**: HealthApp +12.35, Linux −16.50 (`user=root` became a literal once the better grouping made the cluster pure), Android −9.90 (`ready=true`, `force=false` are event text) |
+| any unspaced `key=value` whose value is not a bare word (booleans, `tty=ssh`, `null` excluded) | the same, minus stable flags | same trade at a smaller size: GA +1.15, PA −0.90, FTA +0.15 (79.00) — still a parsing regression, so still refused                                                              |
+| **a `#`-joined run of numbers immediately after `=`**                     | the one shape both sides agree on                     | **PA 87.20 → 87.95**, FTA 78.85 → 78.93, HealthApp PA 86.2 → 98.3, **fifteen corpora bit-identical**                                                                          |
+
+Two boundaries in the shipped rule are load-bearing, and both are the corpus's own syntax rather than
+a threshold. The `=` must be unspaced — the spaced form above is the annotation's other reading, and
+dropping the anchor costs HealthApp **2.67pp of FTA** (78.67 → 76.00) while gaining nothing on the
+241 lines the rule still fixes. And the run must be the whole field — a `#` on either side refuses
+it, so Thunderbird's `relay=#<IP>#@localhost`, where `#` frames one value instead of joining a list,
+keeps its delimiters.
+
+The conclusion is the one the ceiling measurement keeps reaching: the annotation masks a field by its
+role, and a masker that runs before the corpus is seen cannot read a role. What it *can* read is
+syntax, and the only syntax worth claiming is one where both readings agree.
 
 ### A batch answers like a reader does
 

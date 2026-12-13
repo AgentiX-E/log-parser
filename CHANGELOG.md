@@ -4,6 +4,19 @@
 
 ### Added
 
+- **`NUMBER_LIST` mask: a `#`-joined run of numbers is one field.** HealthApp writes
+  `setTodayTotalDetailSteps=1514038440000##7007##548365##8661##12361##27173954` and annotates one
+  `<*>` for the whole field, but the chain produced `<NUM>##<NUM>##…` — six values and five
+  literals, a template that can never equal the annotation's. `##` is a list separator, the same
+  evidence `MAC` reads from `:` and `UUID` from `-`, so the run is claimed as one value before
+  `NUM` can split it. Worth **PA 87.20 → 87.95, FTA 78.85 → 78.93**, HealthApp PA 86.2 → 98.3 /
+  FTA 78.7 → 80.0, with fifteen corpora bit-identical and none lower. Two wider versions of the
+  same idea — *any* `key=value` field — were built and rejected on measurement (PA 86.33 and 83.93
+  against 87.20): the annotation masks a field by its role, and a masker that runs before the
+  corpus is seen cannot read a role. The `=` anchor is load-bearing for the same reason: the spaced
+  form `key = 1514…##7007##…` is annotated the opposite way, and dropping the anchor costs 2.67pp
+  of HealthApp FTA while gaining nothing.
+
 - **`SEQUENCE` mask: a list of numbered siblings is one value.** Thunderbird names a failed
   resolution with the whole namespace it tried — `an14 an15 … an128`, 123 tokens — and annotates
   one `<*>` for all 34 lines. No token-shaped rule could claim the span: each member is

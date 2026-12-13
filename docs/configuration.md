@@ -52,8 +52,10 @@ const pipeline = new LogParserPipeline({
 > `disableMasking` are then ignored.
 >
 > **Order is part of the policy.** The chain runs
-> `URI → HTTP_TARGET → SEQUENCE → PATH → IP → NAMESPACE → LOGGER → BLOCK_ID → COMPOSITE_ID → BRACKET_ID → UUID → MAC → EMAIL → HEX → HOSTNAME → HOSTNAME (hyphenated) → DECIMAL → BYTE_AMOUNT → NUM`.
-> `URI` must stay first: it claims everything after a `scheme://` as one value, and once `PATH`,
+> `NUMBER_LIST → URI → HTTP_TARGET → SEQUENCE → PATH → IP → NAMESPACE → LOGGER → BLOCK_ID → COMPOSITE_ID → BRACKET_ID → UUID → MAC → EMAIL → HEX → HOSTNAME → HOSTNAME (hyphenated) → DECIMAL → BYTE_AMOUNT → NUM`.
+> `NUMBER_LIST` is first because it claims a whole field: `setTodayTotalDetailSteps=1514…##7007##…`
+> is one value in the annotation, and after `NUM` has run it is `<NUM>##<NUM>##…` — a span no later
+> rule can reassemble. `URI` must stay first among the address rules: it claims everything after a `scheme://` as one value, and once `PATH`,
 > `IP` or `NUM` has run, those pieces cannot be put back together — `hdfs://10.10.34.11:9000/x`
 > becomes `hdfs://<IP>:<NUM>/x` while the annotation writes `hdfs://<*>`. `HTTP_TARGET` must stay
 > ahead of `PATH` for the same reason one level down: it claims a request target together with its
@@ -261,7 +263,7 @@ not leave the cache looking at text the templates were never built from.
 ### Placeholders come from the masking chain
 
 A typed placeholder exists because the chain emitted it: `IP`, `NAMESPACE`, `LOGGER`, `BLOCK_ID`, `COMPOSITE_ID`,
-`BRACKET_ID`, `HEX`, `HOSTNAME`, `NUM`, `PATH`, `UUID`, `EMAIL`, `URI`, `MAC`, `SEQUENCE`. That vocabulary is the authority for three things
+`BRACKET_ID`, `HEX`, `HOSTNAME`, `NUM`, `PATH`, `UUID`, `EMAIL`, `URI`, `MAC`, `SEQUENCE`, `NUMBER_LIST`. That vocabulary is the authority for three things
 at once — how a template is abstracted for scoring, how it is compiled into a matcher, and
 whether a model answer may be written into a cluster. A custom chain therefore needs no code
 change:

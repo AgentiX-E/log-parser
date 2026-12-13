@@ -102,6 +102,10 @@ const PLACEHOLDER_PATTERNS: Readonly<Record<string, string>> = {
   // `SEQUENCE` masking rule. It reaches a template as one token, and the pattern is the
   // same run the rule matches so that a member line validates against it.
   SEQUENCE: String.raw`[A-Za-z]{2,}\d+(?:\s+[A-Za-z]{2,}\d+){7,}`,
+  // A `#`-joined list of numbers read as one field, produced by the `NUMBER_LIST` masking
+  // rule. The pattern is the run the rule matches, so a member line validates against the
+  // placeholder its own template carries.
+  NUMBER_LIST: String.raw`[0-9]+(?:#+[0-9]+)+`,
   // `0x`-prefixed, or at least four hex digits with a letter in them. The letter
   // requirement is what keeps a plain decimal from being read as hex — without it a
   // seven-digit value and a nine-digit value in two lines of one event would be typed

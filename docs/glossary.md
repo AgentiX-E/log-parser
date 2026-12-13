@@ -63,6 +63,12 @@ floor and the requirement that the merged template keeps a literal.
 (`an14 an15 … an128`). It is one value, claimed by the masking chain as a single `SEQUENCE`
 token, because no token-shaped rule can express a field that is 115 tokens wide.
 
+**Number list** — a `#`-joined run of numbers in the value of an unspaced `key=` field
+(`setTodayTotalDetailSteps=1514…##7007##…`). The separator joins a list, the way `:` joins a MAC,
+so the run is one value; the tokenizer would otherwise read six numbers and five literals where the
+annotation has one wildcard. The anchor is the corpus's own syntax: the *spaced* form
+(`key = 1514…##7007##…`) is a different annotation and keeps its per-number wildcards.
+
 **Grouping accuracy** — did lines that belong together end up together, and only those?
 Distinct from parsing accuracy, and they fail independently.
 

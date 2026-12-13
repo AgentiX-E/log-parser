@@ -476,6 +476,48 @@ export const NUM_MASK = new MaskingInstruction(
 );
 
 /**
+ * A field written as a `#`-joined list of numbers: `1514038440000##7007##548365##…`.
+ *
+ * Every rule below this one answers "what kind of value is this", and each of them is
+ * narrower than the field it sits in. That is the right question for a token and the
+ * wrong one for a log: HealthApp writes
+ *
+ * ```text
+ * setTodayTotalDetailSteps=1514038440000##7007##548365##8661##12361##27173954
+ * oracle  setTodayTotalDetailSteps=<*>              ← the field is the value
+ * without setTodayTotalDetailSteps=<NUM>##<NUM>##…  ← six values and five literals
+ * ```
+ *
+ * and no template built from six tokens can ever equal the one the annotation wrote.
+ * The separator is what licenses the coarser reading: `##` is a list delimiter, the
+ * same evidence `MAC` reads from `:` and `UUID` from `-`, and a run of numbers joined
+ * by it is one list rather than a number, a separator and another number.
+ *
+ * Two boundaries are load-bearing, and both were measured:
+ *
+ * - **the run must start at a `=`,** because the corpus writes the same list twice in
+ *   two syntaxes. `getTodayTotalDetailSteps = 1514…##7007##…` has spaces around its
+ *   `=`, and *that* annotation splits the list (`<*>##<*>##…`). Dropping the anchor
+ *   makes the rule claim both and costs HealthApp 2.67pp of FTA (78.67 → 76.00) to
+ *   gain nothing on the 241 lines it still fixes.
+ * - **the whole field must be the list.** The lookbehind refuses a `#` on either side
+ *   and the lookahead refuses a word character, so Thunderbird's `relay=#<IP>#@host`
+ *   — where `#` frames a value instead of joining one — is untouched.
+ *
+ * The wider rule this started as, *any* `key=value` whose value holds a punctuation,
+ * was measured across 16 corpora and rejected: macro GA 95.66 → 96.99, but PA
+ * 87.20 → 86.30 and FTA 78.85 → 78.98 held flat by +12.35pp on HealthApp against
+ * −16.50pp on Linux (its `user=root` became a literal once the better grouping made
+ * the cluster pure) and −9.90pp on Android (whose annotation keeps `ready=true` and
+ * `force=false` as event text). The annotation masks a field by its *role*, not by
+ * its shape, and a masker that runs before the corpus is seen cannot read a role.
+ */
+export const NUMBER_LIST_MASK = new MaskingInstruction(
+  String.raw`(?<==)[0-9]+(?:#+[0-9]+)+(?![\w#])`,
+  'NUMBER_LIST',
+);
+
+/**
  * The masking policy used whenever extended masking is requested.
  *
  * Frozen so that a caller cannot reorder it at runtime and silently reproduce the
@@ -493,6 +535,10 @@ export const NUM_MASK = new MaskingInstruction(
  * without PII is the wrong trade.
  */
 export const ENHANCED_MASKING_INSTRUCTIONS: readonly MaskingInstruction[] = Object.freeze([
+  // A field's span, claimed before any rule can split it: `NUM` would leave
+  // `…=1514…##7007##…` as six values and five literals, and no later rule can put a
+  // span back together once it has been cut.
+  NUMBER_LIST_MASK,
   URI_MASK,
   HTTP_TARGET_MASK,
   SEQUENCE_RUN_MASK,

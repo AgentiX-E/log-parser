@@ -26,6 +26,7 @@ import {
   HOST_PORT_MASK,
   HYPHEN_HOST_MASK,
   IP_MASK,
+  NUMBER_LIST_MASK,
   NUM_MASK,
   PATH_MASK,
   SYSLOG_NUM_MASK,
@@ -54,6 +55,7 @@ describe('instruction order', () => {
     // `SEQUENCE` sits beside `URI` for the same reason: both claim a span wider than a
     // token, and no later rule can reassemble one.
     expect(ENHANCED_MASKING_INSTRUCTIONS.map((instruction) => instruction.maskName)).toStrictEqual([
+      'NUMBER_LIST',
       'URI',
       'HTTP_TARGET',
       'SEQUENCE',
@@ -573,6 +575,36 @@ describe('SEQUENCE', () => {
     // consume each other's evidence: the address keeps its span, the list keeps its own.
     const run = Array.from({ length: 8 }, (_, index) => `aa${index + 1}`).join(' ');
     expect(mask(`load hdfs://10.0.0.1/x ${run} sent`)).toBe('load hdfs://<URI> <SEQUENCE> sent');
+  });
+});
+
+describe('NUMBER_LIST', () => {
+  it('reads a `#`-joined list of numbers as one field', () => {
+    // HealthApp writes the same field twice in two syntaxes, and the annotation treats
+    // them differently: this one is one wildcard, the spaced form below is one wildcard
+    // per number.
+    expect(NUMBER_LIST_MASK.maskName).toBe('NUMBER_LIST');
+    expect(
+      mask('setTodayTotalDetailSteps=1514038440000##7007##548365##8661##12361##27173954'),
+    ).toBe('setTodayTotalDetailSteps=<NUMBER_LIST>');
+  });
+
+  it('leaves the spaced form to the narrower rules', () => {
+    // `getTodayTotalDetailSteps = <*>##<*>##…` is what the oracle writes here, so the
+    // anchor is the log's own syntax: no space on either side of the `=`.
+    expect(mask('getTodayTotalDetailSteps = 1514038440000##7007##548365')).toBe(
+      'getTodayTotalDetailSteps = <NUM>##<NUM>##<NUM>',
+    );
+  });
+
+  it('leaves a `#` that frames a value instead of joining one', () => {
+    // Thunderbird writes `relay=#<IP>#@localhost`: the `#` are delimiters around one
+    // value, not a list separator, and the oracle keeps them literal.
+    expect(mask('…, relay=#10.0.0.1#@localhost')).toBe('…, relay=#<IP>#@localhost');
+  });
+
+  it('leaves a single `#` and a single number alone', () => {
+    expect(mask('channel #7 is up')).toBe('channel #<NUM> is up');
   });
 });
 
