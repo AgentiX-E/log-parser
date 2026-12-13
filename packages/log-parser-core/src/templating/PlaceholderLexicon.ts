@@ -100,6 +100,16 @@ const PLACEHOLDER_PATTERNS: Readonly<Record<string, string>> = {
   NUM: String.raw`[+-]?(?:\d+(?:[.,]\d+)*|\.\d+)`,
   /** The generic wildcard. Every other placeholder is a refinement of this one. */
   '*': String.raw`\S+`,
+  /**
+   * The run placeholder: one or more contiguous tokens.
+   *
+   * Registered here so that it *abstracts* to `<*>` — the annotation has no notation for
+   * "a wildcard over several tokens", and the abstract form is what scoring reads. The
+   * pattern is its minimum on purpose: every regex-based gate then under-reads a run,
+   * which refuses a write it could have made rather than one it should not have. The full
+   * range is matched by `RunTemplate`, which walks tokens instead of backtracking.
+   */
+  '+': String.raw`\S+`,
 
   // ── Emitted only by callers or model answers ──
   HOST_PORT: String.raw`[\w][\w.-]*\.[\w.-]+:\d+`,

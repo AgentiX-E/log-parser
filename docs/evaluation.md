@@ -349,13 +349,41 @@ Proxifier (48.0), Mac (35.6) and Linux (22.9). They fail for two different reaso
 work splits:
 
 - **Collapse.** Proxifier is entirely this: 9 clusters of one event, split by whether a byte count is
-  repeated in parentheses and whether a lifetime is `<1 sec` or `00:01`. Merging them is worth 48pp
-  of PA on that corpus and, because `GA` reads the partition rather than the string, **96pp of GA**
-  (3.9% → ~100%) — 6pp of macro grouping, which is the metric the published leaderboard leads on.
+  repeated in parentheses and whether a lifetime is `<1 sec` or `00:01`.
 - **Typing.** Mac is the opposite: its two ceilings differ by 2.5pp, so collapse buys almost nothing
   and 33.1pp of token-level typing is owed. The families are the emitting class (`IO80211AWDLPeerManager::`,
   `AirPort_Brcm43xx::`) and the sandbox subsystem (`com.apple.Addres(…)`), all of which the
   annotation masks as `<*>` and none of which varies inside the 2,000-line sample.
+
+### What closing the run gap left
+
+The collapse mechanism is built (`SpanCollapse`, `<+>`). It is measured the way every other
+mechanism in this project is measured — as an ablation of one switch against the same engine
+(`npx tsx benchmark/loghub-benchmark.ts --systems engine,engine-no-collapse`):
+
+| System                       |    GA |   FGA |    PA |   PTA |   RTA |   FTA |
+| ---------------------------- | ----: | ----: | ----: | ----: | ----: | ----: |
+| engine                       | 91.7% | 87.8% | 86.0% | 74.9% | 76.2% | 75.3% |
+| engine, span collapse off    | 88.7% | 86.2% | 86.0% | 73.1% | 76.2% | 73.9% |
+| **difference**               |**+3.0**|**+1.6**|  ±0  |**+1.8**|  ±0  |**+1.4**|
+
+Fifteen of sixteen corpora move by exactly zero — the mechanism is silent where no event was split
+by width — and Proxifier moves on its own: **GA 3.9% → 51.2%, FTA 44.4% → 66.7%, PA 52.0% → 52.0%**.
+
+Three things about that result are worth stating plainly, because the prediction was different:
+
+- **Grouping, not parsing.** `PA` did not move. A run template abstracts to `<*>`, and the score
+  compares the abstract string; ours reads `<*> close, <*> bytes <*> sent, …` while the annotation
+  reads `<*> close, <*> <*>, …`. The annotation's wildcard swallows the unit words (`bytes`,
+  `sent,`) and this licence refuses to absorb a word, because absorbing one cost 1.0pp of FTA on
+  BGL. So the partition is now right and the string is still different, deliberately.
+- **51.2%, not the ~100% the ceiling implied.** Proxifier's `open through proxy` event (954 lines)
+  is split by the *type* of its address, not by width: `<IP>:<NUM>` and `<HOSTNAME>:<NUM>` mask
+  differently and Drain files them apart. Collapse reaches widths, not types, and the grouping
+  metric credits a group only when no foreign line shares its template. The remaining 48.8pp on
+  that corpus is 47.7pp of that one event (954 lines) and 1.1pp of small ones.
+- **The ceiling was right about the mechanism.** `spanCollapse` is exactly the stage the `token`
+  versus `run` columns priced; it just pays in `GA`/`FTA` rather than in `PA`.
 
 ## Reproducing a published number
 

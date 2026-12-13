@@ -23,6 +23,7 @@
 
 import {
   LogParserPipeline,
+  defaultPipelineConfig,
   toAbstractTemplate,
   type BenchmarkCorpus,
   type BenchmarkSystem,
@@ -149,6 +150,14 @@ export interface SystemOptions {
   readonly provider?: ILLMProvider;
   /** Hard spend ceiling per dataset, applied to the control plane. */
   readonly budget?: PipelineBudget;
+  /**
+   * Whether the deterministic data plane collapses spans.
+   *
+   * Only the ablation sets this to `false`. It is an option rather than a separate
+   * pipeline entry point so that the ablated run differs from the measured one in exactly
+   * one switch, which is the whole claim an ablation makes.
+   */
+  readonly spanCollapse?: boolean;
 }
 
 /** Token and call accounting for one corpus run. */
@@ -222,6 +231,10 @@ export function engineSystem(
         drain: drainConfigFor(corpus.name),
         layers: {
           controlPlane: controlPlaneLayers(switches, tuning, options.budget),
+          dataPlane: {
+            ...defaultPipelineConfig().dataPlane,
+            spanCollapse: { enabled: options.spanCollapse ?? true },
+          },
         },
       });
 
@@ -234,7 +247,12 @@ export function engineSystem(
 }
 
 /** Every system id the CLI accepts, in display order. */
-export const SYSTEM_IDS = ['drain-ts-default', 'engine', 'engine+llm'] as const;
+export const SYSTEM_IDS = [
+  'drain-ts-default',
+  'engine',
+  'engine-no-collapse',
+  'engine+llm',
+] as const;
 
 /** An ablation definition: the switch turned off and how to name it. */
 export interface AblationDefinition {
@@ -324,6 +342,18 @@ export function buildSystems(
       case 'engine':
         systems.push(
           engineSystem('engine', 'log-parser (Drain only)', 'deterministic', FULL_SWITCHES),
+        );
+        break;
+      case 'engine-no-collapse':
+        // The 3.10 ablation: every switch the measured engine uses, minus span collapse.
+        systems.push(
+          engineSystem(
+            'engine-no-collapse',
+            'log-parser (no span collapse)',
+            'deterministic',
+            FULL_SWITCHES,
+            { ...options, spanCollapse: false },
+          ),
         );
         break;
       case 'engine+llm':

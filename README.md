@@ -33,8 +33,9 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 - **Granularity Distance + HITL** — Needleman-Wunsch alignment distinguishes granularity preferences from parsing errors
 - **ConfigAutoTuner** — staged grid search optimizing 9 hyperparameters; WeeklyReplay pipeline for offline-to-production config optimization
 - **Real WebLLM** — browser-local LLM inference via `@mlc-ai/web-llm` with WebGPU acceleration; zero data egress
+- **Span collapse** — a field the annotation writes as one greedy wildcard (`0 bytes sent,` / `1,024 bytes (1 KB) sent,`) is one event, and Drain splits it once per rendered width. The engine merges the family into a single `<+>` template and aliases the clusters onto one event: **+2.96pp macro GA, +1.39pp FTA**, no corpus lower, zero tokens
 - **Any repeated line, not only logs** — `adapter` → `tokenizer` → `preprocessor` decide what the text is, and the placeholder vocabulary comes from the masking chain, so a custom `<ORDER_ID>` needs no code change; `<init>` and `<ok>` stay literal
-- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 88.7% / PA 86.0% / FTA 73.9% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
+- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 91.7% / PA 86.0% / FTA 75.3% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
 
 ## Documentation
 
@@ -154,32 +155,38 @@ published Loghub-2.0 oracle. 16 corpora, 32,000 lines.
 
 | System                            |        GA |        PA |       FTA | tokens/1k | $/1k |
 | --------------------------------- | --------: | --------: | --------: | --------: | ---: |
-| **log-parser** (tuned data plane) | **88.7%** | **86.0%** | **73.9%** |         0 |   $0 |
+| **log-parser** (tuned data plane) | **91.7%** | **86.0%** | **75.3%** |         0 |   $0 |
 | drain-ts (library defaults)       |     56.3% |     41.2% |     42.9% |         0 |   $0 |
 
-16 of 16 corpora improve on the library defaults at equal cost, by **+31.0pp of macro FTA**.
+16 of 16 corpora improve on the library defaults at equal cost, by **+32.4pp of macro FTA**.
 The gains are concentrated where the defaults fail outright — HDFS 0.0% → 93.3%, OpenStack
-4.3% → 93.0%, Proxifier 0.0% → 44.4%, Hadoop 35.1% → 61.1%.
+4.3% → 93.0%, Proxifier 0.0% → 66.7%, Hadoop 35.1% → 61.1%.
 
 ### Where the remaining gap is
 
 | Gap            |                               Size | Cause                                                                                                                                                                                                                                            |
 | -------------- | ---------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Grouping (GA)  |            3.96pp vs LILAC (92.7%) | a prefix tree cannot merge value-diverse groups (Proxifier 3.9%); OpenStack rose to 100.0% once a comma-joined address run was read as one value                                                                                                 |
+| Grouping (GA)  |            **1.04pp** vs LILAC (92.7%) | one corpus still splits one event by width (Proxifier 51.2%); OpenStack rose to 100.0% once a comma-joined address run was read as one value                                                                                                    |
 | Parsing (PA)   | **+1.80pp ahead** of LILAC (84.2%) | measured, not guessed: of 4,544 wrong lines, 2,163 differ in token _count_, 1,439 differ in an aligned literal word, 671 mask a literal, 271 keep a literal the oracle masks                                                                     |
-| Template (FTA) |            7.11pp vs LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
+| Template (FTA) |            5.70pp vs LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
 
 The last row used to end with a stronger claim — that those families are annotations _no_
 line-preserving template can satisfy. `benchmark/token-ceiling.ts` measures that claim and refutes
 it: a line-preserving parser that is allowed to **collapse a run** of tokens into one wildcard
 (`0 bytes sent,` → `<*>,`) can reach `PA` 100.0% on Proxifier and Linux 69.2%, for a macro ceiling of
-**98.1% against the 86.0% measured**. The gap is a mechanism this engine does not have, not a target
-that does not exist — see [`docs/evaluation.md`](docs/evaluation.md#how-much-room-is-left).
+**98.1% against the 86.0% measured**.
+
+That mechanism now exists (`<+>`, below), and it is why grouping moved. Collapsing the rendered
+widths of one event is worth **+2.96pp of macro GA and +1.39pp of FTA at zero tokens**, measured as
+an ablation against the same engine with the stage switched off, with no corpus lower and Proxifier
+at GA 3.9% → 51.2%. The remaining 1.04pp of grouping is a different defect on the same corpus: the
+open-through-proxy event is split by the *type* of its address, not by width — see
+[`docs/evaluation.md`](docs/evaluation.md#what-closing-the-run-gap-left).
 
 Both figures compare against LILAC's 14-corpus macro; this table is a 16-corpus macro that also
 covers Android and Windows, which Loghub-2.0 does not annotate. Against the best published syntax
-parser (Drain, FTA 28.2%) this is +45.7pp at zero tokens, and against the best published semantic
-one (LogPPT, 47.8%) +26.1pp. On parsing accuracy the deterministic engine is now **ahead of every
+parser (Drain, FTA 28.2%) this is +47.1pp at zero tokens, and against the best published semantic
+one (LogPPT, 47.8%) +27.5pp. On parsing accuracy the deterministic engine is now **ahead of every
 published system, LILAC included**, at zero tokens.
 
 The hybrid stage (LLM on misses, then template review) exists for the second row. It is opt-in and

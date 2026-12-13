@@ -141,6 +141,17 @@ export interface PipelineLayerConfig {
      * corpora: PA 74.4 → 78.1, FTA 69.0 → 71.2 (OpenStack FTA 67.5 → 92.0).
      */
     readonly eventSeparation: { readonly enabled: boolean };
+    /**
+     * Merge the clusters one event was split into by rendered width.
+     *
+     * Drain groups by similarity over a fixed-width token vector, so a field the
+     * annotation writes as one greedy wildcard — `0 bytes sent,` against
+     * `1,024 bytes (1 KB) sent,` — becomes one cluster per width. This stage finds those
+     * families, derives one `<+>` template for each, and aliases the family onto one
+     * event. Measured over 16 corpora: GA 88.7 → 91.7, FTA 73.9 → 75.3, PA unchanged,
+     * no corpus lower (Proxifier GA 3.9 → 51.2 on its own). Deterministic and free.
+     */
+    readonly spanCollapse: { readonly enabled: boolean };
     readonly drain?: {
       readonly engine: string;
       readonly simTh: number;
@@ -260,6 +271,13 @@ export interface PipelineStats {
    * describing two events. Set by `consolidate()`.
    */
   readonly eventsSeparated: number;
+  /**
+   * Clusters folded into a collapsed event — one event the engine had split by rendered
+   * width. Set by the span-collapse stage.
+   */
+  readonly spansCollapsed: number;
+  /** Events the span-collapse stage merged out of several clusters. */
+  readonly spanFamilies: number;
   /** Per-model statistics when a router or several models are in play. */
   readonly modelStats?: ReadonlyMap<string, { calls: number; tokens: number }>;
 }
@@ -274,6 +292,10 @@ export function defaultPipelineConfig(): PipelineLayerConfig {
       // position the engine had the evidence to get right.
       templateEnrichment: { enabled: true },
       eventSeparation: { enabled: true },
+      // On by default: without it an event the annotation writes with one greedy
+      // wildcard is split once per rendered width, and grouping accuracy — the metric the
+      // published leaderboard ranks on — is what pays. Measured: no corpus lower.
+      spanCollapse: { enabled: true },
       drain: {
         engine: 'Drain',
         // Measured over all 16 Loghub-2.0 corpora (macro FTA): 0.4 → 61.8,

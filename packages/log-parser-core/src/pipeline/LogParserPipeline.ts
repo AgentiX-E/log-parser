@@ -34,6 +34,7 @@ import { TemplateRegistry, type RegisteredTemplate } from '../cache/TemplateRegi
 import { GranularityCalibrator } from '../granularity/GranularityCalibrator.js';
 import type { GranularityConfig } from '../granularity/GranularityDistance.js';
 import { ShapeMemory } from './ShapeMemory.js';
+import { findCollapseGroups, type ClusterShape } from '../templating/SpanCollapse.js';
 import { toAbstractTemplate } from '../templating/TemplateCanonicalizer.js';
 import { enrichTemplateTokens } from '../templating/TemplateFrame.js';
 import type { PlaceholderLexicon } from '../templating/PlaceholderLexicon.js';
@@ -58,6 +59,9 @@ const MAX_MEMBERS_PER_CLUSTER = 32;
 const PLACEHOLDER_SPAN = /<[A-Za-z_*]+>/;
 
 const MAX_DISCRIMINATOR_EVIDENCE = 4096;
+
+/** Member lines per cluster used as evidence that a collapsed template covers it. */
+const MAX_COLLAPSE_EVIDENCE = 8;
 
 /** Occurrences a discriminator value needs before it is trusted. */
 const MIN_DISCRIMINATOR_MEMBERS = 3;
@@ -116,6 +120,10 @@ function mergeLayerConfig(partial: Partial<PipelineLayerConfig>): PipelineLayerC
       eventSeparation: {
         ...base.dataPlane.eventSeparation,
         ...partial.dataPlane?.eventSeparation,
+      },
+      spanCollapse: {
+        ...base.dataPlane.spanCollapse,
+        ...partial.dataPlane?.spanCollapse,
       },
       drain: partial.dataPlane?.drain
         ? { ...base.dataPlane.drain, ...partial.dataPlane.drain }
@@ -248,6 +256,9 @@ export class LogParserPipeline {
   private reviewAccepted = 0;
   private adoptedClusters = 0;
   private frameEnriched = 0;
+  /** Clusters rewritten into a collapsed event, and the events they were merged into. */
+  private spansCollapsed = 0;
+  private spanFamilies = 0;
   /** Cluster templates whose one varying literal is restored per line. */
   private discriminators = new Map<number, { position: number; values: Set<string> }>();
   /** Clusters that gained a discriminator in the last consolidation. */
@@ -568,6 +579,11 @@ export class LogParserPipeline {
       this.consolidate(logs);
     }
     this.enrichTemplates();
+    // After frame completion, on purpose: enrichment narrows a wildcard by keeping the
+    // literal its members share, and collapse widens one by absorbing a rendering. Run in
+    // the other order, enrichment would see a template narrower than its members and skip
+    // the cluster it had just been able to repair.
+    this.collapseSpans();
     return results;
   }
 
@@ -1138,6 +1154,79 @@ export class LogParserPipeline {
   }
 
   /**
+   * Merge the clusters one event was split into by rendered width.
+   *
+   * Drain groups by similarity over a fixed-width token vector, so a field the annotation
+   * writes as one greedy wildcard becomes one cluster per width:
+   *
+   * ```text
+   * proxy:5070 close, 0 bytes sent, 0 bytes received, lifetime 00:01
+   * proxy:5070 close, 1,190 bytes (1.16 KB) sent, … received, lifetime 00:02
+   * → <*> close, <*> <*>, <*> <*>, lifetime <*>
+   * ```
+   *
+   * On Proxifier that is 947 of 2,000 lines in nine clusters, and grouping accuracy reads
+   * the *partition* — so the defect is 48 points of GA on that corpus and 3 points of
+   * macro GA, the metric the published leaderboard ranks on.
+   *
+   * The rewrite lands in template memory rather than in Drain: a run template is narrower
+   * than its lines, and `retemplate` refuses a token count it cannot file in the prefix
+   * tree. Memory is what both `parse()` and `match()` consult first, so one write keeps
+   * the two answers equal — the contract `ShapeMemory` was built to hold.
+   *
+   * Deterministic and free. Every write is licensed by `SpanCollapse`, which refuses a
+   * merge that adds or removes a word, a same-width swap that loses a literal frame, and
+   * a "family" of fewer than three clusters — each refusal was measured.
+   */
+  private collapseSpans(): void {
+    if (!this.config.dataPlane.enabled) return;
+    if (!this.config.dataPlane.spanCollapse.enabled) return;
+    if (this.clusterLogs.size < 3) return;
+
+    const shapes = new Map<number, ClusterShape>();
+    for (const [clusterId, logs] of this.clusterLogs) {
+      const canonical = this.canonicalId(clusterId);
+      if (shapes.has(canonical)) continue;
+      const template = this.templateFor(canonical);
+      if (template === null) continue;
+      const tokens = this.lexicon
+        .abstractTemplate(template)
+        .split(' ')
+        .filter((token) => token.length > 0);
+      if (tokens.length === 0) continue;
+      shapes.set(canonical, {
+        clusterId: canonical,
+        tokens,
+        size: this.drain.clusterSize(clusterId),
+        lines: logs.slice(0, MAX_COLLAPSE_EVIDENCE).map((line) => this.drain.normalize(line)),
+      });
+    }
+
+    const claimed = new Set<number>();
+    for (const group of findCollapseGroups([...shapes.values()])) {
+      const ids = [...group.clusterIds, ...group.adopted].filter((id) => !claimed.has(id));
+      if (ids.length < 2) continue;
+
+      // The largest cluster names the event: it is the spelling most lines actually
+      // produced, and a stable choice keeps ids stable across runs.
+      const primary = ids.reduce((best, id) =>
+        (this.drain.clusterSize(id) ?? 0) > (this.drain.clusterSize(best) ?? 0) ? id : best,
+      );
+      for (const id of ids) {
+        claimed.add(id);
+        if (id === primary) continue;
+        this.registry.forget(id);
+        this.clusterAlias.set(id, primary);
+      }
+
+      this.registry.register({ clusterId: primary, typedTemplate: group.template });
+      this.spansCollapsed += ids.length;
+      this.spanFamilies += 1;
+      this.shapeRevision += 1;
+    }
+  }
+
+  /**
    * Settle the pending control-plane work.
    *
    * Two stages, in cost order: resolve the queued misses, then review the templates
@@ -1428,6 +1517,8 @@ export class LogParserPipeline {
       frameEnriched: this.frameEnriched,
       frameRefused: this.frameRefused,
       eventsSeparated: this.eventsSeparated,
+      spansCollapsed: this.spansCollapsed,
+      spanFamilies: this.spanFamilies,
       modelStats: totals.byModel.size > 0 ? new Map(totals.byModel) : undefined,
     };
   }
@@ -1464,6 +1555,8 @@ export class LogParserPipeline {
         frameEnriched: this.frameEnriched,
         frameRefused: this.frameRefused,
         eventsSeparated: this.eventsSeparated,
+        spansCollapsed: this.spansCollapsed,
+        spanFamilies: this.spanFamilies,
       },
       clusterAlias: [...this.clusterAlias.entries()],
       nextLogId: this.nextLogId,
@@ -1522,6 +1615,8 @@ export class LogParserPipeline {
       this.frameEnriched = totals.frameEnriched ?? this.frameEnriched;
       this.frameRefused = totals.frameRefused ?? this.frameRefused;
       this.eventsSeparated = totals.eventsSeparated ?? this.eventsSeparated;
+      this.spansCollapsed = totals.spansCollapsed ?? this.spansCollapsed;
+      this.spanFamilies = totals.spanFamilies ?? this.spanFamilies;
     }
 
     const alias = state.clusterAlias as Array<[number, number]> | undefined;

@@ -24,6 +24,7 @@
  */
 
 import { TemplateRegex } from '../templating/TemplateRegex.js';
+import { RunTemplate, hasRunToken } from '../templating/RunTemplate.js';
 import { toAbstractTemplate, tokenizeTemplate } from '../templating/TemplateCanonicalizer.js';
 import {
   DEFAULT_PLACEHOLDER_LEXICON,
@@ -124,6 +125,18 @@ export class TemplateRegistry {
    * killed three systems on BGL. Refcounted, it cannot happen by construction.
    */
   private readonly regexUsers = new Map<string, number>();
+  /**
+   * Templates whose wildcard may cover a span (`<+>`), with their compiled matcher.
+   *
+   * They cannot live in the token-count buckets: a run template is deliberately narrower
+   * than the lines it admits, so the count that keys a lookup is not the count the
+   * template carries, and every lookup would miss. They are few — one per collapsed event
+   * — so they are tried first, before the buckets, and bounded by the same candidate cap.
+   */
+  private readonly runEntries = new Map<
+    number,
+    { entry: RegisteredTemplate; compiled: RunTemplate }
+  >();
   private readonly retriever = new RagTemplateRetriever();
   private readonly mergeThreshold: number;
   private readonly maxCandidates: number;
@@ -185,6 +198,16 @@ export class TemplateRegistry {
 
     this.byId.set(entry.id, entry);
     this.byClusterId.set(entry.clusterId, entry);
+
+    // A run template is filed outside the buckets. See `runEntries`.
+    if (hasRunToken(entry.typedTemplate)) {
+      this.runEntries.set(entry.clusterId, {
+        entry,
+        compiled: new RunTemplate(entry.typedTemplate, { lexicon: this.lexicon }),
+      });
+      return entry;
+    }
+
     const key = bucketKey(tokens);
     let bucket = this.buckets.get(key);
     if (!bucket) {
@@ -238,6 +261,17 @@ export class TemplateRegistry {
   private match(log: string, tier: 'strict' | 'loose'): RegisteredTemplate | null {
     this.lookups += 1;
     const text = this.normalize(log);
+
+    // A run template is narrower than its lines, so it cannot be filed by token count.
+    // It is tried first and it is only ever strict: `RunTemplate` validates each typed
+    // placeholder against the token it covers, so there is no looser reading of it.
+    for (const { entry, compiled } of this.runEntries.values()) {
+      if (!compiled.matches(text)) continue;
+      entry.hits += 1;
+      this.hits += 1;
+      return entry;
+    }
+
     const tokens = this.tokenize(text);
     const candidates = this.candidatesFor(tokens);
 
@@ -335,13 +369,28 @@ export class TemplateRegistry {
     this.buckets.clear();
     this.regexCache.clear();
     this.regexUsers.clear();
+    this.runEntries.clear();
     this.hits = 0;
     this.lookups = 0;
+  }
+
+  /**
+   * Drop the template known for one cluster, leaving the rest of the registry alone.
+   *
+   * Used when the pipeline rewrites an event: a cluster that is now an alias of a merged
+   * event must not keep answering with the template it had before the merge.
+   */
+  forget(clusterId: number): boolean {
+    const entry = this.byClusterId.get(clusterId);
+    if (entry === undefined) return false;
+    this.removeEntry(entry);
+    return true;
   }
 
   private removeEntry(entry: RegisteredTemplate): void {
     this.byId.delete(entry.id);
     this.byClusterId.delete(entry.clusterId);
+    this.runEntries.delete(entry.clusterId);
     const tokens = this.tokenize(entry.abstractTemplate);
     const key = bucketKey(tokens);
     this.buckets.get(key)?.delete(entry.id);

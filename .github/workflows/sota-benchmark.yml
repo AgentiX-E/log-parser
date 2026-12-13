@@ -109,6 +109,18 @@ jobs:
             --out benchmark/results/masking-ablation.json \
             --md benchmark/results/masking-ablation.md
 
+      # One switch, priced. Span collapse merges the clusters an event was split into
+      # by rendered width, and the claim it makes (+3.0pp GA, +1.4pp FTA, no corpus
+      # lower) is a claim about *this* engine with the stage off — so the stage off is
+      # what runs beside it, not a remembered number.
+      - name: Span collapse ablation
+        run: |
+          npx tsx benchmark/loghub-benchmark.ts \
+            --datasets all \
+            --systems engine,engine-no-collapse \
+            --out benchmark/results/span-collapse.json \
+            --md benchmark/results/span-collapse.md
+
       # A template that a member of its own cluster contradicts is not a shape of
       # that event. Zero tokens, and it fails the job rather than reporting a
       # number: the two stages that write templates from evidence (frame
@@ -147,7 +159,7 @@ jobs:
       - name: Publish job summary
         if: always()
         run: |
-          for report in deterministic masking-ablation self-consistency pa-diagnosis token-ceiling; do
+          for report in deterministic masking-ablation span-collapse self-consistency pa-diagnosis token-ceiling; do
             if [ -f "benchmark/results/$report.md" ]; then
               cat "benchmark/results/$report.md" >> "$GITHUB_STEP_SUMMARY"
               echo '' >> "$GITHUB_STEP_SUMMARY"

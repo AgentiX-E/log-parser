@@ -4,6 +4,35 @@
 
 ### Added
 
+- **`templating/SpanCollapse.ts` — one event, several rendered widths, one template.** Drain groups
+  by similarity over a fixed-width token vector, so a field the annotation writes as one greedy
+  wildcard becomes one cluster per width: Proxifier is 947 of 2,000 lines in nine clusters, and
+  grouping accuracy reads the partition, so the defect is 3.9% on that corpus. The stage finds those
+  families, derives one template for each, and aliases them onto one event. Merging is licensed by
+  four gates that all had to be paid for — `≥3` shared tokens, no **word** added or removed on
+  either side (BGL −1.0pp FTA), the same literal frame for a same-width swap (`<*>:<*>` against
+  `<*>`, Proxifier −0.9pp PA), and a family of `≥3` clusters (Linux −1.4pp FTA) — and a cluster the
+  licence cannot reach is still *adopted* when every line it holds is admitted by the template the
+  family built. Measured as an ablation against the same engine with the stage off, over 16 corpora:
+  **GA 88.7% → 91.7%, FGA 86.2% → 87.8%, FTA 73.9% → 75.3%, PA unchanged**, fifteen corpora exactly
+  unchanged and Proxifier **GA 3.9% → 51.2%, FTA 44.4% → 66.7%**. `benchmark/systems.ts` gains an
+  `engine-no-collapse` system so the number stays reproducible. Deterministic, zero tokens.
+- **`<+>`, the run placeholder** — a wildcard over a contiguous run of tokens (`0 bytes sent,` and
+  `1,024 bytes (1 KB) sent,` are the same field). It renders as `<*>` (the annotation has no notation
+  for a span, and scoring reads the abstract form), compiles to `\S+` in the lexicon so every
+  regex-based gate *under*-reads it — a gate that under-reads refuses a write it could have made,
+  which is the safe direction — and admits **zero** tokens, because the reference width is the
+  cluster that named the event: a run that demanded one token refused the 230 lines of the narrowest
+  rendering and left grouping at 3.9%. Matching is a memoised partition search, not
+  `\S+(?:\s+\S+)*`, because this project has already paid once for catastrophic backtracking.
+- **`TemplateRegistry` grows a run lane** — a run template is narrower than its lines, so the token
+  count that keys a lookup bucket is not the count the template carries; run entries are filed
+  outside the buckets, tried first, and only ever strict (each typed placeholder is validated
+  against the token it covers). `forget(clusterId)` drops a cluster's template when the pipeline
+  rewrites an event, so a merged cluster cannot keep answering with the split it had before.
+- **`stats.spansCollapsed` / `stats.spanFamilies`** — how many clusters were folded into a collapsed
+  event, and how many events they were folded into. Zero when the stage has nothing to do, which is
+  15 of 16 corpora.
 - **`evaluation/tokenCeiling.ts` — the ceiling an annotation sets, as a number.** A line is
   _feasible_ when the template can be laid over the line's own tokens without inventing or dropping
   text; the module reports the fraction that is, in two classes — a wildcard that replaces one token,
