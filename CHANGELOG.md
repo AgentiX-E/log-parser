@@ -4,8 +4,17 @@
 
 ### Added
 
+- **An empty field is a value.** A `<*>` that ends a keyed token now stands for the _empty_ value
+  (`rhost=<*>` admits `rhost=`), the key frame survives a member that reports nothing instead of
+  decaying to a bare `<*>`, and the line renders the field the way it spelled it. This closes the
+  last line of the 16 published corpora that no template admitted — Linux writes
+  `authentication failure; … tty=:0 ruser= rhost=` once in 490 — and takes self-consistency to
+  **32,000 lines / 0 failures / 0 unmatched**, with **PA 88.8375 → 88.8406, PTA 80.6702 → 80.7250,
+  FTA 80.5855 → 80.6394** and fifteen corpora bit-identical. Switch: `eventSeparation.witnessLiteral`
+  (the same reading: a spelling at a position belongs to the line).
+
 - **A list has no length.** Span collapse may absorb at most three tokens per side, and that
-  ceiling is a *word* guard: a span wide enough to reach the next sentence is how `… : <*> <*> <*>`
+  ceiling is a _word_ guard: a span wide enough to reach the next sentence is how `… : <*> <*> <*>`
   was once fused with `… : Permission denied`, at BGL's price of 1.0pp of FTA. A **list** is the
   case the ceiling was never about. HDFS queues blocks for deletion, `to delete blk_1` on one line
   and ninety-nine blocks on another, and the annotation writes `to delete <*>` for both; Drain files
@@ -18,9 +27,9 @@
 
 - **Word vocabulary: two closed vocabularies that move together are two pieces of text.**
   Hadoop writes `Task Transitioned from NEW to SCHEDULED` and `TaskAttempt Transitioned from
-  NEW to UNASSIGNED` in one cluster, and the annotation keeps both words. Every gate in the
+NEW to UNASSIGNED` in one cluster, and the annotation keeps both words. Every gate in the
   separator refuses a second closed position — two positions with several spellings each
-  cannot say which one the event is about *when either can hold a value* — and a bare word
+  cannot say which one the event is about _when either can hold a value_ — and a bare word
   cannot be a value. The rule reads the alphabet instead of the count, and three gates keep
   it from becoming a grouping loss: the positions must be in bijection (rendering independent
   ones measured GA −2.5pp), the claim must cover the whole varying part of the shape (a half
@@ -56,7 +65,7 @@
   cluster, the name is the one token that varies: Drain either wildcards it or event separation
   splits the family into one template per user, which is what Linux does with `cyrus` / `news` /
   `test`. This is the one rule that reads wording rather than syntax, and the lookbehind is the
-  whole licence: `user=root` is *not* masked, because OpenSSH and Linux write it inside
+  whole licence: `user=root` is _not_ masked, because OpenSSH and Linux write it inside
   `authentication failure` and both annotations keep the value. Worth **PA 87.95 → 88.09,
   FTA 78.93 → 79.50**, Thunderbird PA 90.3 → 92.5, OpenSSH FTA 80.8 → 88.5, thirteen corpora
   bit-identical and none lower.
@@ -68,7 +77,7 @@
   evidence `MAC` reads from `:` and `UUID` from `-`, so the run is claimed as one value before
   `NUM` can split it. Worth **PA 87.20 → 87.95, FTA 78.85 → 78.93**, HealthApp PA 86.2 → 98.3 /
   FTA 78.7 → 80.0, with fifteen corpora bit-identical and none lower. Two wider versions of the
-  same idea — *any* `key=value` field — were built and rejected on measurement (PA 86.33 and 83.93
+  same idea — _any_ `key=value` field — were built and rejected on measurement (PA 86.33 and 83.93
   against 87.20): the annotation masks a field by its role, and a masker that runs before the
   corpus is seen cannot read a role. The `=` anchor is load-bearing for the same reason: the spaced
   form `key = 1514…##7007##…` is annotated the opposite way, and dropping the anchor costs 2.67pp
@@ -78,7 +87,7 @@
   resolution with the whole namespace it tried — `an14 an15 … an128`, 123 tokens — and annotates
   one `<*>` for all 34 lines. No token-shaped rule could claim the span: each member is
   `letters+digits`, so `NUM` declines it and every line built its own template. The rule matches
-  eight or more members sharing the *same* prefix (a backreference, so `node3 rack7 slot2` is
+  eight or more members sharing the _same_ prefix (a backreference, so `node3 rack7 slot2` is
   untouched) and replaces the run with one value. The floor of eight is what separates a collection
   from a line that is itself a list: `sda1 sda2 sda3 sda4` is a whole Thunderbird line whose oracle
   keeps every token, and it is the one line the floor pays for. It runs at the head of the chain,

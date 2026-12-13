@@ -108,6 +108,48 @@ describe('TemplateRegex', () => {
     expect(regex.matchStrict('  task 1 done  ')).toBe(true);
   });
 
+  it('reads a key with nothing after it as an empty value', () => {
+    // Linux reports one authentication failure with an empty `rhost=`: the field is
+    // present and holds nothing. The template wrote `rhost=<*>`, and `<*>` says "a value
+    // of any kind" — the empty string is one, while a bare `<*>` token still demands a
+    // token. The reading is limited to a placeholder that ends a keyed token, because
+    // that is the only place the empty string is a *value* rather than a missing token.
+    const regex = new TemplateRegex('authentication failure rhost=<*> ruser= <*>');
+    expect(regex.matchStrict('authentication failure rhost= ruser= root')).toBe(true);
+    expect(regex.matchLoose('authentication failure rhost= ruser= root')).toBe(true);
+  });
+
+  it('reads the empty value in the middle of a line too', () => {
+    // The key does not have to be the last token: `rhost=` can sit anywhere, and the
+    // reading is about the token, not about the line's end.
+    const regex = new TemplateRegex('login rhost=<*> from <IP>');
+    expect(regex.matchStrict('login rhost= from 10.0.0.1')).toBe(true);
+    expect(regex.matchStrict('login rhost=nomatch from 10.0.0.1')).toBe(true);
+  });
+
+  it('does not let a typed placeholder stand for nothing', () => {
+    // `<NUM>` is a claim about the value as well as the position, and nothing is not a
+    // number. Loose is the tier that forgives a type, so it admits the empty field and
+    // the strict tier keeps its promise.
+    const regex = new TemplateRegex('session uid=<NUM> end');
+    expect(regex.matchStrict('session uid= end')).toBe(false);
+    expect(regex.matchLoose('session uid= end')).toBe(true);
+  });
+
+  it('keeps a bare value placeholder demanding a token', () => {
+    // The empty-value reading is not a licence to drop tokens: a `<*>` that stands as its
+    // own token still needs one, or every template would match every line.
+    const regex = new TemplateRegex('a <*> b');
+    expect(regex.matchStrict('a b')).toBe(false);
+    expect(regex.matchLoose('a b')).toBe(false);
+  });
+
+  it('does not read an empty field where the frame is not a key', () => {
+    const regex = new TemplateRegex('count [<*>] done');
+    expect(regex.matchStrict('count [] done')).toBe(false);
+    expect(regex.matchLoose('count [] done')).toBe(false);
+  });
+
   it('is case-sensitive for literal text', () => {
     const regex = new TemplateRegex('ERROR <*>');
     expect(regex.matchStrict('ERROR boom')).toBe(true);

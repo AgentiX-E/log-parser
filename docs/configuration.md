@@ -22,29 +22,29 @@ const pipeline = new LogParserPipeline({
 
 ## Data plane (`drain`)
 
-| Option                                        |   Default | What it does                                                                                                      |
-| --------------------------------------------- | --------: | ----------------------------------------------------------------------------------------------------------------- |
-| `engine`                                      | `'Drain'` | Clustering algorithm.                                                                                             |
-| `simTh`                                       |     `0.7` | Similarity needed to join an existing cluster. Higher = fewer merges.                                             |
-| `depth`                                       |       `4` | Prefix-tree depth (minimum 3).                                                                                    |
-| `maxChildren`                                 |     `100` | Fan-out per level.                                                                                                |
-| `maxClusters`                                 |    `null` | LRU ceiling on clusters; `null` = unlimited.                                                                      |
-| `extendedMasking`                             |    `true` | The measured chain (see below). On by default: worth 23.6pp of macro FTA over 16 corpora against the basic chain. |
-| `disableMasking`                              |   `false` | Turns all masking off. Almost always wrong: it costs parsing accuracy.                                            |
-| `maskingInstructions`                         |         — | Your own ordered chain, applied instead of either preset. `[]` means no masking.                                  |
-| `enableAELSimilarity`                         |   `false` | Cluster merging by aggregate similarity.                                                                          |
-| `maxDiffRatio`                                |         — | How much two members may differ before a merge is refused.                                                        |
-| `enableAdjacentFusion`                        |   `false` | Fuse adjacent placeholders.                                                                                       |
-| `enableParamBinning`                          |    `true` | Bin the prefix tree's root layer by parameter count. Worth +0.7pp macro FTA (Proxifier +7.4, OpenStack −0.9).     |
-| `enableAffixPreserving`                       |   `false` | Keep affixes attached to placeholders (`core.<NUM>`).                                                             |
-| `enableClusterMerge`                          |   `false` | Enable the AEL merge pass.                                                                                        |
-| `clusterMergePercent`                         |         — | Share of clusters the merge pass may touch.                                                                       |
-| `drainExtraDelimiters`                        |         — | Additional delimiters, for formats with unusual punctuation.                                                      |
-| `layers.dataPlane.templateEnrichment.enabled` |    `true` | Keep the literal frame a wildcard would discard (see below). Deterministic, zero tokens.                          |
-| `layers.dataPlane.templateEnrichment.bracketFrame` | `true` | Keep a `[`…`]` pair every member of a position shares, and read what is inside it as the value. Worth +0.14pp FTA (Thunderbird +2.0). |
-| `layers.dataPlane.eventSeparation.witnessLiteral` | `true` | Keep a keyed literal the majority spells when every other spelling reaches through a placeholder. Worth +0.37pp PA, +0.37pp GA, +0.03pp FTA (Linux PA +5.9). |
-| `layers.dataPlane.eventSeparation.wordVocabulary` | `true` | Read a cluster's second closed vocabulary as text when every spelling is a name and the two positions are in bijection. Worth +0.27pp PA, +0.32pp GA, +0.50pp FTA (Hadoop FTA 62.8 → 70.1); no corpus lower. |
-| `layers.dataPlane.siblingVocabulary.enabled`  |    `true` | Merge a family of one- or two-line spellings of one sentence into the event the annotation writes (see below).      |
+| Option                                             |   Default | What it does                                                                                                                                                                                                 |
+| -------------------------------------------------- | --------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `engine`                                           | `'Drain'` | Clustering algorithm.                                                                                                                                                                                        |
+| `simTh`                                            |     `0.7` | Similarity needed to join an existing cluster. Higher = fewer merges.                                                                                                                                        |
+| `depth`                                            |       `4` | Prefix-tree depth (minimum 3).                                                                                                                                                                               |
+| `maxChildren`                                      |     `100` | Fan-out per level.                                                                                                                                                                                           |
+| `maxClusters`                                      |    `null` | LRU ceiling on clusters; `null` = unlimited.                                                                                                                                                                 |
+| `extendedMasking`                                  |    `true` | The measured chain (see below). On by default: worth 23.6pp of macro FTA over 16 corpora against the basic chain.                                                                                            |
+| `disableMasking`                                   |   `false` | Turns all masking off. Almost always wrong: it costs parsing accuracy.                                                                                                                                       |
+| `maskingInstructions`                              |         — | Your own ordered chain, applied instead of either preset. `[]` means no masking.                                                                                                                             |
+| `enableAELSimilarity`                              |   `false` | Cluster merging by aggregate similarity.                                                                                                                                                                     |
+| `maxDiffRatio`                                     |         — | How much two members may differ before a merge is refused.                                                                                                                                                   |
+| `enableAdjacentFusion`                             |   `false` | Fuse adjacent placeholders.                                                                                                                                                                                  |
+| `enableParamBinning`                               |    `true` | Bin the prefix tree's root layer by parameter count. Worth +0.7pp macro FTA (Proxifier +7.4, OpenStack −0.9).                                                                                                |
+| `enableAffixPreserving`                            |   `false` | Keep affixes attached to placeholders (`core.<NUM>`).                                                                                                                                                        |
+| `enableClusterMerge`                               |   `false` | Enable the AEL merge pass.                                                                                                                                                                                   |
+| `clusterMergePercent`                              |         — | Share of clusters the merge pass may touch.                                                                                                                                                                  |
+| `drainExtraDelimiters`                             |         — | Additional delimiters, for formats with unusual punctuation.                                                                                                                                                 |
+| `layers.dataPlane.templateEnrichment.enabled`      |    `true` | Keep the literal frame a wildcard would discard (see below). Deterministic, zero tokens.                                                                                                                     |
+| `layers.dataPlane.templateEnrichment.bracketFrame` |    `true` | Keep a `[`…`]` pair every member of a position shares, and read what is inside it as the value. Worth +0.14pp FTA (Thunderbird +2.0).                                                                        |
+| `layers.dataPlane.eventSeparation.witnessLiteral`  |    `true` | Keep a keyed literal the majority spells when every other spelling reaches through a placeholder. Worth +0.37pp PA, +0.37pp GA, +0.03pp FTA (Linux PA +5.9).                                                 |
+| `layers.dataPlane.eventSeparation.wordVocabulary`  |    `true` | Read a cluster's second closed vocabulary as text when every spelling is a name and the two positions are in bijection. Worth +0.27pp PA, +0.32pp GA, +0.50pp FTA (Hadoop FTA 62.8 → 70.1); no corpus lower. |
+| `layers.dataPlane.siblingVocabulary.enabled`       |    `true` | Merge a family of one- or two-line spellings of one sentence into the event the annotation writes (see below).                                                                                               |
 
 > Masking is the largest deterministic lever: removing the whole chain costs 49.2pp of macro
 > FTA over 16 Loghub-2.0 corpora (68.8% → 19.6%), and the least valuable rule still in the chain
@@ -133,7 +133,7 @@ gate), and the keyed-field refusal that already applies to every other reading. 
 corpus lower on any metric. Switch: `eventSeparation.wordVocabulary`.
 
 There is one shape that guard is wrong about, and it is the biggest single correction left in the
-long tail. When the *majority* spelling carries no placeholder and every other spelling does, the
+long tail. When the _majority_ spelling carries no placeholder and every other spelling does, the
 two are not two spellings of one masking decision — they differ in kind. Linux writes it on 118
 lines:
 
@@ -143,7 +143,7 @@ lines:
 ```
 
 `tty=NODEVssh` is text and `tty=:0` is a value, so the field keeps its literal for the 117 and the
-outlier renders its own spelling. Three gates keep this from reading a *field* as text: the field
+outlier renders its own spelling. Three gates keep this from reading a _field_ as text: the field
 must be keyed (HPC's `"alt0"` against `"SCSI-WWID:…"` is one device name, not text), the minority
 must not rival the majority (at 2:1 the position is a field with two spellings), and a bare-word
 alternative refuses the pair outright (`tty=ssh` is a vocabulary, and the outlier path decides
@@ -156,6 +156,24 @@ new LogParserPipeline({ layers: { dataPlane: { eventSeparation: { enabled: false
 
 It runs on `parseBatch()`, which is where the lines are in hand; the streaming `parse()` path is
 unaffected, and `pipeline.stats.eventsSeparated` reports how many clusters gained a discriminator.
+
+**An empty field.** A `<*>` that _ends_ a keyed token (`rhost=<*>`) stands for the empty value, so a
+line that reports nothing after the key still matches, and the event keeps its key frame rather than
+decaying to a bare `<*>`. The line then renders the field the way it spelled it:
+
+```text
+template   authentication failure; … tty=<*> ruser= rhost=<*>
+line       authentication failure; … tty=:0 ruser= rhost=
+renders    authentication failure; … tty=:<*> ruser= rhost=
+```
+
+Three things are deliberately not part of the reading: a bare `<*>` token still demands a token, a
+typed placeholder still refuses the empty string (`<NUM>` is a claim about the value), and a cluster
+where _every_ member spells `rhost=` keeps the token as the literal it is. Worth **PA 88.8375% →
+88.8406%, FTA 80.5855% → 80.6394%**, fifteen corpora bit-identical, and self-consistency at
+**32,000 lines / 0 unmatched**. It rides on the same switch as the witnessed literal
+(`eventSeparation.witnessLiteral`), because it is the same reading: a spelling at a position belongs
+to the line rather than to the event.
 
 > If a corpus parses badly, run `npx tsx benchmark/pa-diagnosis.ts --datasets <name>` before
 > changing a threshold: it attributes every parsing-accuracy loss to `shape`, `over-mask`,
@@ -218,17 +236,17 @@ template   removing chargen  …   ← four clusters, four templates, one event
 expected   removing <*>
 ```
 
-The merge is licensed by the *size* of each spelling rather than by a threshold: a position whose
+The merge is licensed by the _size_ of each spelling rather than by a threshold: a position whose
 every spelling is a one- or two-line cluster is a field the masking chain missed, while a spelling
 with three lines is a group the annotation may keep (Linux writes `syslogd startup succeeded` twice
 per program and keeps every one). Four gates, each paid for by a corpus:
 
-| Gate                                        | Refuses                                                                 |
-| ------------------------------------------- | ----------------------------------------------------------------------- |
-| every spelling holds at most two lines      | merging a spelling that is itself a group                               |
-| the family holds at least four spellings    | a three-spelling field an event legitimately carries                    |
-| the varying position is not the first token | reading a program name (`syslogd`, `klogd`) as a field                  |
-| the merged template keeps a literal         | `<*> <*> <*>` for Android's one-token method names                      |
+| Gate                                        | Refuses                                                |
+| ------------------------------------------- | ------------------------------------------------------ |
+| every spelling holds at most two lines      | merging a spelling that is itself a group              |
+| the family holds at least four spellings    | a three-spelling field an event legitimately carries   |
+| the varying position is not the first token | reading a program name (`syslogd`, `klogd`) as a field |
+| the merged template keeps a literal         | `<*> <*> <*>` for Android's one-token method names     |
 
 The largest spelling names the event, the others are aliased onto it, and the merged template is
 registered so `match()` answers with it — the same write the span-collapse stage makes. Measured

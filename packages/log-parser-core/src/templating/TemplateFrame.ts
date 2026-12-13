@@ -39,7 +39,7 @@
 import { DEFAULT_PLACEHOLDER_LEXICON, type PlaceholderLexicon } from './PlaceholderLexicon.js';
 
 /** `name=` at the start of a token, followed by something. */
-const KEY_FRAME = /^([^=\s<]{1,40}=)(?=.)/;
+const KEY_FRAME = /^([^=\s<]{1,40}=)/;
 
 /** A balanced placeholder at the start of a string: `<IP>`, `<*>`. */
 const LEADING_PLACEHOLDER = /^<[A-Za-z_*]+>/;
@@ -148,12 +148,22 @@ function keyFrame(values: readonly string[], lexicon: PlaceholderLexicon): strin
 
   const frame = head[1]!;
   let suffix: string | null = null;
+  // A member that spells the key and nothing else is an *empty* field, which is a
+  // rendering of the value rather than the absence of one. The frame is still the key, but
+  // only because some other member puts something after it: `rhost=<IP>` ×490 with one
+  // `rhost=` is `rhost=<*>`, while a cluster where every member spells `rhost=` keeps the
+  // token as the literal it is. Linux writes both, and its annotation keeps `rhost=<*>`.
+  const filled = values.some((value) => value.length > frame.length);
 
   for (const value of values) {
     const match = KEY_FRAME.exec(value);
     if (match === null || match[1] !== frame) return null;
 
     const remainder = value.slice(frame.length);
+    if (remainder.length === 0) {
+      if (!filled) return null;
+      continue;
+    }
     // `<<NUM>…` is a value whose masking did not close on a boundary. Keeping the
     // key here would produce `msgid=<*>`, a template no oracle contains.
     if (remainder.startsWith('<') && !LEADING_PLACEHOLDER.test(remainder)) return null;

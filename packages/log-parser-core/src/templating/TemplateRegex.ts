@@ -111,8 +111,23 @@ export class TemplateRegex {
       // An unknown name is literal text. `<init>` is a stack frame, not a variable.
       if (name !== '' && (name === '*' || lexicon.has(name))) {
         placeholders.push(name);
-        strictParts.push(`(?:${lexicon.patternFor(name)})`);
-        looseParts.push(`(?:${SET_PATTERN})`);
+        // An **empty value**: a key with nothing after it (`rhost=`). The field is
+        // present and holds nothing, which is one of the renderings a value has — the
+        // annotation writes `rhost=<*>` for 489 Linux lines and a separate `rhost=` for
+        // the one that reports nothing. Reading it needs both ends of the token:
+        // the literal before the placeholder must *be* a key (`rhost=`, `k:`), and the
+        // placeholder must end the token. Anything else is a different claim — `<*>` as
+        // its own token still demands a token, or every template would match every line.
+        // The segments around a placeholder always exist: a placeholder is an odd index,
+        // and `split` keeps an empty trailing segment when the template ends on one — so
+        // "the placeholder ends the token" is that empty segment as well as a separator.
+        const keyed = /[=:]$/.test(segments[i - 1]!) && !/^\S/.test(segments[i + 1]!);
+        // Strict is a claim about the value as well as the position, and nothing is not
+        // a number, so only the type-free placeholder may stand for nothing. Loose is the
+        // tier that forgives a type, so it admits the empty field whatever the name.
+        const strictPattern = keyed && name === '*' ? String.raw`\S*` : lexicon.patternFor(name);
+        strictParts.push(`(?:${strictPattern})`);
+        looseParts.push(keyed ? String.raw`(?:\S*)` : `(?:${SET_PATTERN})`);
         continue;
       }
 

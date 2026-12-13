@@ -1561,28 +1561,27 @@ export class LogParserPipeline {
    * wildcard stays, which is the safe direction.
    */
   private specialize(result: LogParseResult, line: string): LogParseResult {
-    const record = this.evidence.get(this.canonicalId(result.templateId));
-    if (record === undefined) return result;
-
-    const tokens = this.drain.maskedTokens(line);
-    if (tokens.length !== record.tokens.length) return result;
-
     // A run template is the collapse stage's answer and it is *narrower* than its lines,
     // so its positions do not map onto the line's tokens. Rewriting it from this record
     // would put back the per-width template it was built to replace — measured on
     // Proxifier: the close event is 947 lines and re-expanding it splits the group.
     if (hasRunToken(result.template)) return result;
 
-    const units = new Set(record.units);
+    const tokens = this.drain.maskedTokens(line);
     // The incoming template is the source of literals — it is the one enrichment may have
     // completed — and a width that disagrees with the line's means it is not this
     // cluster's shape, so nothing is rewritten.
     const source = result.template.split(' ');
     if (source.length !== tokens.length) return result;
 
+    const record = this.evidence.get(this.canonicalId(result.templateId));
+    if (record !== undefined && tokens.length !== record.tokens.length) return result;
+
+    const units = new Set(record?.units ?? []);
     const out: string[] = [];
     let specialised = false;
     for (let position = 0; position < tokens.length; position += 1) {
+      const token = tokens[position]!;
       const unit = position + 1;
       if (units.has(unit)) {
         out.push(`${RUN_TOKEN}${unitFrame(tokens[unit]!)}`);
@@ -1590,8 +1589,19 @@ export class LogParserPipeline {
         specialised = true;
         continue;
       }
-      if (record.positions?.includes(position) && record.values?.has(tokens[position]!)) {
-        out.push(tokens[position]!);
+      if (record?.positions?.includes(position) && record.values?.has(token)) {
+        out.push(token);
+        specialised = true;
+        continue;
+      }
+      // An **empty field** reads itself: the template says a value goes after this key
+      // and the line put nothing there (`rhost=<*>` against `rhost=`). No evidence from
+      // the cluster is needed and none is used — the line is its own witness, and it can
+      // only ever narrow the template to what the line actually says. A template that
+      // does not carry the key stays untouched, because the empty string is a value only
+      // *after* a key.
+      if (source[position] === `${token}<*>`) {
+        out.push(token);
         specialised = true;
         continue;
       }

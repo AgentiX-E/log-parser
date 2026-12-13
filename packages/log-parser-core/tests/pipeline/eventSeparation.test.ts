@@ -280,6 +280,30 @@ describe('LogParserPipeline — a literal field with a value sibling', () => {
     expect(run.match(auth(':0', ''))?.abstractTemplate).toContain('tty=:');
   });
 
+  it('renders an empty field the way its line spells it', () => {
+    // The same Linux family, read to the end. The outlier has two things wrong with the
+    // template it was given: the `tty` it does not share, and an `rhost` that is *empty*.
+    // `rhost=<*>` says a value goes there, and nothing went there — so the line writes
+    // `rhost=`, which is what its annotation writes. A field with nothing in it is a
+    // rendering, not a second event: both spellings stay in one cluster, and each line
+    // answers for its own.
+    const lines = [
+      ...Array.from({ length: 12 }, () => auth('NODEVssh', '218.188.2.4')),
+      auth(':0', ''),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    const outlier = run.match(auth(':0', ''))?.abstractTemplate ?? '';
+    expect(outlier).toContain('tty=:<*>');
+    expect(outlier.endsWith('rhost=')).toBe(true);
+    // The filled lines are untouched: they carry a value at that position, and `<*>` is
+    // how the annotation writes it.
+    const filled = run.match(auth('NODEVssh', '218.188.2.4'))?.abstractTemplate ?? '';
+    expect(filled).toContain('tty=NODEVssh');
+    expect(filled.endsWith('rhost=<*>')).toBe(true);
+  });
+
   it('refuses two positions that each witness a literal', () => {
     // Two text positions in one cluster is two events sharing a cluster, and nothing in
     // the tokens says which one the statement is about. The doctrine is unchanged: an

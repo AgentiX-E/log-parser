@@ -48,7 +48,7 @@ measurement shows is the dominant failure mode.
 input to miss resolution.
 
 **Discriminator** — a position that is the only one varying in a cluster and whose values are
-a small closed vocabulary of *unmasked* literals. The annotation keeps such a literal, so each
+a small closed vocabulary of _unmasked_ literals. The annotation keeps such a literal, so each
 spelling gets its own template (`stored as bytes` vs `stored as values`). Separating it is the
 opposite decision to the one below, and the two are told apart by how many lines each spelling
 has: a spelling with three lines can be a group, a one-off spelling cannot.
@@ -73,13 +73,19 @@ bijection — Hadoop's `Task` always says `SCHEDULED`, its `TaskAttempt` always 
 `UNASSIGNED` — and then both are text the event keeps, which is how a cluster that the
 separator refused as ambiguous is read without losing its grouping.
 
-**Span collapse** — merging the several rendered *widths* of one event into a single template.
+**Empty value** — a key with nothing after it (`rhost=`). The field is there and holds nothing, which
+is one of the renderings a value has, so a `<*>` that ends a keyed token stands for it: the line
+matches, the event keeps its key frame, and the line renders the field the way it spelled it. It is
+not a licence to drop tokens — a bare `<*>` token still demands one, and `<NUM>` still refuses the
+empty string.
+
+**Span collapse** — merging the several rendered _widths_ of one event into a single template.
 Drain groups by similarity over a fixed-width token vector, so an event whose annotation uses a
 greedy wildcard (`0 bytes sent,` against `1,024 bytes (1 KB) sent,`) becomes one cluster per
 width. Gated by anchors, by the no-added-word rule, by the literal frame of a same-width swap and
 by a family of three clusters.
 
-**Run (`<+>`)** — a placeholder over a *span* of whitespace tokens, so a template may be narrower
+**Run (`<+>`)** — a placeholder over a _span_ of whitespace tokens, so a template may be narrower
 than the lines it admits. It renders as `<*>` (the abstract form the annotation uses), compiles to
 one token everywhere else, and matches by partition search rather than by regex.
 
@@ -102,10 +108,10 @@ token, because no token-shaped rule can express a field that is 115 tokens wide.
 **Number list** — a `#`-joined run of numbers in the value of an unspaced `key=` field
 (`setTodayTotalDetailSteps=1514…##7007##…`). The separator joins a list, the way `:` joins a MAC,
 so the run is one value; the tokenizer would otherwise read six numbers and five literals where the
-annotation has one wildcard. The anchor is the corpus's own syntax: the *spaced* form
+annotation has one wildcard. The anchor is the corpus's own syntax: the _spaced_ form
 (`key = 1514…##7007##…`) is a different annotation and keeps its per-number wildcards.
 
-**User field** — the name in `for user <name>`. It is the one field the chain reads from *wording*
+**User field** — the name in `for user <name>`. It is the one field the chain reads from _wording_
 rather than syntax, because three corpora write the phrase and all three annotate the name as a
 value (291 lines). The licence is the phrase, not the word: `user=root` stays literal wherever
 OpenSSH and Linux write it inside `authentication failure`.

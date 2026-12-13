@@ -42,6 +42,7 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 - **A spelling seen twice is not an event** — a family of one- or two-line spellings of one sentence is a field the masker missed, not a group boundary, so the templates merge into the one event the annotation writes (`removing chargen` / `removing daytime` → `removing <*>`). Gate 3 is what keeps it honest: a spelling with three lines is a group the annotation keeps. **Zookeeper FTA 82.4% → 86.6%**, Thunderbird 194 templates → 183 (§ [docs/evaluation.md](docs/evaluation.md#one-sentence-several-spellings))
 - **A list is one value** — `SEQUENCE` reads eight or more consecutively numbered siblings as one field (`an14 an15 … an128`), which is how Thunderbird names a failed resolution; it takes that corpus from PA 88.6% to 90.3% and from 183 parsed templates to **152 against an oracle of 149**
 - **Any repeated line, not only logs** — `adapter` → `tokenizer` → `preprocessor` decide what the text is, and the placeholder vocabulary comes from the masking chain, so a custom `<ORDER_ID>` needs no code change; `<init>` and `<ok>` stay literal
+- **An empty field is a value** — `rhost=<*>` says a value goes after the key, and Linux has one line where nothing does (`rhost=`). A `<*>` that ends a keyed token stands for the empty value, the event keeps its key frame instead of decaying to a bare `<*>`, and the line renders the field the way it spelled it. **PA 88.8375% → 88.8406%, FTA 80.5855% → 80.6394%**, fifteen corpora bit-identical, and self-consistency now reads **32,000 lines / 0 failures / 0 unmatched**
 - **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 96.4% / PA 88.8% / FTA 80.6% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
 
 ## Documentation
@@ -162,7 +163,7 @@ published Loghub-2.0 oracle. 16 corpora, 32,000 lines.
 
 | System                            |        GA |        PA |       FTA | tokens/1k | $/1k |
 | --------------------------------- | --------: | --------: | --------: | --------: | ---: |
-| **log-parser** (tuned data plane) | **96.3%** | **88.8%** | **80.2%** |         0 |   $0 |
+| **log-parser** (tuned data plane) | **96.4%** | **88.8%** | **80.6%** |         0 |   $0 |
 | drain-ts (library defaults)       |     56.3% |     41.2% |     42.9% |         0 |   $0 |
 
 16 of 16 corpora improve on the library defaults at equal cost, by **+37.3pp of macro FTA**.
@@ -185,12 +186,12 @@ They are worth **+1.23pp of macro FTA** together, with seven corpora up and none
 Two shapes cost a whole template rather than a line, and both are decided by evidence
 rather than by a threshold:
 
-| Mechanism                                                      | What it decides                                                                                                                                                           | Worth                                        |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `SEQUENCE` — eight or more numbered siblings are one value     | Thunderbird names a failed resolution with the whole namespace it tried, `an14 an15 … an128`: 123 tokens whose only difference from sibling lines is where the list starts | PA 88.6 → 90.3, FTA 56.6 → 63.1 on that corpus; **+0.41pp macro FTA** |
-| sibling vocabulary — a family of one-off spellings is one event | `removing chargen` against `removing daytime` is 0.50-similar, so Drain keeps them apart and the annotation writes one `removing <*>`                                        | Zookeeper FTA 82.4 → 86.6, Thunderbird GA/PA +0.8, **+0.40pp macro FTA** |
-| `USER` — the name in `for user <name>` is a value | three corpora write the phrase and all three annotate the name as a value (`session closed for user <*>`); left to the cluster, the name is the one token that varies, so Linux splits the family into one template per user | Thunderbird PA 90.3 → 92.5, OpenSSH FTA 80.8 → 88.5, **+0.56pp macro FTA**; `user=` is deliberately not included |
-| `NUMBER_LIST` — a `#`-joined list of numbers after `=` is one field | HealthApp writes `setTodayTotalDetailSteps=1514…##7007##…`: six numbers and five separators where the annotation has one wildcard. The separator is the licence — `##` joins a list, the way `:` joins a MAC | HealthApp PA 86.2 → 98.3, FTA 78.7 → 80.0, **+0.75pp macro PA**; 15 corpora bit-identical |
+| Mechanism                                                           | What it decides                                                                                                                                                                                                              | Worth                                                                                                            |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `SEQUENCE` — eight or more numbered siblings are one value          | Thunderbird names a failed resolution with the whole namespace it tried, `an14 an15 … an128`: 123 tokens whose only difference from sibling lines is where the list starts                                                   | PA 88.6 → 90.3, FTA 56.6 → 63.1 on that corpus; **+0.41pp macro FTA**                                            |
+| sibling vocabulary — a family of one-off spellings is one event     | `removing chargen` against `removing daytime` is 0.50-similar, so Drain keeps them apart and the annotation writes one `removing <*>`                                                                                        | Zookeeper FTA 82.4 → 86.6, Thunderbird GA/PA +0.8, **+0.40pp macro FTA**                                         |
+| `USER` — the name in `for user <name>` is a value                   | three corpora write the phrase and all three annotate the name as a value (`session closed for user <*>`); left to the cluster, the name is the one token that varies, so Linux splits the family into one template per user | Thunderbird PA 90.3 → 92.5, OpenSSH FTA 80.8 → 88.5, **+0.56pp macro FTA**; `user=` is deliberately not included |
+| `NUMBER_LIST` — a `#`-joined list of numbers after `=` is one field | HealthApp writes `setTodayTotalDetailSteps=1514…##7007##…`: six numbers and five separators where the annotation has one wildcard. The separator is the licence — `##` joins a list, the way `:` joins a MAC                 | HealthApp PA 86.2 → 98.3, FTA 78.7 → 80.0, **+0.75pp macro PA**; 15 corpora bit-identical                        |
 
 Together they take Thunderbird from 194 parsed templates to **152 against an oracle of
 149**, with fourteen corpora bit-identical and none lower. The four gates that keep the
@@ -206,12 +207,12 @@ own members carry, never widen one. Each is priced against the engine with the r
 off (`benchmark/results/witness-frame.md`), and both fire only where masking has already
 drawn the line between text and value.
 
-| Mechanism                                    | What it decides                                                                                                                                                                                            | Worth                                                                                                  |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| witnessed literal — the majority spelling of a keyed field is the event's text when every other spelling reaches through a placeholder | Linux writes `tty=NODEVssh` on 117 lines and `tty=:0` on the one that reports the same failure with an empty `rhost`. Masking already read the second as a value, so the two spellings differ in _kind_; the annotation keeps the literal for the 117 and carries the outlier as its own template | Linux PA 46.4 → 52.3, GA 75.3 → 81.2; macro PA 88.19 → 88.56, GA 95.66 → 96.03, FTA 79.64 → 79.67; 15 corpora bit-identical |
-| bracket frame — a bracket pair every member shares is structure, and what is inside it is the value | Thunderbird names a different PCI link on every line (`[LNKA]`, `[LNKB]`) and the annotation keeps the brackets — `[<*>]`. The masking chain reads one line at a time, and `LNKA` carries neither a digit nor an underscore for `BRACKET_ID` to claim; the cluster's own disagreement is the evidence | Thunderbird PA 92.5 → 93.7, FTA 64.5 → 66.5, Mac PA +0.4; macro PA 88.46 → 88.56, FTA 79.53 → 79.67 |
+| Mechanism                                                                                                                              | What it decides                                                                                                                                                                                                                                                                                       | Worth                                                                                                                       |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| witnessed literal — the majority spelling of a keyed field is the event's text when every other spelling reaches through a placeholder | Linux writes `tty=NODEVssh` on 117 lines and `tty=:0` on the one that reports the same failure with an empty `rhost`. Masking already read the second as a value, so the two spellings differ in _kind_; the annotation keeps the literal for the 117 and carries the outlier as its own template     | Linux PA 46.4 → 52.3, GA 75.3 → 81.2; macro PA 88.19 → 88.56, GA 95.66 → 96.03, FTA 79.64 → 79.67; 15 corpora bit-identical |
+| bracket frame — a bracket pair every member shares is structure, and what is inside it is the value                                    | Thunderbird names a different PCI link on every line (`[LNKA]`, `[LNKB]`) and the annotation keeps the brackets — `[<*>]`. The masking chain reads one line at a time, and `LNKA` carries neither a digit nor an underscore for `BRACKET_ID` to claim; the cluster's own disagreement is the evidence | Thunderbird PA 92.5 → 93.7, FTA 64.5 → 66.5, Mac PA +0.4; macro PA 88.46 → 88.56, FTA 79.53 → 79.67                         |
 
-The dominance floor and the kind test are what keep the first rule from reading a *field* as
+The dominance floor and the kind test are what keep the first rule from reading a _field_ as
 text: a bare-word alternative (`tty=ssh`) is a vocabulary and is refused, a minority that
 rivals the majority is a distribution and is refused, and a token with no key has nothing for
 the two readings to agree on. The second rule refuses one-sided punctuation outright — a
@@ -223,7 +224,7 @@ Hadoop's task state machine puts two closed vocabularies in one cluster — `Tas
 at one position, `SCHEDULED|UNASSIGNED` at another — and the annotation keeps both words:
 `Task Transitioned from NEW to SCHEDULED`. Every gate in the separator refuses a second
 closed position, correctly: two positions with several spellings each cannot say which one
-the event is about *when either can hold a value*.
+the event is about _when either can hold a value_.
 
 A word cannot. `Task` and `SCHEDULED` are names the log says out loud; `0` and `<NUM>` are
 values whatever surrounds them. So the rule that resolves the ambiguity is an alphabet rather
@@ -232,12 +233,12 @@ says `SCHEDULED` and every `TaskAttempt` line says `UNASSIGNED`, so each combina
 event and each event one combination. Three positions that vary independently are three
 variables, and rendering them would turn one event into the product of their spellings — that
 variant measured **GA −2.5pp** before the bijection gate existed, which is what the gate is
-for. A claim also has to cover the *whole* varying part of the shape: rendering `processes`
+for. A claim also has to cover the _whole_ varying part of the shape: rendering `processes`
 while losing the `No` in `No child processes` is a half phrase, and refusing that shape is
 what keeps BGL's FTA positive.
 
-| Rule | What it reads | Worth |
-| ---- | ------------- | ----- |
+| Rule                                                                                                                               | What it reads                                                            | Worth                                                                                                                                                                                                  |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **word vocabulary** — two closed vocabularies whose spellings are all names, in bijection with one another, are two pieces of text | the alphabet, plus the bijection, plus full coverage of the varying part | macro **GA 96.03 → 96.35, PA 88.56 → 88.83, FTA 79.67 → 80.17**; Hadoop GA 96.1 → 99.3, PA 85.4 → 88.6, FTA 62.8 → **70.1**; Mac GA 81.5 → 83.0; BGL PA 96.1 → 96.7; **no corpus lower on any metric** |
 
 Switch: `eventSeparation.wordVocabulary`; ablation system `engine-no-word-vocabulary`
@@ -248,7 +249,7 @@ Switch: `eventSeparation.wordVocabulary`; ablation system `engine-no-word-vocabu
 | Gap            |                              Size | Cause                                                                                                                                                                                                                                            |
 | -------------- | --------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Grouping (GA)  | **+3.6pp ahead** of LILAC (92.7%) | five corpora at 100.0%, ten at or above 99.0% and thirteen at or above 96.0%; the ones below are Linux (81.2%, one 909-line family the annotation writes in a shape no line contains), Mac (83.0%) and Android (90.1%)                           |
-| Parsing (PA)   | **+4.6pp ahead** of LILAC (84.2%) | measured, not guessed: of 3,572 wrong lines, 1,978 differ in token _count_, 976 differ in an aligned literal word, 449 mask a literal the oracle keeps, 169 keep a literal the oracle masks                                                    |
+| Parsing (PA)   | **+4.6pp ahead** of LILAC (84.2%) | measured, not guessed: of 3,572 wrong lines, 1,978 differ in token _count_, 976 differ in an aligned literal word, 449 mask a literal the oracle keeps, 169 keep a literal the oracle masks                                                      |
 | Template (FTA) |            0.4pp vs LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
 
 The last row used to end with a stronger claim — that those families are annotations _no_
@@ -263,7 +264,7 @@ an ablation against the same engine with the stage switched off, with no corpus 
 at GA 3.9% → 51.2%.
 
 The collapse had a ceiling that no corpus asked for until a list appeared. A run was allowed to span
-at most three tokens, because a span over more than that is how a *word* gets absorbed at a distance
+at most three tokens, because a span over more than that is how a _word_ gets absorbed at a distance
 — and absorbing one cost BGL 1.0pp of FTA in an earlier round. A **list** is the case that ceiling
 was never about: HDFS writes
 
@@ -291,6 +292,18 @@ Proxifier now reads **GA 99.0% / FTA 77.8%** (from 51.2 / 66.7), Linux **75.3 / 
 69.2 / 73.0) and OpenSSH **100.0 / 80.8** (from 99.6 / 74.5). Fifteen corpora are unchanged; the
 sixteenth, Spark, traded **+1.8pp of GA for −1.8pp of FTA** in that round — its partition was right
 and its template strings were wrong for an unrelated reason — and that trade is what the next rule
+closes.
+
+The `rhost=` row of that table is now read to the end. The line is
+`authentication failure; logname= uid=0 euid=0 tty=:0 ruser= rhost=`, and three things were missing
+about it. No tier admitted it, because the cluster's template says `rhost=<*>` and nothing goes after
+the key. The frame itself decayed whenever the empty line was _visible_ in the sample: one member
+with no value turned `rhost=<*>` into a bare `<*>` for all 490. And the line's own spelling of an
+empty field was never rendered. A `<*>` that **ends a keyed token** now stands for the empty value,
+the frame survives an empty member (a frame is real when some _other_ member puts something after the
+key), and the line reads the field the way it spelled it. Self-consistency now reads **32,000 lines /
+0 failures / 0 unmatched** — the first time that number has been zero — at **PA 88.8406% / FTA
+80.6394%**, with fifteen corpora bit-identical.
 closes.
 
 Spark's `stored as bytes` field needed three answers at once, and only the third is about rare
