@@ -1636,6 +1636,9 @@ export class LogParserPipeline {
     }
     const families = new Map<string, Family>();
     for (const shape of this.drain.shapes()) {
+      // An aliased cluster is already part of another event: its template is dead text,
+      // and reading it as a sibling would merge an answer that is no longer served.
+      if (this.canonicalId(shape.clusterId) !== shape.clusterId) continue;
       const tokens = shape.tokens;
       if (tokens.length < 2) continue;
       const size = this.drain.clusterSize(shape.clusterId);
