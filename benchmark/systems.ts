@@ -159,6 +159,12 @@ export interface SystemOptions {
    */
   readonly spanCollapse?: boolean;
   /**
+   * Whether a `>` with no opener inside its token is absorbed by the value it follows.
+   *
+   * Only the ablation sets this to `false`; see `benchmark/results/annotation-conventions.md`.
+   */
+  readonly absorbClosingBracket?: boolean;
+  /**
    * Whether a span that holds only values may collapse however wide it is.
    *
    * Only the ablation sets this to `false`: a list is the one span whose length the
@@ -273,7 +279,10 @@ export function engineSystem(
     async run(corpus: BenchmarkCorpus): Promise<ParseRunResult> {
       const pipeline = new LogParserPipeline({
         llmProvider: options.provider,
-        drain: drainConfigFor(corpus.name),
+        drain: {
+          ...drainConfigFor(corpus.name),
+          absorbClosingBracket: options.absorbClosingBracket ?? true,
+        },
         layers: {
           controlPlane: controlPlaneLayers(switches, tuning, options.budget),
           dataPlane: {
@@ -314,6 +323,7 @@ export const SYSTEM_IDS = [
   'engine',
   'engine-no-collapse',
   'engine-no-value-run',
+  'engine-no-closer-absorption',
   'engine-strict-minority',
   'engine-strict-outlier',
   'engine-no-units',
@@ -425,6 +435,20 @@ export function buildSystems(
             { ...options, spanCollapse: false },
           ),
         );
+        break;
+      case 'engine-no-closer-absorption':
+        // The convention ablation: the engine minus the reading that a `>` with no opener
+        // inside its token belongs to the value. Without it Hadoop keeps `vCores:<*>>`.
+        systems.push(
+          engineSystem(
+            'engine-no-closer-absorption',
+            'log-parser (closer kept literal)',
+            'deterministic',
+            FULL_SWITCHES,
+            { ...options, absorbClosingBracket: false },
+          ),
+        );
+        break;
         break;
       case 'engine-no-value-run':
         // The value-list ablation: a run may collapse only within the width ceiling, so

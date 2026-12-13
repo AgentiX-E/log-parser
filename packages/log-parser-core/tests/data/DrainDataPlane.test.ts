@@ -281,3 +281,43 @@ describe('DrainDataPlane — evidence primitives', () => {
     expect(new DrainDataPlane({ enableParamBinning: false }).miner.config).toBeDefined();
   });
 });
+
+describe('DrainDataPlane closer absorption', () => {
+  it('gives the pipeline the same tokens the tree clusters on', () => {
+    // `maskedTokens` used to bypass the normalizer pipeline, so a normalizer that
+    // rewrote tokens would leave the pipeline and the tree disagreeing about the
+    // same line. Both now go through the same rule.
+    const plane = new DrainDataPlane({ extendedMasking: true });
+    expect(plane.maskedTokens('maxContainerCapability: <memory:8192, vCores:32>')).toEqual([
+      'maxContainerCapability:',
+      '<memory:<NUM>,',
+      'vCores:<NUM>',
+    ]);
+  });
+
+  it('leaves a balanced token untouched', () => {
+    const plane = new DrainDataPlane({ extendedMasking: true });
+    expect(plane.maskedTokens('disk (9056) reported')).toEqual(['disk', '(<NUM>)', 'reported']);
+  });
+
+  it('reports the absorbed closer through the cluster template', () => {
+    const plane = new DrainDataPlane({ extendedMasking: true });
+    const result = plane.train('maxContainerCapability: <memory:8192, vCores:32>');
+    expect(result.template).not.toContain('>>');
+    expect(plane.templateOf(result.templateId)?.join(' ')).not.toContain('>>');
+  });
+});
+
+describe('DrainDataPlane convention switches', () => {
+  it('leaves the closer in place when absorption is switched off', () => {
+    const plane = new DrainDataPlane({ extendedMasking: true, absorbClosingBracket: false });
+    expect(plane.maskedTokens('maxContainerCapability: <memory:8192, vCores:32>')).toEqual([
+      'maxContainerCapability:',
+      '<memory:<NUM>,',
+      'vCores:<NUM>>',
+    ]);
+    expect(plane.train('maxContainerCapability: <memory:8192, vCores:32>').template).toContain(
+      '>>',
+    );
+  });
+});

@@ -8,6 +8,7 @@ import {
   type AbstractMaskingInstruction,
 } from '@agentix-e/drain-ts';
 import { ENHANCED_MASKING_INSTRUCTIONS } from '../masking/EnhancedMasking.js';
+import { CloserAbsorptionNormalizer } from '../masking/CloserAbsorption.js';
 import type { DrainResult, DrainMatch } from '../pipeline/types.js';
 import {
   DEFAULT_PLACEHOLDER_LEXICON,
@@ -25,6 +26,16 @@ export type DrainEngineType = 'Drain' | 'JaccardDrain';
  * adjacent-constant token fusion.
  */
 export interface DrainDataPlaneConfig {
+  /**
+   * Whether a `>` with no opener inside its token is absorbed by the value it
+   * follows. Default: true.
+   *
+   * `vCores:<NUM>>` becomes `vCores:<NUM>`, which is what the annotation writes.
+   * Exposed so the rule can be ablated in CI instead of asserted in prose; measured
+   * contribution is in `benchmark/results/annotation-conventions.md`.
+   */
+  readonly absorbClosingBracket?: boolean;
+
   /** Drain algorithm engine. Default: "Drain". */
   readonly engine?: DrainEngineType;
   /** Similarity threshold. Default: 0.7 (measured; see `defaultPipelineConfig`). */
@@ -125,6 +136,16 @@ export interface DrainDataPlaneConfig {
 }
 
 /**
+ * The closer-absorption rule, instantiated once.
+ *
+ * A single instance is shared by the miner's normalizer pipeline and by
+ * `maskedTokens`, because the two must agree token for token: `maskedTokens` is the
+ * pipeline's view of a line, the tree is the miner's, and a rule applied to only one
+ * of them makes event separation reason about text the clusters never saw.
+ */
+const CLOSER_ABSORPTION = new CloserAbsorptionNormalizer();
+
+/**
  * Build a TemplateMinerConfig from DrainDataPlaneConfig.
  *
  * Maps high-level log-parser config options to drain-ts v1.1.0's
@@ -149,6 +170,7 @@ function buildDrainConfig(config: DrainDataPlaneConfig): TemplateMinerConfig {
     maxChildren: config.maxChildren ?? 100,
     maxClusters: config.maxClusters ?? null,
     maskingInstructions: masking,
+    tokenNormalizers: config.absorbClosingBracket === false ? [] : [CLOSER_ABSORPTION],
     engine: config.engine ?? 'Drain',
     drainExtraDelimiters: config.drainExtraDelimiters ?? [],
     enableAELSimilarity: config.enableAELSimilarity ?? false,
@@ -221,7 +243,9 @@ export class DrainDataPlane {
    * text the cluster was built from, and that text is masked.
    */
   maskedTokens(content: string): string[] {
-    return this.tokenize(this._miner.masker.mask(this.preprocess(content)));
+    const tokens = this.tokenize(this._miner.masker.mask(this.preprocess(content)));
+    if (this.dataPlaneConfig.absorbClosingBracket === false) return tokens;
+    return [...CLOSER_ABSORPTION.normalize(tokens, '<*>').tokens];
   }
 
   /** Current template tokens of a cluster, or `null` when it does not exist. */

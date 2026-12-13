@@ -788,6 +788,51 @@ of "a spelling belongs to its line"): **PA 88.8375 → 88.8406, PTA 80.6702 → 
 at **32,000 lines / 0 failures / 0 unmatched**. The line count is one; the contract it closes is the
 one the engine is built on, and this is the first round where that contract is exact.
 
+### A closer with no opener belongs to the value
+
+Hadoop's resource ledger writes a nested field on every heartbeat:
+
+```text
+maxContainerCapability: <memory:8192, vCores:32>      ×148
+oracle   maxContainerCapability: <memory:<*>, vCores:<*>
+engine   maxContainerCapability: <memory:<*>, vCores:<*>>
+```
+
+The `>` after `32` closes the `<` that was opened _before_ the token, so the token owns no opener for
+it. Keeping it as literal text produced `vCores:<*>>`, a template no oracle contains and no member
+line renders back — the value run simply continues through the closer. The reading is that **a `>`
+with no matching `<` in its own token belongs to the value it follows**, and it is confined to a
+token that holds a value at all: without a placeholder there is nothing for the closer to belong to,
+and `1>0` stays text.
+
+Worth, measured against the engine without the reading (`engine-no-closer-absorption`): **PA 88.8406
+→ 89.3812, PTA 80.7250 → 81.0628, FTA 80.6394 → 80.9818**, GA unchanged at 96.3625. Hadoop PA 88.55
+→ 95.85 and FTA 70.09 → 74.36, Mac PA 65.25 → 66.60 and FTA 62.05 → 63.25, and **the other fourteen
+corpora are bit-identical**. It is the largest single gain since the word vocabulary: 0.34pp of
+template F1 for one predicate and zero tokens.
+
+### Two readings the template metric refused
+
+Two more readings looked the same way and did not survive the same test. Both are recorded here with
+their numbers so they are not retried, and both are the reason a _position_ count is not evidence:
+
+| Reading                                                 | Positions won | Positions lost | Template-level result                                                     |
+| ------------------------------------------------------- | ------------: | -------------: | ------------------------------------------------------------------------- |
+| a keyed `null` is a value (`ws=null,` → `ws=<*>,`)      |            30 |              6 | **Android FTA −0.58**, macro PA −0.003, macro FTA −0.037                  |
+| a keyed decimal is two values (`x=333.0` → `x=<*>.<*>`) |           200 |             20 | Android +1.96 FTA but **HealthApp −1.33** and Mac −0.39: macro FTA +0.014 |
+
+The first is the clearest case in the corpus set of a position count pointing the wrong way: masking
+`ws=null,` fixes the 30 lines whose annotation masks it and drags the _other_ members of the same
+cluster into `ws=<*>`, which the annotation keeps as `ws=null,` on 6 lines and as a literal spelling
+on many more. A token that is wrong for its cluster costs a whole template, not a line.
+
+The second is a genuine convention conflict with no syntactic discriminator: Android reads a keyed
+decimal as two values on 199 of 199 occurrences, HealthApp reads `old=6983.0` as one on 17 of 17.
+Nothing in the text distinguishes them, so a masker that runs before it has seen a corpus cannot
+choose — and the macro gain is +0.014pp, i.e. the reading would be a corpus name, not a mechanism.
+Dropping the `:` half of the anchor was the one real bug in the first draft: it swept in every
+timestamp (`09:21:58.929`) and cost Mac 7.8pp of FTA for nothing.
+
 ### What is lost, and how much of it the annotation allows
 
 Once the readings are in, the question changes from "which mechanism is missing" to "how much of

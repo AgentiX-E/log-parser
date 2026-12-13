@@ -43,7 +43,8 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 - **A list is one value** — `SEQUENCE` reads eight or more consecutively numbered siblings as one field (`an14 an15 … an128`), which is how Thunderbird names a failed resolution; it takes that corpus from PA 88.6% to 90.3% and from 183 parsed templates to **152 against an oracle of 149**
 - **Any repeated line, not only logs** — `adapter` → `tokenizer` → `preprocessor` decide what the text is, and the placeholder vocabulary comes from the masking chain, so a custom `<ORDER_ID>` needs no code change; `<init>` and `<ok>` stay literal
 - **An empty field is a value** — `rhost=<*>` says a value goes after the key, and Linux has one line where nothing does (`rhost=`). A `<*>` that ends a keyed token stands for the empty value, the event keeps its key frame instead of decaying to a bare `<*>`, and the line renders the field the way it spelled it. **PA 88.8375% → 88.8406%, FTA 80.5855% → 80.6394%**, fifteen corpora bit-identical, and self-consistency now reads **32,000 lines / 0 failures / 0 unmatched**
-- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 96.4% / PA 88.8% / FTA 80.6% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
+- **A closer with no opener belongs to the value** — Hadoop writes `maxContainerCapability: <memory:8192, vCores:32>`, and the `>` closes an opener that lives _before_ the token. Keeping it as text produced `vCores:<*>>`, which no oracle contains and no member line renders back; the value run continues through it. Confined to tokens that hold a value at all, so `1>0` stays text. **PA 88.8406% → 89.3812%, FTA 80.6394% → 80.9818%**, Hadoop PA +7.3pp / FTA +4.3pp, Mac +1.35 / +1.20, fourteen corpora bit-identical
+- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 96.4% / PA 89.4% / FTA 81.0% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
 
 ## Documentation
 
@@ -317,6 +318,17 @@ the frame survives an empty member (a frame is real when some _other_ member put
 key), and the line reads the field the way it spelled it. Self-consistency now reads **32,000 lines /
 0 failures / 0 unmatched** — the first time that number has been zero — at **PA 88.8406% / FTA
 80.6394%**, with fifteen corpora bit-identical.
+
+The closer is the last of these readings so far. Hadoop writes `maxContainerCapability:
+<memory:8192, vCores:32>` on 148 lines and the annotation answers `vCores:<*>`: the `>` closes a `<`
+that was opened before the token, so the token owns no opener for it and the value run continues
+through it. Keeping it produced a template no oracle contains. The reading is worth **PA 89.3812% /
+FTA 80.9818%** with fourteen corpora bit-identical. Two neighbouring readings — a keyed `null` is a
+value, a keyed decimal is two values — were measured the same way and refused: the first wins 30
+token positions and loses 0.58pp of Android template F1 because a token that is wrong for its cluster
+costs a whole template, and the second is a convention conflict with no syntactic discriminator
+(Android splits a keyed decimal 199 times of 199, HealthApp keeps it 17 of 17). Both are in
+[docs/evaluation.md](docs/evaluation.md#two-readings-the-template-metric-refused) with their numbers.
 closes.
 
 Spark's `stored as bytes` field needed three answers at once, and only the third is about rare

@@ -79,6 +79,12 @@ matches, the event keeps its key frame, and the line renders the field the way i
 not a licence to drop tokens — a bare `<*>` token still demands one, and `<NUM>` still refuses the
 empty string.
 
+**Closer absorption** — a `>` with no matching `<` inside its own token belongs to the value it
+follows (`vCores:32>` → `vCores:<*>`). The token owns no opener for the closer, so it cannot be part
+of the token's own frame; the annotators read it as trailing punctuation the value run continues
+through. Confined to tokens that already hold a value, and to `>`, because `)` and `]` are kept as
+text by the same corpora — that is the opposite reading, and it is measured, not assumed.
+
 **Span collapse** — merging the several rendered _widths_ of one event into a single template.
 Drain groups by similarity over a fixed-width token vector, so an event whose annotation uses a
 greedy wildcard (`0 bytes sent,` against `1,024 bytes (1 KB) sent,`) becomes one cluster per

@@ -18,6 +18,23 @@
   value (193 / **327** — Mac contradicts itself 193 to 287). Both run in the SOTA workflow and
   neither touches the engine: PA 88.8406 / FTA 80.6394 unchanged.
 
+- **A closer with no opener belongs to the value.** Hadoop writes
+  `maxContainerCapability: <memory:8192, vCores:32>` on 148 lines and the annotation answers
+  `vCores:<*>`. The `>` closes a `<` that lives before the token, so the token owns no opener for it
+  and the value run continues through it — keeping it produced `vCores:<*>>`, a template no oracle
+  contains and no member line renders back. The rule is a drain-ts `TokenNormalizer`, so it runs
+  after masking (where the placeholders are) and before clustering, and `maskedTokens` applies it
+  too: the pipeline's view of a line and the tree's cannot disagree. Worth **PA 89.3812% /
+  PTA 81.0628% / FTA 80.9818%** from 88.8406 / 80.7250 / 80.6394, Hadoop PA +7.3pp and FTA +4.3pp,
+  Mac +1.35 / +1.20, fourteen corpora bit-identical. Ablated in CI as
+  `engine-no-closer-absorption` (`benchmark/results/annotation-conventions.*`).
+- **Two neighbouring readings refused, with their numbers.** A keyed `null` is a value
+  (`ws=null,` → `ws=<*>,`) wins 30 token positions and loses **0.58pp of Android template F1**,
+  because a token that is wrong for its cluster costs a whole template rather than a line. A keyed
+  decimal is two values (`x=333.0` → `x=<*>.<*>`) wins 200 positions and splits the corpora against
+  themselves — Android reads it as two values 199 times of 199, HealthApp as one 17 times of 17 —
+  for a macro gain of +0.014pp. Neither is in the code; both are in `docs/evaluation.md`.
+
 - **An empty field is a value.** A `<*>` that ends a keyed token now stands for the _empty_ value
   (`rhost=<*>` admits `rhost=`), the key frame survives a member that reports nothing instead of
   decaying to a bare `<*>`, and the line renders the field the way it spelled it. This closes the
