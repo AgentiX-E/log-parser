@@ -4,6 +4,11 @@
 
 ### Added
 
+- **`DrainResult.widened`** — the cluster's template changed to admit this line (`drain-ts`'s
+  `cluster_template_changed`). Distinct from `kind`, because a widened cluster is still a match
+  and a structural index built from the previous template is stale.
+- **`ParseSource` gains `shape-recall`** — a template in the data plane itself admitted the line
+  at a position the data-plane matcher could not read.
 - **One dissenting line is not evidence.** Drain generalizes a position as soon as a new line
   differs there, so a single line out of 609 replaced a literal the other 608 shared with `<*>`
   — and the cluster then described two events, which costs grouping as well as parsing. Separation
@@ -81,6 +86,20 @@
 
 ### Fixed
 
+- **`match()` and `parse()` now agree on every line either of them recognises.** `match()`
+  returned `null` for 33 of 32,000 Loghub-2.0 lines that `parse()` had just templated (31
+  Android, 2 Linux): the data plane's matcher counts a wildcard position as a parameter only
+  when the token is exactly `<*>`, so a template token that carries a placeholder inside it
+  (`<*>,`, `tag="<*>"`) is compared as literal text with the value and the cluster refuses the
+  very lines that widened it. `pipeline/ShapeMemory.ts` answers structurally — same token
+  count, same literals, the template's own placeholder types — preferring the most specific
+  candidate and breaking ties by creation order. Unmatched 33 → 2 with **GA 88.7% / PA 86.0% /
+  FTA 73.9% unchanged**: `match()` became consistent with `parse()` without a metric moving.
+- **A template memory that could not recall a template it held.** The registry filed a template
+  under its first token unless the whole token was a placeholder, so `release:lock=<NUM>,` was
+  stored under a key no line ever asks for — a line's first token there is the value. The key is
+  a bound on work, not a claim about the literal, and now widens to the wildcard when the token
+  carries a placeholder.
 - **A partial `drain` config no longer discards the layer defaults.** `new LogParserPipeline({
 drain: { simTh: 0.7 } })` used to _replace_ `layers.dataPlane.drain`, losing `extendedMasking`
   silently: the caller received the unwrapped drain-ts chain, a materially weaker parser than the

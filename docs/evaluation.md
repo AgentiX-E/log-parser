@@ -177,13 +177,22 @@ actionable rather than descriptive:
 | `under-mask` |                   1,043 |   271 | a value was kept as a literal                                 |
 | **total**    |                  11,739 | 4,544 | out of 32,000 scored lines                                    |
 
-One behaviour is deliberately _not_ in this taxonomy: `match()` can return `null` for a line
-the batch just parsed (33 of 32,000 lines, 31 Android / 2 Linux). The data plane's matcher
-accepts a wildcard position only when the token there is a mask token, and a token Drain
-widened without masking — `tag="*launch*",` — is invisible to it. `parse()` returns the right
-template for the same line, so the contract is "null means unrecognised, parse it", which is
-what the harness does and what `quickstart.md` now says. Closing it inside the matcher would
-mean re-verifying every candidate template against the masked tokens on the hot path.
+One behaviour used to sit outside this taxonomy and no longer does: `match()` returned `null`
+for 33 of 32,000 lines the batch had just parsed (31 Android, 2 Linux). Both defects were in
+the matchers, not in the templates — the data plane's matcher counts a wildcard position as a
+parameter only when the token is exactly `<*>`, so a token that carries a placeholder inside it
+(`<*>,`, `tag="<*>"`) is compared as literal text with the value; and the registry filed a
+template under a first token that carried a placeholder, a key no line ever asks for. Structure
+now answers the first (`pipeline/ShapeMemory.ts`) and the key no longer claims more than it
+knows, leaving **0 failures and 2 unmatched**, with GA, PA and FTA unchanged — the matchers
+became consistent with the templates without a template changing.
+
+The 2 remaining lines are not a matcher gap. Frame completion narrows a wildcard from a
+bounded sample, and in two Linux clusters the narrowed frame (`(uid=<*>)`, `rhost=<*>`) does
+not admit every member the cluster holds (`LOGIN(uid=0)`, `rhost=`), so the template denies a
+line it was built from. Refusing to narrow on a single observation was measured and rejected:
+it fixes one of the two lines and costs 2.0pp of parsing accuracy, because the value Drain
+widened on is usually outside the sample and the observed frame is still the right one.
 
 Buckets move as the taxonomy gets more honest, and two moves are worth reading. Event separation
 turned silent grouping errors into visible `under-mask` lines, so that bucket grew before it fell;

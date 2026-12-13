@@ -47,8 +47,10 @@ if (hit) console.log(hit.template, hit.templateId);
 ```
 
 `match()` is what you use in production after learning: it answers from the template table
-without teaching the model anything new. A `null` is not an error — it means the line was not
-recognised, and the answer is to parse it:
+without teaching the model anything new, and it never contradicts `parse()`: a line the batch
+templated is a line `match()` recognises, including the cases where a template token carries a
+placeholder inside it (`<*>,`, `tag="<*>"`) and the data plane's own matcher cannot read it back.
+A `null` is not an error — it means the line was not recognised, and the answer is to parse it:
 
 ```ts
 const result = pipeline.match(line) ?? pipeline.parse(line);
