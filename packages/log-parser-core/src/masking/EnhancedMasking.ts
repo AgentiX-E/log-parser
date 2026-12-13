@@ -504,13 +504,14 @@ export const NUM_MASK = new MaskingInstruction(
  *   and the lookahead refuses a word character, so Thunderbird's `relay=#<IP>#@host`
  *   — where `#` frames a value instead of joining one — is untouched.
  *
- * The wider rule this started as, *any* `key=value` whose value holds a punctuation,
- * was measured across 16 corpora and rejected: macro GA 95.66 → 96.99, but PA
- * 87.20 → 86.30 and FTA 78.85 → 78.98 held flat by +12.35pp on HealthApp against
- * −16.50pp on Linux (its `user=root` became a literal once the better grouping made
- * the cluster pure) and −9.90pp on Android (whose annotation keeps `ready=true` and
- * `force=false` as event text). The annotation masks a field by its *role*, not by
- * its shape, and a masker that runs before the corpus is seen cannot read a role.
+ * The wider rule this started as — *any* `key=value`, whatever its value holds — was
+ * measured across 16 corpora and rejected: macro PA 87.20 → 83.93, FTA 78.85 → 77.67,
+ * with OpenSSH −25.10 because `tty=ssh` and `user=root` are event text in its
+ * annotation. The narrower form (the value must hold a punctuation, so a bare word is
+ * exempt) still measured PA 86.33 and FTA 79.00: +12.35pp on HealthApp against
+ * −16.50pp on Linux and −9.90pp on Android. The annotation masks a field by its
+ * *role*, not by its shape, and a masker that runs before the corpus is seen cannot
+ * read a role. What it can read is the one syntax both sides agree on.
  */
 export const NUMBER_LIST_MASK = new MaskingInstruction(
   String.raw`(?<==)[0-9]+(?:#+[0-9]+)+(?![\w#])`,
