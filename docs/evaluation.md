@@ -837,6 +837,48 @@ choose — and the macro gain is +0.014pp, i.e. the reading would be a corpus na
 Dropping the `:` half of the anchor was the one real bug in the first draft: it swept in every
 timestamp (`09:21:58.929`) and cost Mac 7.8pp of FTA for nothing.
 
+### The name before a call is a value
+
+Four positions in the chain now read one thing: a name standing where a **call** begins is a value,
+not part of the event's text. Each was measured on its own before it went in, and the four together
+are priced by one switch, `engine-no-value-namespaces`.
+
+| Position                                    | The corpora write                            | Oracle                            | Engine before                                |
+| ------------------------------------------- | -------------------------------------------- | --------------------------------- | -------------------------------------------- |
+| a bundle id whose entity is one label       | `com.apple.Addres(31211)`                    | `<*>(<*>)`                        | `com.apple.Addres(<*>)`                      |
+| a parameterised class used as a call target | `IOThunderboltSwitch<0>(0x0)::listenerCall…` | `<*>(<*>)::listenerCallback`      | `IOThunderboltSwitch<0>(<*>)::listenerCall…` |
+| a `jvm_` worker id                          | `jvm_1635735334421_0001_m_000000_0`          | `<*>`                             | `jvm_<NUM>_<NUM>_m_<NUM>_<NUM>`              |
+| a source file name                          | `Source file=idotransportmgr.cpp`            | `Source file=idotransportmgr.cpp` | `Source file=<*>`                            |
+
+The first two are new rules (`BUNDLE_CALL`, `GENERIC_CALL`); the third adds `jvm` to the closed list
+of `COMPOSITE_ID` kinds; the fourth is a guard on `HOSTNAME` — a host name never ends in `.cpp`.
+
+What licenses the two new rules is the **context**, not the token shape. A `::` qualifier is not a
+value on its own: the annotation keeps `CCFile::captureLogRun` on 53 Mac lines and
+`AppleCamIn::systemWakeCall` on 56, and a blanket "the qualifier is a value" rule was refused at 193
+positions won against 287 lost. What the annotation does mask is the name when the token _is_ a call,
+and the parenthesis is the discriminator that says so.
+
+Worth, measured against the engine without the reading: **PA 89.3812 → 89.8531, PTA 81.0628 →
+81.3499, RTA 81.1431 → 81.4330, FTA 80.9818 → 81.2701**, GA and FGA unchanged at 96.3625 / 92.2749.
+Mac PA 66.60 → 71.35 and FTA 63.25 → 64.46, Hadoop PA 95.85 → 96.90 and FTA 74.36 → 76.92, BGL PA
+96.70 → 98.45 and FTA 84.44 → 85.23; **the other thirteen corpora are bit-identical**.
+
+Three more readings were measured in the same round and **refused**, and the numbers are why:
+
+| Reading                                                                              | Position level              | Template level                                       |
+| ------------------------------------------------------------------------------------ | --------------------------- | ---------------------------------------------------- |
+| a `Class::method:` logger position masks the class (69 Mac lines, no counterexample) | 69 won, 0 lost              | FTA **+0.006pp**, but GA **−0.0375pp**: not worth it |
+| `HOSTNAME` requires every label to be two characters or more                         | 93 positions, 60 for us     | **Proxifier FTA 77.8 → 56.0**, macro GA 96.4 → 93.4  |
+| a `host:port` pair is two tokens                                                     | the Hadoop and OpenStack 28 | 4,365 positions keep `<*>:<*>` as one token          |
+
+The first is the cheapest refusal in the project: a rule with no counterexample anywhere still lost a
+grouping point for every 0.006pp it gained, so it was deleted rather than kept as a feature. The
+second is the sharpest: `n.leader` inside Zookeeper's `Notification:` lines reads as a host name
+because a DNS label may be one character, and tightening that guard to remove the false positive
+cost Proxifier 21.8pp of template F1 — its host names are spelled `a.b` and its lines are unparseable
+without them. A position count of 60-against-33 said the opposite.
+
 ### What is lost, and how much of it the annotation allows
 
 Once the readings are in, the question changes from "which mechanism is missing" to "how much of
@@ -848,36 +890,38 @@ with one wildcard per token, and the rest need an annotation that no member line
 | ------------ | --------: | --------: | -----: | -----: |
 | Linux        |       954 |        43 |  52.3% |  77.6% |
 | Proxifier    |       949 |         2 |  52.5% |  77.8% |
-| Mac          |       668 |       616 |  66.6% |  63.3% |
+| Mac          |       573 |       521 |  71.4% |  64.5% |
 | Android      |       298 |       266 |  85.1% |  68.2% |
 | Thunderbird  |       126 |       111 |  93.7% |  66.4% |
 | HPC          |       111 |       105 |  94.5% |  78.7% |
-| Hadoop       |        83 |        83 |  95.9% |  74.4% |
-| BGL          |        66 |        59 |  96.7% |  84.4% |
+| Hadoop       |        62 |        62 |  96.9% |  76.9% |
 | OpenStack    |        37 |        37 |  98.2% |  95.3% |
-| HealthApp    |        35 |        35 |  98.2% |  80.0% |
+| HealthApp    |        35 |        35 |  98.3% |  80.0% |
+| BGL          |        31 |        24 |  98.5% |  85.2% |
 | Windows      |        29 |        23 |  98.6% |  78.8% |
 | Zookeeper    |        24 |        21 |  98.8% |  86.6% |
 | Spark        |        13 |        13 |  99.4% |  75.8% |
 | OpenSSH      |         5 |         3 |  99.8% |  88.5% |
 | HDFS, Apache |         0 |         0 | 100.0% | 100.0% |
-| **All**      | **3,398** | **1,417** |        |        |
+| **All**      | **3,247** | **1,266** |        |        |
 
-**1,417 of 3,398 wrong lines (41.7%) are reachable**, and the split between the two error taxonomies
+**1,266 of 3,247 wrong lines (39.0%) are reachable**, and the split between the two error taxonomies
 is exact rather than approximate — the cross-tab is printed by the tool itself
 (`benchmark/results/reachability.md`), so it cannot drift from the score:
 
 | Kind         | Wrong | Reachable | Where the rest goes                                                                    |
 | ------------ | ----: | --------: | -------------------------------------------------------------------------------------- |
 | `shape`      | 1,978 |     **0** | the annotation drops text no member line has, or writes a field narrower than the line |
-| `over-mask`  |   449 |   **449** | a name the annotation keeps that masking replaced                                      |
-| `under-mask` |   166 |   **166** | a literal masking kept that the annotation replaced                                    |
-| `literal`    |   805 |   **802** | the same number of tokens, a different literal frame                                   |
+| `over-mask`  |   448 |   **448** | a name the annotation keeps that masking replaced                                      |
+| `under-mask` |   146 |   **146** | a literal masking kept that the annotation replaced                                    |
+| `literal`    |   675 |   **672** | the same number of tokens, a different literal frame                                   |
 
-The second table is the same tool at the commit that closed the closer reading; the first is
-history: at `8d45a6e` the same ledger read 1,590 of 3,571, and the 173 lines the closer fixed are
-exactly the drop in `literal` (975 → 805) with `shape` untouched. The three that fall outside are the
-annotations that _invent_ a wildcard rather than drop one: Mac
+The second table is the same tool at the current commit; the first is history. At `8d45a6e` the same
+ledger read 1,590 of 3,571, and the 173 lines the closer fixed are exactly the drop in `literal`
+(975 → 805) with `shape` untouched. The namespace reading moved the other two under-mask and
+over-mask buckets and `literal` again (805 → 675) — 151 lines, and `shape` still untouched at 1,978.
+
+The three that fall outside are the annotations that _invent_ a wildcard rather than drop one: Mac
 writes `-_continuousScroll` as `<*>-_continuousScroll`, and Android writes an empty `vibrate=[]` as
 `vibrate=[<*>]`. So the ceiling is not a slice of the loss — it **is** the `shape` bucket, and the
 taxonomy the diagnosis already used says which half of the remainder is a masking question.
@@ -897,12 +941,28 @@ root|uucp|ftp` is a closed vocabulary of names in which the annotation masks eve
   `<*> <*>,` for `0 bytes (1 KB) sent,`, five tokens as two; a run could collapse the span (`<+>,`),
   but the row would then read `<*> close, <*>, <*>, lifetime <*>` — six tokens against eight. The
   shape is a convention of the annotation, not a shape of the event.
-- **The structured frame is the one candidate without a counterexample.** Mac writes
+- **The structured frame is not one shape, and its shapes contradict each other on one corpus.**
+  The last open candidate was a bracket whose interior is a structure rather than a value: Mac writes
   `Dir file [<*>-<*>-<*>,<*>,<*>]-<*>` (31 lines) and OpenStack writes
-  `network-vif-plugged:<*>-<*>-<*>-<*>-<*>` (22), while this engine collapses both interiors to
-  `<*>`. 53 lines, one shape, no corpus that argues the other way. Keeping the bracket and its
-  internal separators is the same direction as Linux's `by (uid=<NUM>)`, which the engine already
-  does — so it is the next experiment rather than a ceiling.
+  `network-vif-plugged:<*>-<*>-<*>-<*>-<*>` (22). Counting every bracketed token whose placeholder
+  count differs from the annotation's splits it into at least five readings, and three of them are the
+  same Mac file stamp:
+
+  | Shape | Positions | The annotation's reading                                                      |
+  | ----: | --------: | ----------------------------------------------------------------------------- |
+  |   1→6 |        62 | Mac's `[2017-07-03_13,48,39.362458]-CCIOReporter-002.xml` keeps the frame     |
+  |   8→1 |        21 | the same stamp behind `path:` is masked whole                                 |
+  |   7→6 |        21 | a third split, `[…]` without the underscore segment                           |
+  |   1→2 |        13 | Hadoop's `[hdfs://host:port]` is two values — against Spark's 77 `hdfs://<*>` |
+  |   0→1 |       109 | the annotation _invents_ a placeholder inside the bracket (`(threshold=<*>)`) |
+  |   1→0 |       104 | Zookeeper's `(n.leader)` is kept — see below                                  |
+
+  The `1→0` row is the one that looked like a mechanism and is not: the engine masks `(n.leader)`
+  because a DNS label may be a single character and `HOSTNAME` reads it as a host. Tightening that
+  guard fixes 60 Zookeeper positions, and it costs **Proxifier 21.8pp of FTA** — its host names are
+  spelled `a.b`. Every reading in the table is refused by a larger family inside the same 32,000
+  lines, so the bracket is closed as a mechanism and stays open only as a corpus-specific
+  convention.
 
 ### Claims the corpora refuse
 

@@ -4,6 +4,34 @@
 
 ### Added
 
+- **The name before a call is a value.** Four positions now read one way: a bundle id whose entity
+  is a single label (`com.apple.Addres(31211)` → `<*>(<*>)`, 58 Mac lines), a parameterised class
+  used as a call target (`IOThunderboltSwitch<0>(0x0)::listenerCallback`, 36 Mac lines), a `jvm_`
+  worker id (`jvm_1635735334421_0001_m_000000_0`, 10 Hadoop lines) and a source file name that
+  `HOSTNAME` was reading as a host (`Source file=idotransportmgr.cpp`, 35 BGL lines). The first two
+  are new rules, `BUNDLE_CALL` and `GENERIC_CALL`; the third adds `jvm` to the closed list of
+  `COMPOSITE_ID` kinds; the fourth is a guard on `HOSTNAME` — a host name never ends in `.cpp`. What
+  licenses the two new rules is the **call**, not the separator: 53 Mac lines keep
+  `CCFile::captureLogRun` literal, so a blanket "the `::` qualifier is a value" rule stays refused.
+  Worth **PA 89.3812% → 89.8531%, PTA 81.0628% → 81.3499%, FTA 80.9818% → 81.2701%**, GA and FGA
+  unchanged at 96.3625 / 92.2749; Mac PA 66.60 → 71.35 and FTA 63.25 → 64.46, Hadoop PA +1.05, BGL
+  PA +1.75, thirteen corpora bit-identical. Ablated in CI as `engine-no-value-namespaces`
+  (`benchmark/results/annotation-conventions.*`), with `PRE_NAMESPACE_INSTRUCTIONS` rebuilding the
+  two changed patterns rather than sharing them — a test asserts the two chains differ in exactly
+  these four positions.
+
+- **The structured bracket is closed as a mechanism, and two near-misses are recorded.** The last
+  open candidate in the reachability ledger was a bracket whose interior is a structure rather than a
+  value. Counting every bracketed token whose placeholder count differs from the annotation's splits
+  it into five readings that contradict each other on the same corpus: Mac's file stamp is kept as a
+  frame on 62 positions (`1→6`), masked whole on 21 (`8→1`) and split a third way on 21 (`7→6`);
+  Hadoop's `[hdfs://host:port]` wants two values on 13 positions while Spark's 77 keep `hdfs://<*>`;
+  109 positions have the annotation _inventing_ a placeholder inside the bracket; and the 104
+  `1→0` positions are Zookeeper's `(n.leader)`, which the engine masks because `HOSTNAME` reads it as
+  a host — tightening that guard to fix 60 positions cost **Proxifier 21.8pp of FTA**. A
+  `Class::method:` logger rule was implemented and reverted for the same reason a position count is
+  not evidence: 69 positions won and no counterexample, for **FTA +0.006pp against GA −0.0375pp**.
+
 - **Reachability of the lines still lost, and four rules the corpora refuse.** Two zero-token
   measurements that price the remaining gap instead of describing it. `benchmark/reachability.ts`
   reads every wrong line against its own annotation — the same class the token ceiling uses — and

@@ -44,7 +44,8 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 - **Any repeated line, not only logs** — `adapter` → `tokenizer` → `preprocessor` decide what the text is, and the placeholder vocabulary comes from the masking chain, so a custom `<ORDER_ID>` needs no code change; `<init>` and `<ok>` stay literal
 - **An empty field is a value** — `rhost=<*>` says a value goes after the key, and Linux has one line where nothing does (`rhost=`). A `<*>` that ends a keyed token stands for the empty value, the event keeps its key frame instead of decaying to a bare `<*>`, and the line renders the field the way it spelled it. **PA 88.8375% → 88.8406%, FTA 80.5855% → 80.6394%**, fifteen corpora bit-identical, and self-consistency now reads **32,000 lines / 0 failures / 0 unmatched**
 - **A closer with no opener belongs to the value** — Hadoop writes `maxContainerCapability: <memory:8192, vCores:32>`, and the `>` closes an opener that lives _before_ the token. Keeping it as text produced `vCores:<*>>`, which no oracle contains and no member line renders back; the value run continues through it. Confined to tokens that hold a value at all, so `1>0` stays text. **PA 88.8406% → 89.3812%, FTA 80.6394% → 80.9818%**, Hadoop PA +7.3pp / FTA +4.3pp, Mac +1.35 / +1.20, fourteen corpora bit-identical
-- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 96.4% / PA 89.4% / FTA 81.0% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
+- **The name before a call is a value** — four positions read the same way: a bundle id whose entity is one label (`com.apple.Addres(31211)` → `<*>(<*>)`), a parameterised class used as a call target (`IOThunderboltSwitch<0>(0x0)::listenerCallback`), a `jvm_` worker id, and a source file name that is not a host name (`Source file=idotransportmgr.cpp`). The parenthesis is the discriminator, not the `::` — 53 Mac lines keep `CCFile::captureLogRun` literal. **PA 89.3812% → 89.8531%, FTA 80.9818% → 81.2701%**, GA unchanged, Mac PA 66.60 → 71.35 and FTA 63.25 → 64.46, thirteen corpora bit-identical
+- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 96.4% / PA 89.9% / FTA 81.3% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
 
 ## Documentation
 
@@ -164,10 +165,10 @@ published Loghub-2.0 oracle. 16 corpora, 32,000 lines.
 
 | System                            |        GA |        PA |       FTA | tokens/1k | $/1k |
 | --------------------------------- | --------: | --------: | --------: | --------: | ---: |
-| **log-parser** (tuned data plane) | **96.4%** | **89.4%** | **81.0%** |         0 |   $0 |
+| **log-parser** (tuned data plane) | **96.4%** | **89.9%** | **81.3%** |         0 |   $0 |
 | drain-ts (library defaults)       |     56.3% |     41.2% |     42.9% |         0 |   $0 |
 
-16 of 16 corpora improve on the library defaults at equal cost, by **+37.3pp of macro FTA**.
+16 of 16 corpora improve on the library defaults at equal cost, by **+38.4pp of macro FTA**.
 The gains are concentrated where the defaults fail outright — HDFS 0.0% → 93.3%, OpenStack
 4.3% → 95.3%, Proxifier 0.0% → 77.8%, Hadoop 35.1% → 62.8%.
 
@@ -250,14 +251,14 @@ Switch: `eventSeparation.wordVocabulary`; ablation system `engine-no-word-vocabu
 | Gap            |                              Size | Cause                                                                                                                                                                                                                                            |
 | -------------- | --------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Grouping (GA)  | **+3.7pp ahead** of LILAC (92.7%) | five corpora at 100.0%, ten at or above 99.0% and thirteen at or above 96.0%; the ones below are Linux (81.2%, one 909-line family the annotation writes in a shape no line contains), Mac (83.0%) and Android (90.1%)                           |
-| Parsing (PA)   | **+5.2pp ahead** of LILAC (84.2%) | measured, not guessed: of 3,398 wrong lines, 1,978 differ in token _count_, 805 differ in an aligned literal word, 449 mask a literal the oracle keeps, 166 keep a literal the oracle masks                                                      |
-| Template (FTA) |           0.02pp vs LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
+| Parsing (PA)   | **+5.7pp ahead** of LILAC (84.2%) | measured, not guessed: of 3,247 wrong lines, 1,978 differ in token _count_, 675 differ in an aligned literal word, 448 mask a literal the oracle keeps, 146 keep a literal the oracle masks                                                      |
+| Template (FTA) | **+0.3pp ahead** of LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
 
 The last row used to end with a stronger claim — that those families are annotations _no_
 line-preserving template can satisfy. `benchmark/token-ceiling.ts` measures that claim and refutes
 it: a line-preserving parser that is allowed to **collapse a run** of tokens into one wildcard
 (`0 bytes sent,` → `<*>,`) can reach `PA` 100.0% on Proxifier and Linux 69.2%, for a macro ceiling of
-**98.1% against the 89.4% measured**.
+**98.1% against the 89.9% measured**.
 
 The 3,398 wrong lines split in two, and the split lines up with the taxonomy exactly: **all 1,978
 `shape` lines are outside** what a one-token-per-wildcard template can reach — their annotations drop
@@ -341,9 +342,9 @@ way is a literal the event keeps, which is why OpenStack's `memory <*> MB` is un
 
 Both figures compare against LILAC's 14-corpus macro; this table is a 16-corpus macro that also
 covers Android and Windows, which Loghub-2.0 does not annotate. Against the best published syntax
-parser (Drain, FTA 28.2%) this is +48.2pp at zero tokens, and against the best published semantic
-one (LogPPT, 47.8%) +28.6pp. On grouping and on parsing accuracy the deterministic engine is now
-**ahead of every published system, LILAC included**, at zero tokens.
+parser (Drain, FTA 28.2%) this is +53.1pp at zero tokens, and against the best published semantic
+one (LogPPT, 47.8%) +33.5pp. On grouping, on parsing accuracy and on template F1 the deterministic
+engine is now **ahead of every published system, LILAC included**, at zero tokens.
 
 The hybrid stage (LLM on misses, then template review) exists for the second row. It is opt-in and
 **behind the deterministic engine on every measured corpus**, so the numbers above are the ones the

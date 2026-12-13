@@ -192,6 +192,12 @@ Loghub-2.0 corrected annotation and the original Loghub annotation are not inter
 
 **Oracle** — the human-annotated template for each line.
 
+**Namespace reading** — a name standing where a _call_ begins is a value, not event text. It
+covers a bundle id whose entity is one label (`com.apple.Addres(31211)`), a parameterised class used
+as a call target (`IOThunderboltSwitch<0>(0x0)::listenerCallback`), a `jvm_` worker id, and a source
+file name a host-name rule must not claim (`idotransportmgr.cpp`). The parenthesis is the licence;
+the `::` separator on its own is _not_, which is why `CCFile::captureLogRun` stays literal.
+
 **Ablation** — running the same system with exactly one mechanism switched off, so that
 mechanism's contribution is a measured number instead of a claim.
 
