@@ -51,9 +51,15 @@ const pipeline = new LogParserPipeline({
 > `disableMasking` are then ignored.
 >
 > **Order is part of the policy.** The chain runs
-> `HTTP_TARGET → PATH → IP → NAMESPACE → LOGGER → BLOCK_ID → COMPOSITE_ID → BRACKET_ID → UUID → EMAIL → HEX → HOSTNAME → HOSTNAME (hyphenated) → DECIMAL → NUM`, and `HTTP_TARGET` must stay
-> first: it claims a request target together with its protocol, and after `PATH` has run the
-> target is `<PATH>` and the span is gone. `PATH` in turn must stay
+> `URI → HTTP_TARGET → PATH → IP → NAMESPACE → LOGGER → BLOCK_ID → COMPOSITE_ID → BRACKET_ID → UUID → MAC → EMAIL → HEX → HOSTNAME → HOSTNAME (hyphenated) → DECIMAL → BYTE_AMOUNT → NUM`.
+> `URI` must stay first: it claims everything after a `scheme://` as one value, and once `PATH`,
+> `IP` or `NUM` has run, those pieces cannot be put back together — `hdfs://10.10.34.11:9000/x`
+> becomes `hdfs://<IP>:<NUM>/x` while the annotation writes `hdfs://<*>`. `HTTP_TARGET` must stay
+> ahead of `PATH` for the same reason one level down: it claims a request target together with its
+> protocol, and after `PATH` has run the target is `<PATH>` and the span is gone. `MAC` sits before
+> `HEX` and `NUM`, because only a rule that can claim the whole address may run first; `BYTE_AMOUNT`
+> sits immediately before `NUM`, the rule it exists to pre-empt (a digit run followed by a letter is
+> declined by `NUM` on purpose). `PATH` in turn must stay
 > ahead of `IP`: a token that begins with `/` is a path, and letting `IP` claim the address first
 > leaves a dangling `/` in `src: /<IP>:<NUM>`, which no oracle template contains. Moving `PATH`
 > back after `IP` costs 3.3pp of macro FTA in the ablation harness and 4.2pp in the benchmark
@@ -222,7 +228,7 @@ not leave the cache looking at text the templates were never built from.
 ### Placeholders come from the masking chain
 
 A typed placeholder exists because the chain emitted it: `IP`, `NAMESPACE`, `LOGGER`, `BLOCK_ID`, `COMPOSITE_ID`,
-`BRACKET_ID`, `HEX`, `HOSTNAME`, `NUM`, `PATH`, `UUID`, `EMAIL`. That vocabulary is the authority for three things
+`BRACKET_ID`, `HEX`, `HOSTNAME`, `NUM`, `PATH`, `UUID`, `EMAIL`, `URI`, `MAC`. That vocabulary is the authority for three things
 at once — how a template is abstracted for scoring, how it is compiled into a matcher, and
 whether a model answer may be written into a cluster. A custom chain therefore needs no code
 change:
