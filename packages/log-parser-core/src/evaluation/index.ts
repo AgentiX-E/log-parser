@@ -10,3 +10,16 @@ export { BenchmarkRunner } from './BenchmarkRunner.js';
 export type { BenchmarkDataset } from './BenchmarkRunner.js';
 export { DatasetLoader, DATASET_NAMES } from './DatasetLoader.js';
 export type { DatasetName } from './DatasetLoader.js';
+export {
+  boundOfLine,
+  buildCeilingReport,
+  computeTokenCeiling,
+  renderCeilingMarkdown,
+  tokensOf,
+} from './tokenCeiling.js';
+export type {
+  CeilingReport,
+  CeilingReportEntry,
+  LineBound,
+  TokenCeiling,
+} from './tokenCeiling.js';

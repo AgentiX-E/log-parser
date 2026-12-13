@@ -122,6 +122,17 @@ jobs:
             --md benchmark/results/self-consistency.md \
             --json benchmark/results/self-consistency.json
 
+      # How far the score is from what *any* line-preserving parser could reach on
+      # this oracle. Zero tokens, no parser involved: the number is a property of the
+      # annotation, so it cannot be tuned and it is read beside the score rather than
+      # in a later investigation.
+      - name: Line-preserving ceiling
+        run: |
+          npx tsx benchmark/token-ceiling.ts \
+            --datasets all \
+            --json benchmark/results/token-ceiling.json \
+            --md benchmark/results/token-ceiling.md
+
       # PA tells you that the template string is wrong; the taxonomy tells you
       # which mistake. Zero tokens, same corpora, so it runs beside the score
       # rather than in a later investigation.
@@ -136,7 +147,7 @@ jobs:
       - name: Publish job summary
         if: always()
         run: |
-          for report in deterministic masking-ablation self-consistency pa-diagnosis; do
+          for report in deterministic masking-ablation self-consistency pa-diagnosis token-ceiling; do
             if [ -f "benchmark/results/$report.md" ]; then
               cat "benchmark/results/$report.md" >> "$GITHUB_STEP_SUMMARY"
               echo '' >> "$GITHUB_STEP_SUMMARY"

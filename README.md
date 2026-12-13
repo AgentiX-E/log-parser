@@ -163,11 +163,18 @@ The gains are concentrated where the defaults fail outright — HDFS 0.0% → 93
 
 ### Where the remaining gap is
 
-| Gap           |                   Size | Cause                                                                                                                                                                            |
-| ------------- | ---------------------: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Grouping (GA) | 3.96pp vs LILAC (92.7%) | a prefix tree cannot merge value-diverse groups (Proxifier 3.9%); OpenStack rose to 100.0% once a comma-joined address run was read as one value                                   |
-| Parsing (PA)  | **+1.80pp ahead** of LILAC (84.2%) | measured, not guessed: of 4,544 wrong lines, 2,163 differ in token _count_, 1,439 differ in an aligned literal word, 671 mask a literal, 271 keep a literal the oracle masks |
-| Template (FTA) | 7.11pp vs LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the long tail dominates: Linux's 911-line `shape` and Proxifier's 947-line `shape` families are annotations no line-preserving template can satisfy |
+| Gap            |                               Size | Cause                                                                                                                                                                                                                                            |
+| -------------- | ---------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Grouping (GA)  |            3.96pp vs LILAC (92.7%) | a prefix tree cannot merge value-diverse groups (Proxifier 3.9%); OpenStack rose to 100.0% once a comma-joined address run was read as one value                                                                                                 |
+| Parsing (PA)   | **+1.80pp ahead** of LILAC (84.2%) | measured, not guessed: of 4,544 wrong lines, 2,163 differ in token _count_, 1,439 differ in an aligned literal word, 671 mask a literal, 271 keep a literal the oracle masks                                                                     |
+| Template (FTA) |            7.11pp vs LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
+
+The last row used to end with a stronger claim — that those families are annotations _no_
+line-preserving template can satisfy. `benchmark/token-ceiling.ts` measures that claim and refutes
+it: a line-preserving parser that is allowed to **collapse a run** of tokens into one wildcard
+(`0 bytes sent,` → `<*>,`) can reach `PA` 100.0% on Proxifier and Linux 69.2%, for a macro ceiling of
+**98.1% against the 86.0% measured**. The gap is a mechanism this engine does not have, not a target
+that does not exist — see [`docs/evaluation.md`](docs/evaluation.md#how-much-room-is-left).
 
 Both figures compare against LILAC's 14-corpus macro; this table is a 16-corpus macro that also
 covers Android and Windows, which Loghub-2.0 does not annotate. Against the best published syntax
@@ -179,9 +186,9 @@ The hybrid stage (LLM on misses, then template review) exists for the second row
 **behind the deterministic engine on every measured corpus**, so the numbers above are the ones the
 package ships with. The last readback, on the four corpora the hybrid job covers, is unambiguous:
 
-| System                    |    GA |    PA |   FTA | tokens/1k |   $/1k |
-| ------------------------- | ----: | ----: | ----: | --------: | -----: |
-| deterministic data plane  | 65.8% | 76.2% | 70.0% |         0 |     $0 |
+| System                    |    GA |    PA |   FTA | tokens/1k |    $/1k |
+| ------------------------- | ----: | ----: | ----: | --------: | ------: |
+| deterministic data plane  | 65.8% | 76.2% | 70.0% |         0 |      $0 |
 | hybrid, with partitioning | 62.9% | 65.3% | 60.2% |    13,939 | $0.0067 |
 | hybrid, partitioning off  | 65.8% | 76.2% | 70.0% |     5,189 | $0.0025 |
 

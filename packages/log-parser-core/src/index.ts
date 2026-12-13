@@ -198,6 +198,11 @@ export {
   computeTemplateMetrics,
   macroAverage,
   TemplateMetricsInputError,
+  boundOfLine,
+  buildCeilingReport,
+  computeTokenCeiling,
+  renderCeilingMarkdown,
+  tokensOf,
 } from './evaluation/index.js';
 export type {
   ParsedLogEntry,
@@ -206,6 +211,10 @@ export type {
   BenchmarkDataset,
   DatasetName,
   TemplateMetrics,
+  CeilingReport,
+  CeilingReportEntry,
+  LineBound,
+  TokenCeiling,
 } from './evaluation/index.js';
 
 // ── Optimization ──

@@ -4,6 +4,15 @@
 
 ### Added
 
+- **`evaluation/tokenCeiling.ts` — the ceiling an annotation sets, as a number.** A line is
+  _feasible_ when the template can be laid over the line's own tokens without inventing or dropping
+  text; the module reports the fraction that is, in two classes — a wildcard that replaces one token,
+  and one that may also collapse a run. Measured over 16 corpora: macro `PA` 86.0% against a `token`
+  ceiling of 90.1% and a `run` ceiling of 98.1%. The first gap is typing still owed; the second is a
+  collapse mechanism the annotations use and this engine does not. `benchmark/token-ceiling.ts`
+  publishes the per-corpus table, and it corrects this project's own earlier claim that Proxifier and
+  Linux were annotations no line-preserving parser could satisfy — they were ceilings for a class the
+  engine is not in.
 - **`DrainResult.widened`** — the cluster's template changed to admit this line (`drain-ts`'s
   `cluster_template_changed`). Distinct from `kind`, because a widened cluster is still a match
   and a structural index built from the previous template is stale.
@@ -18,8 +27,8 @@
   86.4% → 88.7%, PA 83.5% → 85.8%, no corpus lower. The guard is the whole difference from the
   dominant-literal variant refused in the previous release (OpenSSH −19.1pp then, +6.4pp now).
 - **One closed vocabulary beside an open one is still a discriminator.** `Failed <method> for
-  invalid user <name>` carries a two-word vocabulary at the method and 52 spellings at the name;
-  refusing the pair because *two* positions vary cost all 127 lines their literal. A position that
+invalid user <name>` carries a two-word vocabulary at the method and 52 spellings at the name;
+  refusing the pair because _two_ positions vary cost all 127 lines their literal. A position that
   is the only closed vocabulary among open ones now separates: **OpenSSH PA 92.8% → 99.2%, GA
   92.7% → 99.6%**.
 - **A subsystem id keeps its vendor namespace.** `com.apple.icloud.fmfd.heartbeat:` is
