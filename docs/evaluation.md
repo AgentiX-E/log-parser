@@ -365,7 +365,7 @@ Measured on the 16 corpora (`benchmark/token-ceiling.ts`, zero tokens, this rele
 | OpenSSH     |     99.8% |           99.9% |        100.0% |                 0.2pp |
 | HDFS        |    100.0% |           99.8% |        100.0% |                 0.0pp |
 | Apache      |    100.0% |          100.0% |        100.0% |                 0.0pp |
-| **Macro**   | **88.8%** |       **90.1%** |     **98.1%** |             **9.2pp** |
+| **Macro**   | **89.4%** |       **90.1%** |     **98.1%** |             **8.7pp** |
 
 OpenStack, Spark and HDFS read above their `token` ceiling, and that is not a contradiction: the
 first writes one `<*>` for `10.11.10.1 - - [date]`, a span of four tokens, and the engine's
@@ -846,24 +846,24 @@ with one wildcard per token, and the rest need an annotation that no member line
 
 | Corpus       |     Wrong | Reachable |     PA |    FTA |
 | ------------ | --------: | --------: | -----: | -----: |
-| Mac          |       695 |       643 |  65.3% |  62.0% |
+| Linux        |       954 |        43 |  52.3% |  77.6% |
+| Proxifier    |       949 |         2 |  52.5% |  77.8% |
+| Mac          |       668 |       616 |  66.6% |  63.3% |
 | Android      |       298 |       266 |  85.1% |  68.2% |
-| Hadoop       |       229 |       229 |  88.5% |  70.1% |
 | Thunderbird  |       126 |       111 |  93.7% |  66.4% |
 | HPC          |       111 |       105 |  94.5% |  78.7% |
+| Hadoop       |        83 |        83 |  95.9% |  74.4% |
 | BGL          |        66 |        59 |  96.7% |  84.4% |
-| Linux        |       954 |        43 |  52.3% |  77.6% |
 | OpenStack    |        37 |        37 |  98.2% |  95.3% |
-| HealthApp    |        35 |        35 |  98.3% |  80.0% |
+| HealthApp    |        35 |        35 |  98.2% |  80.0% |
 | Windows      |        29 |        23 |  98.6% |  78.8% |
 | Zookeeper    |        24 |        21 |  98.8% |  86.6% |
 | Spark        |        13 |        13 |  99.4% |  75.8% |
 | OpenSSH      |         5 |         3 |  99.8% |  88.5% |
-| Proxifier    |       949 |         2 |  52.5% |  77.8% |
 | HDFS, Apache |         0 |         0 | 100.0% | 100.0% |
-| **All**      | **3,571** | **1,590** |        |        |
+| **All**      | **3,398** | **1,417** |        |        |
 
-**1,590 of 3,571 wrong lines (44.5%) are reachable**, and the split between the two error taxonomies
+**1,417 of 3,398 wrong lines (41.7%) are reachable**, and the split between the two error taxonomies
 is exact rather than approximate — the cross-tab is printed by the tool itself
 (`benchmark/results/reachability.md`), so it cannot drift from the score:
 
@@ -871,10 +871,13 @@ is exact rather than approximate — the cross-tab is printed by the tool itself
 | ------------ | ----: | --------: | -------------------------------------------------------------------------------------- |
 | `shape`      | 1,978 |     **0** | the annotation drops text no member line has, or writes a field narrower than the line |
 | `over-mask`  |   449 |   **449** | a name the annotation keeps that masking replaced                                      |
-| `under-mask` |   169 |   **169** | a literal masking kept that the annotation replaced                                    |
-| `literal`    |   975 |   **972** | the same number of tokens, a different literal frame                                   |
+| `under-mask` |   166 |   **166** | a literal masking kept that the annotation replaced                                    |
+| `literal`    |   805 |   **802** | the same number of tokens, a different literal frame                                   |
 
-The three that fall outside are the annotations that _invent_ a wildcard rather than drop one: Mac
+The second table is the same tool at the commit that closed the closer reading; the first is
+history: at `8d45a6e` the same ledger read 1,590 of 3,571, and the 173 lines the closer fixed are
+exactly the drop in `literal` (975 → 805) with `shape` untouched. The three that fall outside are the
+annotations that _invent_ a wildcard rather than drop one: Mac
 writes `-_continuousScroll` as `<*>-_continuousScroll`, and Android writes an empty `vibrate=[]` as
 `vibrate=[<*>]`. So the ceiling is not a slice of the loss — it **is** the `shape` bucket, and the
 taxonomy the diagnosis already used says which half of the remainder is a masking question.

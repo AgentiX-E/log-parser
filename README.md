@@ -164,7 +164,7 @@ published Loghub-2.0 oracle. 16 corpora, 32,000 lines.
 
 | System                            |        GA |        PA |       FTA | tokens/1k | $/1k |
 | --------------------------------- | --------: | --------: | --------: | --------: | ---: |
-| **log-parser** (tuned data plane) | **96.4%** | **88.8%** | **80.6%** |         0 |   $0 |
+| **log-parser** (tuned data plane) | **96.4%** | **89.4%** | **81.0%** |         0 |   $0 |
 | drain-ts (library defaults)       |     56.3% |     41.2% |     42.9% |         0 |   $0 |
 
 16 of 16 corpora improve on the library defaults at equal cost, by **+37.3pp of macro FTA**.
@@ -249,20 +249,20 @@ Switch: `eventSeparation.wordVocabulary`; ablation system `engine-no-word-vocabu
 
 | Gap            |                              Size | Cause                                                                                                                                                                                                                                            |
 | -------------- | --------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Grouping (GA)  | **+3.6pp ahead** of LILAC (92.7%) | five corpora at 100.0%, ten at or above 99.0% and thirteen at or above 96.0%; the ones below are Linux (81.2%, one 909-line family the annotation writes in a shape no line contains), Mac (83.0%) and Android (90.1%)                           |
-| Parsing (PA)   | **+4.6pp ahead** of LILAC (84.2%) | measured, not guessed: of 3,571 wrong lines, 1,978 differ in token _count_, 975 differ in an aligned literal word, 449 mask a literal the oracle keeps, 169 keep a literal the oracle masks                                                      |
-| Template (FTA) |            0.4pp vs LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
+| Grouping (GA)  | **+3.7pp ahead** of LILAC (92.7%) | five corpora at 100.0%, ten at or above 99.0% and thirteen at or above 96.0%; the ones below are Linux (81.2%, one 909-line family the annotation writes in a shape no line contains), Mac (83.0%) and Android (90.1%)                           |
+| Parsing (PA)   | **+5.2pp ahead** of LILAC (84.2%) | measured, not guessed: of 3,398 wrong lines, 1,978 differ in token _count_, 805 differ in an aligned literal word, 449 mask a literal the oracle keeps, 166 keep a literal the oracle masks                                                      |
+| Template (FTA) |           0.02pp vs LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
 
 The last row used to end with a stronger claim — that those families are annotations _no_
 line-preserving template can satisfy. `benchmark/token-ceiling.ts` measures that claim and refutes
 it: a line-preserving parser that is allowed to **collapse a run** of tokens into one wildcard
 (`0 bytes sent,` → `<*>,`) can reach `PA` 100.0% on Proxifier and Linux 69.2%, for a macro ceiling of
-**98.1% against the 88.1% measured**.
+**98.1% against the 89.4% measured**.
 
-The 3,571 wrong lines split in two, and the split lines up with the taxonomy exactly: **all 1,978
+The 3,398 wrong lines split in two, and the split lines up with the taxonomy exactly: **all 1,978
 `shape` lines are outside** what a one-token-per-wildcard template can reach — their annotations drop
-text no member line has — while **every** `over-mask` line (449), **every** `under-mask` line (169) and
-**972 of 975** `literal` lines are inside it. The three exceptions are annotations that invent a
+text no member line has — while **every** `over-mask` line (449), **every** `under-mask` line (166) and
+**802 of 805** `literal` lines are inside it. The three exceptions are annotations that invent a
 wildcard instead of dropping one (`vibrate=[]` written `vibrate=[<*>]`). That ledger is
 `benchmark/reachability.ts`. Four of the readings that would close part of the reachable half were
 measured against the same annotations _before_ being written as code, and all four cost more than
