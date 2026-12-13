@@ -821,6 +821,10 @@ their numbers so they are not retried, and both are the reason a _position_ coun
 | a keyed `null` is a value (`ws=null,` → `ws=<*>,`)      |            30 |              6 | **Android FTA −0.58**, macro PA −0.003, macro FTA −0.037                  |
 | a keyed decimal is two values (`x=333.0` → `x=<*>.<*>`) |           200 |             20 | Android +1.96 FTA but **HealthApp −1.33** and Mac −0.39: macro FTA +0.014 |
 
+Both rows are re-measured in CI by `benchmark/annotation-claims.ts`, which is also where the
+position-level table lives; the template-level verdicts below are from the ablation, and the ablation
+is the arbiter.
+
 The first is the clearest case in the corpus set of a position count pointing the wrong way: masking
 `ws=null,` fixes the 30 lines whose annotation masks it and drags the _other_ members of the same
 cluster into `ws=<*>`, which the annotation keeps as `ws=null,` on 6 lines and as a literal spelling

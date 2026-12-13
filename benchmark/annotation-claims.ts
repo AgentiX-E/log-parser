@@ -39,6 +39,18 @@ const PAIRED: Record<string, string> = { ')': '(', ']': '[', '}': '{', '>': '<' 
 /** A token shaped like a device index: letters, then digits. */
 const DEVICE_NAME = /^[A-Za-z]+\d+$/;
 
+/** A `null` written where a value belongs: `ws=null,`, `contentView=null`. */
+const KEYED_NULL = /(?:^|[=:])null[.,;:)\]}]?$/;
+
+/**
+ * A decimal written after `=`: `getTopPadding=333.0,`, `Translation=-24.0`.
+ *
+ * The anchor is a lookbehind for `=` and nothing else. Anchoring on `:` as well swept in every
+ * timestamp (`09:21:58.929`), and allowing the start of a token swept in Spark's bare quantities
+ * (`5.2`); together they turned 20 counterexamples into 1,781.
+ */
+const KEYED_DECIMAL = /(?<==)-?\d+\.\d+(?![.\w])[.,;)\]}]?$/;
+
 /** A token that carries a placeholder and letters in the same word. */
 const GLUED = /(?:[A-Za-z0-9_.-]+<[A-Za-z_*]+>)|(?:<[A-Za-z_*]+>[A-Za-z0-9_.-]+)/;
 
@@ -75,7 +87,10 @@ function tokens(text: string): string[] {
 
 /** The index of a closer that has no opener inside its own token, or `-1`. */
 function unpairedCloser(template: string): number {
-  for (const match of template.matchAll(/<[A-Za-z_*]+>([)\]}>])/g)) {
+  // The `>` half of this reading is implemented (`masking/CloserAbsorption.ts`), so it is a
+  // mechanism now, not a claim: measuring it here would report 0 wins and read like a
+  // refusal. What is still refused is `)` and `]`, which the same corpora keep as text.
+  for (const match of template.matchAll(/<[A-Za-z_*]+>([)\]}])/g)) {
     const at = match.index ?? 0;
     const start = template.lastIndexOf(' ', at) + 1;
     const end = template.indexOf(' ', at + match[0].length);
@@ -105,6 +120,8 @@ async function main(): Promise<void> {
     glued: new Map<string, Tally>(),
     device: new Map<string, Tally>(),
     qualifier: new Map<string, Tally>(),
+    nullValue: new Map<string, Tally>(),
+    keyedDecimal: new Map<string, Tally>(),
   };
   const bump = (map: Map<string, Tally>, dataset: string, field: keyof Tally): void => {
     const entry = map.get(dataset) ?? { wins: 0, breaks: 0, other: 0 };
@@ -157,6 +174,25 @@ async function main(): Promise<void> {
           else bump(maps.device, corpus.name, 'other');
         }
 
+        // `a keyed null is a value`: the annotation masks it and the engine keeps it. The
+        // counterexample is the annotation keeping `contentView=null` while masking `ws=null`.
+        if (KEYED_NULL.test(token)) {
+          const masked = got.replace(/null/, '<*>');
+          if (masked !== got && want === masked) bump(maps.nullValue, corpus.name, 'wins');
+          else if (want === got) bump(maps.nullValue, corpus.name, 'breaks');
+          else bump(maps.nullValue, corpus.name, 'other');
+        }
+
+        // `a keyed decimal is two values`: the annotation splits `333.0`, the engine keeps it
+        // whole. The counterexample is HealthApp, which keeps `old=6983.0` whole.
+        if (KEYED_DECIMAL.test(token)) {
+          const splitToken = got.replace(/=-?<[A-Za-z_*]+>/, '=<*>.<*>');
+          if (splitToken !== got && want === splitToken)
+            bump(maps.keyedDecimal, corpus.name, 'wins');
+          else if (want === got) bump(maps.keyedDecimal, corpus.name, 'breaks');
+          else bump(maps.keyedDecimal, corpus.name, 'other');
+        }
+
         // `the qualifier before :: is a value`: the engine keeps it and the annotation
         // masks it. The counterexample is the annotation keeping the qualifier too.
         if (token.includes('::')) {
@@ -189,12 +225,14 @@ async function main(): Promise<void> {
   const claims: Claim[] = [
     build(
       'closer',
-      'A closer with no opener in its token belongs to the value it follows',
+      'A `)` or `]` with no opener in its token belongs to the value it follows',
       maps.closer,
     ),
     build('glued', 'A placeholder glued to letters is one value with them', maps.glued),
     build('device', 'A name with a digit index (`ee0`, `alt0`) is text, not a value', maps.device),
     build('qualifier', 'The qualifier before `::` is a value', maps.qualifier),
+    build('null', 'A `null` written after a key is a value', maps.nullValue),
+    build('keyed-decimal', 'A keyed decimal is two values (`x=333.0`)', maps.keyedDecimal),
   ];
 
   const lines: string[] = [];
@@ -205,6 +243,14 @@ async function main(): Promise<void> {
     'way the claim does and the engine does not; **breaks** is where the annotation reads',
     'it the other way and the engine already agrees there — the lines the change would take',
     'away; **other** is evidence for neither.',
+    '',
+    'A favourable ratio here is **not** a licence to write the rule. The last two rows favour',
+    'the claim and lose at template level: masking a keyed `null` costs Android 0.58pp of',
+    'template F1, because a token that is wrong for its cluster costs a whole template rather',
+    'than a line, and a keyed decimal splits the corpora against themselves (Android reads it as',
+    'two values, HealthApp as one) for +0.014pp of macro F1. Both were implemented, ablated and',
+    'reverted — `docs/evaluation.md` has the ablation numbers, and the ablation, not this table,',
+    'is the arbiter.',
     '',
   );
   lines.push('| Claim | Wins | Breaks | Other | Cost |', '|---|---:|---:|---:|---:|');
