@@ -242,10 +242,14 @@ jobs:
       # Every "reachable" line invites a rule. This measures the four that are close
       # enough to be written down, against the same 32,000 annotations, so a claim that
       # would break more than it fixes is refused by evidence instead of by memory.
+      # `--strict` fails when a refused reading's ratio flips. A refusal is a
+      # measurement and a measurement can expire; a stale one is worse than none
+      # because it reads like evidence.
       - name: Claims the corpora refuse
         run: |
           npx tsx benchmark/annotation-claims.ts \
             --datasets all \
+            --strict \
             --json benchmark/results/annotation-claims.json \
             --md benchmark/results/annotation-claims.md
 

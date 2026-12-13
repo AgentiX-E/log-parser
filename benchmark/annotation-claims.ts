@@ -69,6 +69,32 @@ interface Claim extends Tally {
   readonly id: string;
   readonly title: string;
   readonly byCorpus: readonly ({ dataset: string } & Tally)[];
+  /**
+   * What the ablation said, when the reading was implemented and reverted.
+   *
+   * A position count cannot close a claim on its own, in either direction: two of these
+   * readings *win* at the position level and lose at the template level, because a token
+   * that is wrong for its cluster costs a whole template rather than a line. Recording
+   * the ablation here is what keeps the verdict honest — otherwise this table would
+   * announce a "reopen" for a reading that has already been priced and refused.
+   */
+  readonly ablation?: string;
+}
+
+/**
+ * Whether the corpora still refuse the claim, or have changed their mind.
+ *
+ * A refusal is a measurement, and a measurement can expire. This is the only part of the
+ * file that has an opinion, and all it says is which side of the ratio the annotation is
+ * on today — the claim is not implemented either way, because a position count is not a
+ * licence to write a rule (`docs/evaluation.md`). What it does buy is a signal: if a
+ * future corpus set flips one of these, the refusal is stale and the reading must be
+ * re-priced with an ablation rather than argued from this table.
+ */
+function verdict(claim: Claim): 'refused' | 'reversed' | 'reopen' | 'undecided' {
+  if (claim.ablation !== undefined) return 'reversed';
+  if (claim.wins === 0 && claim.breaks === 0) return 'undecided';
+  return claim.wins > claim.breaks ? 'reopen' : 'refused';
 }
 
 function flag(argv: readonly string[], name: string, fallback: string): string {
@@ -110,6 +136,10 @@ async function main(): Promise<void> {
   const mdPath = flag(argv, '--md', 'benchmark/results/annotation-claims.md');
   const jsonPath = flag(argv, '--json', mdPath.replace(/\.md$/, '.json'));
   const cacheDir = flag(argv, '--cache-dir', '.cache/loghub');
+  // `--strict` fails on a claim whose ratio has flipped: the refusal recorded in the docs
+  // would then be stale, and a stale refusal is worse than no refusal because it reads
+  // like a measurement. The workflow runs with it so the record cannot rot silently.
+  const strict = argv.includes('--strict');
 
   const [system] = buildSystems([systemId]);
   if (system === undefined) throw new Error(`unknown system: ${systemId}`);
@@ -208,7 +238,7 @@ async function main(): Promise<void> {
     }
   }
 
-  const build = (id: string, title: string, map: Map<string, Tally>): Claim => {
+  const build = (id: string, title: string, map: Map<string, Tally>, ablation?: string): Claim => {
     const byCorpus = [...map.entries()]
       .map(([dataset, entry]) => ({ dataset, ...entry }))
       .sort((left, right) => right.wins - left.wins || right.breaks - left.breaks);
@@ -216,6 +246,7 @@ async function main(): Promise<void> {
       id,
       title,
       byCorpus,
+      ablation,
       wins: byCorpus.reduce((sum, entry) => sum + entry.wins, 0),
       breaks: byCorpus.reduce((sum, entry) => sum + entry.breaks, 0),
       other: byCorpus.reduce((sum, entry) => sum + entry.other, 0),
@@ -231,8 +262,18 @@ async function main(): Promise<void> {
     build('glued', 'A placeholder glued to letters is one value with them', maps.glued),
     build('device', 'A name with a digit index (`ee0`, `alt0`) is text, not a value', maps.device),
     build('qualifier', 'The qualifier before `::` is a value', maps.qualifier),
-    build('null', 'A `null` written after a key is a value', maps.nullValue),
-    build('keyed-decimal', 'A keyed decimal is two values (`x=333.0`)', maps.keyedDecimal),
+    build(
+      'null',
+      'A `null` written after a key is a value',
+      maps.nullValue,
+      'implemented and reverted: Android template F1 −0.58pp, macro FTA −0.037pp',
+    ),
+    build(
+      'keyed-decimal',
+      'A keyed decimal is two values (`x=333.0`)',
+      maps.keyedDecimal,
+      'implemented and reverted: macro +0.014pp by splitting the corpora against themselves (Android 199/199 as two values, HealthApp 17/17 as one)',
+    ),
   ];
 
   const lines: string[] = [];
@@ -253,10 +294,19 @@ async function main(): Promise<void> {
     'is the arbiter.',
     '',
   );
-  lines.push('| Claim | Wins | Breaks | Other | Cost |', '|---|---:|---:|---:|---:|');
+  lines.push('| Claim | Wins | Breaks | Other | Cost | Verdict |', '|---|---:|---:|---:|---:|---|');
   for (const claim of claims) {
     const cost = claim.wins === 0 ? '—' : `${(claim.breaks / claim.wins).toFixed(1)}×`;
-    lines.push(`| ${claim.title} | ${claim.wins} | ${claim.breaks} | ${claim.other} | ${cost} |`);
+    const where = verdict(claim);
+    const shown =
+      where === 'reopen'
+        ? '**reopen** — the corpora now favour it'
+        : where === 'reversed'
+          ? `reversed at template level — ${claim.ablation}`
+          : where;
+    lines.push(
+      `| ${claim.title} | ${claim.wins} | ${claim.breaks} | ${claim.other} | ${cost} | ${shown} |`,
+    );
   }
   lines.push('');
   for (const claim of claims) {
@@ -269,12 +319,21 @@ async function main(): Promise<void> {
   }
   const markdown = lines.join('\n');
 
-  const report = { system: system.id, claims };
+  const reopened = claims.filter((claim) => verdict(claim) === 'reopen');
+  const report = { system: system.id, claims, reopened: reopened.map((claim) => claim.id) };
   await mkdir(dirname(jsonPath), { recursive: true });
   await writeFile(jsonPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
   await mkdir(dirname(mdPath), { recursive: true });
   await writeFile(mdPath, markdown, 'utf8');
   process.stdout.write(`${markdown}\nwrote ${jsonPath} and ${mdPath}\n`);
+  if (strict && reopened.length > 0) {
+    process.stderr.write(
+      `::error::${reopened.length} refused reading(s) flipped: ${reopened
+        .map((claim) => `${claim.id} (${claim.wins} won / ${claim.breaks} lost)`)
+        .join(', ')}. Re-price with an ablation before the refusal is restated.\n`,
+    );
+    process.exitCode = 1;
+  }
 }
 
 await main();

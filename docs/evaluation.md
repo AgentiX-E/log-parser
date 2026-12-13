@@ -966,23 +966,25 @@ root|uucp|ftp` is a closed vocabulary of names in which the annotation masks eve
 
 ### Claims the corpora refuse
 
-Every "reachable" line above invites a rule, and four of those rules are close enough to the data
-to be written down and measured before they are written as code.
-`benchmark/annotation-claims.ts` reads them against all 32,000 annotated lines: **wins** is where the
-annotation reads the position the way the claim does and the engine does not, **breaks** is where the
-annotation reads it the other way and the engine already agrees there, so it is what the change would
-take away.
+Every "reachable" line above invites a rule, and the ones close enough to the data are written down
+and measured before they are written as code. `benchmark/annotation-claims.ts` reads them against all
+32,000 annotated lines: **wins** is where the annotation reads the position the way the claim does and
+the engine does not, **breaks** is where the annotation reads it the other way and the engine already
+agrees there, so it is what the change would take away.
 
-| Claim                                                                | Wins | Breaks |  Cost |
-| -------------------------------------------------------------------- | ---: | -----: | ----: |
-| A closer with no opener in its token belongs to the value it follows |  176 |  1,722 |  9.8× |
-| A placeholder glued to letters is one value with them                |   51 |  2,125 | 41.7× |
-| A name with a digit index (`ee0`, `alt0`) is text, not a value       |  101 |    104 |  1.0× |
-| The qualifier before `::` is a value                                 |  193 |    327 |  1.7× |
+| Claim                                                                    | Wins | Breaks |  Cost | Verdict      |
+| ------------------------------------------------------------------------ | ---: | -----: | ----: | ------------ |
+| A `)` or `]` with no opener in its token belongs to the value it follows |    0 |  1,722 |     — | refused      |
+| A placeholder glued to letters is one value with them                    |   31 |  2,146 | 69.2× | refused      |
+| A name with a digit index (`ee0`, `alt0`) is text, not a value           |  101 |    104 |  1.0× | refused      |
+| The qualifier before `::` is a value                                     |  157 |    363 |  2.3× | refused      |
+| A `null` written after a key is a value                                  |   31 |      8 |  0.3× | **reversed** |
+| A keyed decimal is two values (`x=333.0`)                                |  148 |     20 |  0.1× | **reversed** |
 
-The first row is Hadoop's `vCores:<*>>` and Mac's `<*>>.`, the second is Mac's `com.apple.Addres(<*>)`,
-the third is HPC's `via interface ee0` and the fourth is Mac's `<*>::setAwdlAutoMode`. Read
-corpus by corpus the last two are the interesting ones:
+The `>` half of the first row is a mechanism now (`CloserAbsorption`), so its wins are zero by
+construction — what is still refused is `)` and `]`, which the corpora keep. The third row is HPC's
+`via interface ee0` and the fourth Mac's `<*>::setAwdlAutoMode`. Read corpus by corpus the last two
+are the interesting ones:
 
 - **The device name splits HPC against itself and against BGL.** HPC's annotation keeps `ee0` and
   `alt0` on 91 lines and masks `storage234` on 36 of its own; BGL masks `U11` on 31 and keeps it on
@@ -992,7 +994,13 @@ corpus by corpus the last two are the interesting ones:
   keeps it on 287, and BGL keeps all 35 of its own. `IdoTransportMgr::SendPacket` and
   `<*>::setAwdlAutoMode` are the same shape with opposite readings, in the same 32,000 lines.
 
-That is what the remaining 0.35pp of template F1 is: masking conventions, each of which has a corpus
+The **verdict** column is the one opinion this table is allowed. `refused` means the annotation
+currently reads the position the other way; `reversed` means the reading was implemented and priced,
+and lost at the template level even though it _wins_ at the position level — which is why the column
+exists at all. `--strict` fails the CI job if a refused ratio ever flips, because a refusal is a
+measurement and a measurement can expire; a stale one is worse than none, since it reads like evidence.
+
+That is what the remaining template-F1 gap is made of: masking conventions, each of which has a corpus
 that argues the other way. The honest way across the ones that remain contested is to learn the
 convention from examples, which is what the LLM control plane is for and what
 `benchmark/results/hybrid.json` measures separately.
