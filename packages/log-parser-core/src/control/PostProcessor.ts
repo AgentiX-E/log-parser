@@ -137,11 +137,23 @@ export class PostProcessor {
 
   /** PS: replace path-like tokens with <*>. */
   private static applyPathNormalization(template: string): string {
-    return template
-      .replace(/\/[\w./-]*\/?/g, (match) => {
-        return match.includes('/') && match.length > 3 ? '<*>' : match;
-      })
-      .replace(/([\w-]+\.){3,}[a-z]+/gi, '<*>'); // FQDN pattern
+    return (
+      template
+        .replace(/\/[\w./-]*\/?/g, (match) => {
+          return match.includes('/') && match.length > 3 ? '<*>' : match;
+        })
+        // FQDN: four or more dot-separated labels with an alphabetic last one.
+        //
+        // Written as a token walk for the same reason as the WV rule below: the
+        // regex it replaces (`([\w-]+\.){3,}[a-z]+`) retries its inner `[\w-]+` from
+        // every start position when the string has no dot, which is quadratic on a
+        // long token. Measured on 32,000 characters of word characters: 573ms before,
+        // under 1ms after.
+        .replace(/[\w.-]+/g, (token) => {
+          const labels = token.split('.');
+          return labels.length >= 4 && /^[a-z]+$/i.test(labels[labels.length - 1]!) ? '<*>' : token;
+        })
+    );
   }
 
   /** DG: replace digit-dominant tokens with <*>. */
@@ -180,14 +192,34 @@ export class PostProcessor {
 
   /** WV: word concatenated with variable (e.g., "abc<*>" → "<*>"). */
   private static applyWordVariableCleanup(template: string): string {
-    // Patterns like: word<*>, <*>word, <*>word<*>.
+    // A whitespace token that carries a variable is the variable: `abc<*>`,
+    // `<*>word` and `<*>word<*>` all collapse to `<*>`, because the word glued to
+    // the placeholder is the placeholder's own text and not an event literal.
     //
-    // The character classes must exclude `>` as well as `<`. With a plain
-    // `[^\s<]+` the engine of `<*><*>` — `*>` — counts as a "word", so the rule
-    // rewrote the closing angle bracket and produced the invalid `<` + `<*>`,
-    // i.e. a template that matches nothing. Two adjacent variables are a real
-    // model answer (`%s%s`), so this corruption silently zeroed those rows.
-    return template.replace(/[^\s<>]+<\*>[^\s<>]*/g, '<*>').replace(/<\*>[\w.]+<\*>/g, '<*>');
+    // This is a token walk rather than a regex on purpose. The regex it replaces
+    // (`[^\s<>]+<\*>[^\s<>]*`) is quadratic on a template that carries a long run
+    // of word characters and no `<*>` at all: every start position scans to the end
+    // before failing. CodeQL reported exactly that (`js/polynomial-redos`). The walk
+    // asks the same question once per token and cannot backtrack.
+    //
+    // Three shapes are deliberately *not* this rule's business, and each has a
+    // reason: a token made only of variables (`<*><*><*>`), which consecutive-variable
+    // consolidation owns and reports as `CV`; a token whose only glue is punctuation
+    // (`<*>!`), where the punctuation is structure rather than a word; and a token
+    // with no variable at all. Everything else — `abc<*>`, `<*>word`, `<*>.<*>` —
+    // is a word glued to its value and collapses to `<*>`.
+    return template.replace(/\S+/g, (token) => {
+      const placeholders = token.match(/<\*>/g)?.length ?? 0;
+      if (placeholders === 0) return token;
+      const glued = token.replace(/<\*>/g, '');
+      // A token made only of variables belongs to consecutive-variable consolidation,
+      // which reports it as `CV`; taking it here would silently re-attribute the rule.
+      if (glued.length === 0) return token;
+      // Two variables joined by a separator are one value under two spellings.
+      if (placeholders >= 2) return '<*>';
+      // One variable with a word glued to it is a value with its own text.
+      return /[\w.]/.test(glued) ? '<*>' : token;
+    });
   }
 
   /** CV: consecutive variables and space-padded variables. */

@@ -206,6 +206,20 @@ describe('PostProcessor', () => {
       expect(glued.rulesApplied).toContain('WV');
     });
 
+    it('leaves a variable whose glue is punctuation alone', () => {
+      // `<*>!` is a value followed by an exclamation mark, not a word glued to a
+      // value; only a word (or a second variable) makes the token one value.
+      expect(PostProcessor.correct('alert <*>!', ['alert 42!']).template).toBe('alert <*>!');
+    });
+
+    it('stays linear on a token that carries no variable', () => {
+      // The regex this replaced scanned to the end of the token from every start
+      // position (`js/polynomial-redos`); 200k characters took seconds. The walk
+      // asks once per token, so the same input is instant and unchanged.
+      const long = 'w'.repeat(200_000);
+      expect(PostProcessor.correct(`prefix ${long}`, []).template).toBe(`prefix ${long}`);
+    });
+
     it('should report no rules when template is already clean', () => {
       const result = PostProcessor.correct('User <*> logged in from <IP>', [
         'User alice logged in from 192.168.1.1',

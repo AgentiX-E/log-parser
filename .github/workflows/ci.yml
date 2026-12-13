@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main, master]
 
+# Read-only on purpose: the quality gate builds, tests and reports, and must not be
+# able to write to the repository with the token it is handed.
+permissions:
+  contents: read
+
 jobs:
   quality:
     runs-on: ubuntu-latest
