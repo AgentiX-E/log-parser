@@ -80,6 +80,33 @@ export const HTTP_TARGET_MASK = new MaskingInstruction(
 );
 
 /**
+ * A URI as one value: everything after a `scheme://` up to whitespace.
+ *
+ * Spark writes `Input split: hdfs://10.10.34.11:9000/pjhe/logs/2kSOSP.log:21876+7292`
+ * and its annotation collapses the whole address to `<*>` on all 75 lines that carry
+ * one, keeping only the scheme:
+ *
+ * ```text
+ * observed   Input split: hdfs://10.10.34.11:9000/pjhe/logs/2kSOSP.log:21876+7292
+ * masked     Input split: hdfs://<IP>:<NUM>/pjhe/logs/2kSOSP.log:<NUM>+<NUM>
+ * oracle     Input split: hdfs://<*>
+ * ```
+ *
+ * The token rules behind this one each claim a *piece* — the address, the port, the
+ * path — and the oracle treats the pieces of a URI as one value, the way it treats the
+ * pieces of a version or a tuple. `PATH` and `IP` keep their own meaning for bare
+ * addresses (`src: /10.0.0.1:50010` stays `<PATH>:<NUM>`); only a scheme changes the
+ * reading, and the left lookbehind is what restricts the rule to that case.
+ *
+ * Runs before every other rule because nothing that follows can put a span this wide
+ * back together: `PATH` would keep the `/…` half and leave the host literal.
+ */
+export const URI_MASK = new MaskingInstruction(
+  String.raw`(?<=\b[a-zA-Z][a-zA-Z0-9+.\-]*://)\S+`,
+  'URI',
+);
+
+/**
  * An address, or a comma-joined run of addresses, as one value.
  *
  * A trailing `:port` is left to `NUM`, matching oracle templates. The list form is
@@ -259,6 +286,37 @@ export const EMAIL_MASK = new MaskingInstruction(
 export const PATH_MASK = new MaskingInstruction(String.raw`(?<![\w/])(?:/[\w.\-~%+]+)+/?`, 'PATH');
 
 /**
+ * Hardware address: six colon- or hyphen-separated pairs, `00:1c:42:e3:ba:c3`.
+ *
+ * Measured, not assumed. Before this rule Thunderbird's DHCP family read
+ *
+ * ```text
+ * observed   DHCPDISCOVER from 00:1c:42:e3:ba:c3 via eth1 …
+ * masked     DHCPDISCOVER from <NUM>:1c:<NUM>:e3:ba:c3 via eth1 …   ← two of six pairs
+ * oracle     DHCPDISCOVER from <*> via eth1 …
+ * ```
+ *
+ * because no rule claimed a colon-separated octet run: `NUM` masked the all-digit pairs
+ * it could reach and left every pair carrying a letter as literal text. The half-masked
+ * spelling is not a valid template token, so the cluster could not cover the lines that
+ * produced it. The rule sits before `HEX` and `NUM` for the same reason `IP` sits before
+ * `NUM`: only a rule that can claim the whole address may run first.
+ *
+ * The run is *at least* six pairs, not exactly six. BGL writes two concatenated hardware
+ * ids as one 12-pair string (`FF:F2:9F:16:E2:23:00:0D:60:E9:1D:DC`) and its annotation
+ * masks the whole thing as one value; an exactly-six rule left six pairs behind and cost
+ * that corpus 0.86pp of FTA.
+ *
+ * Three groups (`10:20:30`) are a clock and deliberately do not match — a time is a
+ * different shape, and claiming it here would collapse `lifetime <*>:<*>:<*>` into one
+ * wildcard where the annotation keeps the field's structure.
+ */
+export const MAC_MASK = new MaskingInstruction(
+  String.raw`\b[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5,}\b`,
+  'MAC',
+);
+
+/**
  * Hexadecimal identifier.
  *
  * Requires either an explicit `0x` prefix or at least one letter, so that a plain
@@ -341,6 +399,34 @@ export const HYPHEN_HOST_MASK = new MaskingInstruction(
 export const DECIMAL_MASK = new MaskingInstruction(String.raw`(?<![\w.<])\d+\.\d+(?![\w.])`, 'NUM');
 
 /**
+ * A quantity with its unit glued on: `64172MB`, `15GB`, `3.5GiB`.
+ *
+ * The `NUM` rule below deliberately refuses a digit run that is followed by a letter,
+ * because that is how it tells a value from an identifier (`an14`, `blk_398`). The same
+ * guard leaves a unit stuck to its number unmasked, and OpenStack writes its resource
+ * ledger that way:
+ *
+ * ```text
+ * observed   Final resource view: name=<HOSTNAME> phys_ram=64172MB used_ram=3436MB …
+ * oracle     Final resource view: name=<*> phys_ram=<*> used_ram=<*> …
+ * ```
+ *
+ * with the field literal on all 15 lines, so the whole template missed. The unit is part
+ * of the *value* here — it is not the event's text, and the same field on another line
+ * can hold a different order of magnitude. Masking the pair as one placeholder is what
+ * the annotation does for both spellings: `phys_ram=<*>`, and separately `memory <*> MB`
+ * when the space keeps the unit a token of its own.
+ *
+ * Deliberately only the byte units: `5s` or `10ms` are durations whose suffix the
+ * annotation keeps as text far more often than it absorbs, and nothing in the corpora
+ * of record forces the question.
+ */
+export const BYTE_AMOUNT_MASK = new MaskingInstruction(
+  String.raw`\b\d+(?:\.\d+)?(?:[KMGTP]i?B|B)\b`,
+  'NUM',
+);
+
+/**
  * Integer.
  *
  * The left boundary refuses `<`, and that exclusion is load-bearing: Proxifier
@@ -373,6 +459,7 @@ export const NUM_MASK = new MaskingInstruction(
  * without PII is the wrong trade.
  */
 export const ENHANCED_MASKING_INSTRUCTIONS: readonly MaskingInstruction[] = Object.freeze([
+  URI_MASK,
   HTTP_TARGET_MASK,
   PATH_MASK,
   IP_MASK,
@@ -382,11 +469,13 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly MaskingInstruction[] = Obje
   COMPOSITE_ID_MASK,
   BRACKET_ID_MASK,
   UUID_MASK,
+  MAC_MASK,
   EMAIL_MASK,
   HEX_MASK,
   HOSTNAME_MASK,
   HYPHEN_HOST_MASK,
   DECIMAL_MASK,
+  BYTE_AMOUNT_MASK,
   NUM_MASK,
 ]);
 

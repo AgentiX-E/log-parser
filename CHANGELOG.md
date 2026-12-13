@@ -2,7 +2,44 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **`parseBatch` now answers like `match()` does.** The batch returned templates captured _before_
+  the three stages that rewrite them (event separation, frame completion, span collapse), so a
+  group's early members kept the raw data-plane template while its later members saw the completed
+  one. Isolated, 568 identical Thunderbird lines split in two — 319 keeping the comma the annotation
+  keeps, 249 reporting `synchronized to <*> stratum <NUM>`. Results are now re-read after the stages
+  settle, and only when a stage actually wrote something, so the untouched path is unchanged.
+- **`logId` counts submitted lines, not internal reads.** Consolidation re-reads every line through
+  the same matcher the caller uses, and those reads were consuming ids, so a batch of 6 lines left
+  the cursor at 18. The cursor is restored at the end of every batch; a test pins the sequence.
+
 ### Added
+
+- **`MAC` mask: a hardware address is one value.** Thunderbird's DHCP family read
+  `from <NUM>:1c:<NUM>:e3:ba:c3` because no rule claimed a colon-separated pair run: `NUM` masked
+  the all-digit pairs it could reach and left the rest literal, which is a spelling no annotation
+  contains. The rule is _at least_ six pairs — BGL writes two concatenated ids as twelve and its
+  oracle collapses the whole thing, which an exactly-six rule broke (FTA 0.86pp on that corpus,
+  caught by measurement). Worth **PA 86.52 → 86.62, FTA 76.80 → 76.99**, Thunderbird PA +1.55 /
+  FTA +2.92, Mac GA +0.80.
+- **`BYTE_AMOUNT` mask: digits with the unit glued on.** `NUM` refuses a digit run followed by a
+  letter, which is how it tells `an14` from a value, so `phys_ram=64172MB` stayed literal on all 15
+  of OpenStack's resource-ledger lines while its annotation writes `phys_ram=<*>`. Byte units only:
+  durations keep their suffix in the annotation far more often than they drop it. Worth
+  **PA 86.62 → 86.68, FTA 76.99 → 77.24**, OpenStack PA +0.75 / FTA +2.33.
+- **`URI` mask: everything after `scheme://` is one value.** Spark writes input splits as
+  `hdfs://10.10.34.11:9000/pjhe/logs/2kSOSP.log:21876+7292` and annotates `hdfs://<*>` on all 75
+  lines, while `PATH`, `IP` and `NUM` each claimed a piece. First in the chain because nothing after
+  it can put a span that wide back together; a bare address keeps its own reading. Worth
+  **PA 86.80 → 87.04, FTA 77.35 → 78.03**, Spark PA +3.80 / FTA +9.09, Hadoop FTA +1.77.
+- **A frame admits a member the chain declined to mask.** `chdir(pwd)` is a value the masking chain
+  leaves alone, and requiring a marker in every member refused the pair, so BGL's
+  `LOGIN chdir(<*>)` collapsed to `LOGIN <*>` — text the annotation keeps, dropped from 18 lines.
+  The middle must be non-empty and not a bare placeholder word, so `<init>` stays literal text.
+  Worth **PA 86.68 → 86.80, FTA 77.24 → 77.35**, BGL PA +1.95 / FTA +1.72.
+- **`MAC` and `URI` join the placeholder lexicon**, so a template that carries them compiles to a
+  wildcard instead of demanding the characters `<MAC>` from a line that holds an address.
 
 - **Measured quantities: a number and a unit are one value when the unit varies.**
   Spark writes `(estimated size 5.2 KB, free 5.2 KB)` and `(… 93.0 B, …)` in one cluster, and the

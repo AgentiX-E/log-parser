@@ -222,6 +222,41 @@ describe('enrichTemplateTokens', () => {
     expect(enrichTemplateTokens(tokens, members)).toEqual(['a', 'x=<*>']);
   });
 
+  it('keeps a frame whose sibling spelling was never masked', () => {
+    // BGL writes one event two ways: `LOGIN chdir(/p/gb2/…)` masks as a path, and
+    // `LOGIN chdir(pwd)` masks as nothing at all. Requiring a marker in *every* member
+    // refused the pair, so the whole token became `<*>` and `chdir(` — which the
+    // annotation keeps — disappeared from 18 lines.
+    const tokens = ['ciod:', 'LOGIN', '<*>', 'failed:'];
+    const members = [
+      ['ciod:', 'LOGIN', 'chdir(<PATH>)', 'failed:'],
+      ['ciod:', 'LOGIN', 'chdir(pwd)', 'failed:'],
+    ];
+    expect(enrichTemplateTokens(tokens, members)).toEqual([
+      'ciod:',
+      'LOGIN',
+      'chdir(<*>)',
+      'failed:',
+    ]);
+  });
+
+  it('refuses a frame when a member does not sit inside it', () => {
+    // The same licence must not merge two different events: a member that does not
+    // start with the frame's literal is a counter-example, not an unmasked value.
+    const tokens = ['<*>'];
+    const members = [['chdir(<PATH>)'], ['open(/tmp)']];
+    expect(enrichTemplateTokens(tokens, members)).toEqual(['<*>']);
+  });
+
+  it('refuses a frame when the only member content is the frame itself', () => {
+    // `chdir()` carries no value, so "frame + empty middle" is not an observation of a
+    // value inside the frame; widening it would produce `chdir(<*>)` from a line that
+    // does not contain one.
+    const tokens = ['<*>'];
+    const members = [['chdir(<PATH>)'], ['chdir()']];
+    expect(enrichTemplateTokens(tokens, members)).toEqual(['<*>']);
+  });
+
   it('returns the template unchanged when there is no wildcard', () => {
     expect(enrichTemplateTokens(['a', 'b'], [['a', 'b']])).toEqual(['a', 'b']);
   });

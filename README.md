@@ -35,9 +35,11 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 - **Real WebLLM** — browser-local LLM inference via `@mlc-ai/web-llm` with WebGPU acceleration; zero data egress
 - **Evidence-gated event separation** — a cluster built by similarity holds several events, and the literal that tells them apart gets wildcarded. Two rules decide whether a rare spelling is a vocabulary or a second event, and both are ablations with a number attached: **+3.5pp macro GA, +1.1pp FTA**, fifteen of sixteen corpora unchanged
 - **Span collapse** — a field the annotation writes as one greedy wildcard (`0 bytes sent,` / `1,024 bytes (1 KB) sent,`) is one event, and Drain splits it once per rendered width. The engine merges the family into a single `<+>` template and aliases the clusters onto one event: **+2.96pp macro GA, +1.39pp FTA**, no corpus lower, zero tokens
+- **Complete masking, measured rule by rule** — three rules were added because a _value_ was being written down three ways and no template could cover the lines that produced it: a hardware address (`00:1c:42:e3:ba:c3`, which `NUM` half-masked into a spelling no annotation contains), a byte amount with its unit glued on (`phys_ram=64172MB`), and a URI (`hdfs://10.10.34.11:9000/pjhe/logs/2kSOSP.log:21876+7292`, which the oracle collapses to `<*>` after the scheme). **+0.08pp macro GA, +0.52pp PA, +1.23pp FTA**, seven corpora up, nine unchanged, none lower; Spark PA 95.5% → 99.4%
+- **A batch answers like a reader does** — `parseBatch` returns what the pipeline's final memory says _and_ what `match()` says for the same line, before and after the stages that rewrite templates. Before, the first lines of a group kept the raw template and split the group (§ [docs/evaluation.md](docs/evaluation.md#a-batch-answers-like-a-reader-does))
 - **Measured quantities** — `5.2 KB` is one value, and the annotation writes it as one wildcard that keeps the comma. The unit only proves it belongs to the number when the cluster's members spell it differently (`5.2 KB` against `93.0 B`); a unit every member shares stays literal, which is why OpenStack's `memory <*> MB` is untouched. **+0.47pp macro PA, +0.35pp GA, +0.44pp FTA**, fifteen corpora bit-identical and Spark at PA 88.1% → 95.5%
 - **Any repeated line, not only logs** — `adapter` → `tokenizer` → `preprocessor` decide what the text is, and the placeholder vocabulary comes from the masking chain, so a custom `<ORDER_ID>` needs no code change; `<init>` and `<ok>` stay literal
-- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 95.6% / PA 86.5% / FTA 76.8% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
+- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 95.6% / PA 87.0% / FTA 78.0% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
 
 ## Documentation
 
@@ -157,26 +159,37 @@ published Loghub-2.0 oracle. 16 corpora, 32,000 lines.
 
 | System                            |        GA |        PA |       FTA | tokens/1k | $/1k |
 | --------------------------------- | --------: | --------: | --------: | --------: | ---: |
-| **log-parser** (tuned data plane) | **95.6%** | **86.5%** | **76.8%** |         0 |   $0 |
+| **log-parser** (tuned data plane) | **95.6%** | **87.0%** | **78.0%** |         0 |   $0 |
 | drain-ts (library defaults)       |     56.3% |     41.2% |     42.9% |         0 |   $0 |
 
-16 of 16 corpora improve on the library defaults at equal cost, by **+33.9pp of macro FTA**.
+16 of 16 corpora improve on the library defaults at equal cost, by **+35.1pp of macro FTA**.
 The gains are concentrated where the defaults fail outright — HDFS 0.0% → 93.3%, OpenStack
-4.3% → 93.0%, Proxifier 0.0% → 77.8%, Hadoop 35.1% → 61.1%.
+4.3% → 95.3%, Proxifier 0.0% → 77.8%, Hadoop 35.1% → 62.8%.
+
+Three spellings of one value were the whole of the last round, and each is a rule that can
+only be _measured_: a hardware address where `NUM` claimed two pairs and left four literal,
+a byte amount with no separator, and a URI whose pieces every token rule claims separately.
+They are worth **+1.23pp of macro FTA** together, with seven corpora up and none down:
+
+| Rule                                                    | Corpus that paid for it                | Why the token rules could not reach it                                                                                | Worth                           |
+| ------------------------------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `MAC` — six or more colon-separated pairs are one value | Thunderbird's DHCP family (566 lines)  | `NUM` masked the all-digit pairs and left the rest, producing `<NUM>:1c:<NUM>:e3:ba:c3` — a spelling no line contains | PA 86.3 → 87.8, FTA 51.3 → 54.2 |
+| `BYTE_AMOUNT` — digits with the unit glued on           | OpenStack's resource ledger (15 lines) | `NUM` refuses a digit run followed by a letter, on purpose, so `64172MB` stayed literal                               | PA 97.4 → 98.2, FTA 93.0 → 95.3 |
+| `URI` — everything after `scheme://` is one value       | Spark's input splits (75 lines)        | `PATH`, `IP` and `NUM` each claim a piece, and the oracle treats the pieces as one value                              | PA 95.5 → 99.4, FTA 66.7 → 75.8 |
 
 ### Where the remaining gap is
 
 | Gap            |                              Size | Cause                                                                                                                                                                                                                                            |
 | -------------- | --------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Grouping (GA)  | **+2.9pp ahead** of LILAC (92.7%) | four corpora at 100.0%, eight at or above 99.0% and twelve at or above 96.0%; the ones below are Linux (75.3%, one 909-line family the annotation writes in a shape no line contains), Mac (80.7%) and Android (90.1%)                           |
-| Parsing (PA)   | **+2.3pp ahead** of LILAC (84.2%) | measured, not guessed: of 4,312 wrong lines, 2,014 differ in token _count_, 1,389 differ in an aligned literal word, 638 mask a literal, 271 keep a literal the oracle masks                                                                     |
-| Template (FTA) |            4.2pp vs LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
+| Grouping (GA)  | **+2.9pp ahead** of LILAC (92.7%) | four corpora at 100.0%, eight at or above 99.0% and twelve at or above 96.0%; the ones below are Linux (75.3%, one 909-line family the annotation writes in a shape no line contains), Mac (81.5%) and Android (90.1%)                           |
+| Parsing (PA)   | **+2.8pp ahead** of LILAC (84.2%) | measured, not guessed: of 4,147 wrong lines, 2,014 differ in token _count_, 1,305 differ in an aligned literal word, 599 mask a literal the oracle keeps, 228 keep a literal the oracle masks                                                    |
+| Template (FTA) |            3.0pp vs LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
 
 The last row used to end with a stronger claim — that those families are annotations _no_
 line-preserving template can satisfy. `benchmark/token-ceiling.ts` measures that claim and refutes
 it: a line-preserving parser that is allowed to **collapse a run** of tokens into one wildcard
 (`0 bytes sent,` → `<*>,`) can reach `PA` 100.0% on Proxifier and Linux 69.2%, for a macro ceiling of
-**98.1% against the 86.5% measured**.
+**98.1% against the 87.0% measured**.
 
 That mechanism now exists (`<+>`, below), and it is why grouping moved. Collapsing the rendered
 widths of one event is worth **+2.96pp of macro GA and +1.39pp of FTA at zero tokens**, measured as
@@ -191,7 +204,7 @@ rules decide what a _rare spelling_ means, and both are measured against themsel
 | a rare spelling is a vocabulary when another event keeps it as text       | Proxifier's 954-line `open through proxy` event was split in two by the _type_ of its address; the 8 lines that landed in a second cluster with 2 `SOCKS5` lines had their protocol wildcarded | **+3.0pp GA, +1.1pp FTA** |
 | a rare spelling is a second event when its text _contains_ the majority's | Linux writes `by LOGIN(uid=0)` once among 122 `by (uid=0)` lines, and `rhost=` inside a family of `rhost=<IP>`; the annotation carries both as their own templates                             | **+0.4pp GA, +0.1pp FTA** |
 
-Proxifier now reads **GA 99.0% / FTA 77.8%** (from 51.2 / 66.7), Linux **75.3 / 74.5** (from
+Proxifier now reads **GA 99.0% / FTA 77.8%** (from 51.2 / 66.7), Linux **75.3 / 76.2** (from
 69.2 / 73.0) and OpenSSH **100.0 / 80.8** (from 99.6 / 74.5). Fifteen corpora are unchanged; the
 sixteenth, Spark, traded **+1.8pp of GA for −1.8pp of FTA** in that round — its partition was right
 and its template strings were wrong for an unrelated reason — and that trade is what the next rule
@@ -201,7 +214,7 @@ Spark's `stored as bytes` field needed three answers at once, and only the third
 spellings: a broadcast block id is one value (`broadcast_9_piece0`, which the annotation collapses
 74 times out of 74), the storage field is a two-word vocabulary (`bytes` / `values`), and
 `5.2 KB` is one _quantity_ rather than a number and a word. With all three, Spark reads **GA 99.5% /
-PA 95.5% / FTA 66.7%** (from 93.8 / 88.1 / 59.7) and the 149 lines the annotation separates are
+PA 99.4% / FTA 75.8%** (from 93.8 / 88.1 / 59.7) and the 149 lines the annotation separates are
 exact. The quantity rule is licensed by the variation itself: a unit every member spells the same
 way is a literal the event keeps, which is why OpenStack's `memory <*> MB` is untouched by it.
 

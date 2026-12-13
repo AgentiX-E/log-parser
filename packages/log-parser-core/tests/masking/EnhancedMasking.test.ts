@@ -16,6 +16,8 @@ import { describe, it, expect } from 'vitest';
 import {
   BARE_HEX_MASK,
   BLOCK_ID_MASK,
+  BYTE_AMOUNT_MASK,
+  MAC_MASK,
   DECIMAL_MASK,
   EMAIL_MASK,
   ENHANCED_MASKING_INSTRUCTIONS,
@@ -27,6 +29,7 @@ import {
   NUM_MASK,
   PATH_MASK,
   SYSLOG_NUM_MASK,
+  URI_MASK,
   UUID_MASK,
   UUID_NODASH_MASK,
 } from '../../src/masking/EnhancedMasking.js';
@@ -44,7 +47,11 @@ describe('instruction order', () => {
     // SYSLOG_NUM is deliberately absent: the rule ablation measured it as pure
     // cost across 16 corpora (removing it raised HDFS FTA by 6.6pp, lowered
     // nothing). The order it leaves behind is still specificity-first.
+    // `URI` is first because nothing after it can put a whole address back together,
+    // `MAC` before `HEX` and `NUM` for the same reason `IP` is before `NUM`, and
+    // `BYTE_AMOUNT` immediately before the integer rule it exists to pre-empt.
     expect(ENHANCED_MASKING_INSTRUCTIONS.map((instruction) => instruction.maskName)).toStrictEqual([
+      'URI',
       'HTTP_TARGET',
       'PATH',
       'IP',
@@ -54,11 +61,13 @@ describe('instruction order', () => {
       'COMPOSITE_ID',
       'BRACKET_ID',
       'UUID',
+      'MAC',
       'EMAIL',
       'HEX',
       'HOSTNAME',
       'HOSTNAME', // HYPHEN_HOST
       'NUM', // DECIMAL
+      'NUM', // BYTE_AMOUNT
       'NUM',
     ]);
   });
@@ -441,6 +450,86 @@ describe('HEX and UUID', () => {
 
   it('masks a compact UUID', () => {
     expect(mask('id 9f4ef63a11aa4c3d9f2b0d1e2f3a4b5c end')).toBe('id <UUID> end');
+  });
+});
+
+describe('MAC', () => {
+  it('masks six colon-separated pairs as one value', () => {
+    // Thunderbird's DHCP family. Before this rule `NUM` claimed the all-digit pairs and
+    // left the rest literal, producing `<NUM>:1c:<NUM>:e3:ba:c3` — a spelling no
+    // annotation contains, and one the cluster could not cover.
+    expect(mask('DHCPDISCOVER from 00:1c:42:e3:ba:c3 via eth1')).toBe(
+      'DHCPDISCOVER from <MAC> via eth1',
+    );
+  });
+
+  it('masks a longer concatenated run as one value', () => {
+    // BGL writes two hardware ids as one 12-pair string and its annotation collapses the
+    // whole thing. An exactly-six rule left six pairs behind: FTA 0.86pp on that corpus.
+    expect(mask('Ido chip status changed: FF:F2:9F:16:E2:23:00:0D:60:E9:1D:DC ip=10.0.0.151')).toBe(
+      'Ido chip status changed: <MAC> ip=<IP>',
+    );
+  });
+
+  it('does not claim a clock', () => {
+    // Three groups are a time, and the annotation keeps its structure:
+    // `delay=<*>:<*>:<*>` — 53 Thunderbird lines depend on it.
+    expect(mask('delay=00:00:01, xdelay=00:00:00')).toBe(
+      'delay=<NUM>:<NUM>:<NUM>, xdelay=<NUM>:<NUM>:<NUM>',
+    );
+  });
+
+  it('sits before HEX so a hex-looking pair run stays one value', () => {
+    expect(MAC_MASK.mask('FF:FF:FF:FF:FF:FF', '<', '>')).toBe('<MAC>');
+  });
+});
+
+describe('BYTE_AMOUNT', () => {
+  it('masks a unit glued to its number as one value', () => {
+    // OpenStack's resource ledger: the field carries no separator, and the annotation
+    // writes one wildcard for it (`phys_ram=<*>`), 15 lines per view dump.
+    expect(mask('phys_ram=64172MB used_ram=3436MB phys_disk=15GB')).toBe(
+      'phys_ram=<NUM> used_ram=<NUM> phys_disk=<NUM>',
+    );
+  });
+
+  it('accepts the binary spellings', () => {
+    expect(mask('cache 3.5GiB and 12KiB')).toBe('cache <NUM> and <NUM>');
+  });
+
+  it('leaves a bare rate alone', () => {
+    // `MB/s` has no number in front of it, and a rate's denominator is text.
+    expect(mask('throughput MB/s dropped')).toBe('throughput MB/s dropped');
+  });
+
+  it('does not reach inside an identifier', () => {
+    expect(mask('an14 blob')).toBe('an14 blob');
+  });
+
+  it('is the rule, not the chain, that masks the pair', () => {
+    expect(BYTE_AMOUNT_MASK.mask('15GB', '<', '>')).toBe('<NUM>');
+  });
+});
+
+describe('URI', () => {
+  it('masks everything after a scheme as one value', () => {
+    // Spark: 75 lines, two oracle templates, both `hdfs://<*>`.
+    expect(mask('Input split: hdfs://10.10.34.11:9000/pjhe/logs/2kSOSP.log:21876+7292')).toBe(
+      'Input split: hdfs://<URI>',
+    );
+  });
+
+  it('keeps the scheme literal', () => {
+    expect(URI_MASK.mask('GET http://a.example.com/x HTTP/1.1', '<', '>')).toBe(
+      'GET http://<URI> HTTP/1.1',
+    );
+  });
+
+  it('leaves a bare address to PATH and IP', () => {
+    // Without a scheme the pieces keep their own reading: this is HDFS writing a path,
+    // and `src: <PATH>:<NUM>` is the annotated shape.
+    expect(mask('src: /10.251.31.132:50010')).toBe('src: <PATH>:<NUM>');
+    expect(mask('from 10.0.0.1:5070')).toBe('from <IP>:<NUM>');
   });
 });
 

@@ -90,6 +90,14 @@ const PLACEHOLDER_PATTERNS: Readonly<Record<string, string>> = {
   HTTP_TARGET: String.raw`\S+ HTTP/\d+(?:\.\d+)?`,
   UUID: String.raw`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32}`,
   EMAIL: String.raw`[\w.+-]+@[\w-]+(?:\.[\w-]+)+`,
+  // A hardware address run, produced by the `MAC` masking rule: six pairs, or more when
+  // a corpus concatenates two ids. Listed so a template carrying it compiles to a
+  // wildcard instead of demanding the characters `<MAC>` from a line that holds an
+  // address.
+  MAC: String.raw`[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5,}`,
+  // A URI with its scheme, produced by the `URI` masking rule. The scheme stays literal in
+  // the template and the span after `://` is the value.
+  URI: String.raw`[^\s<>]+`,
   // `0x`-prefixed, or at least four hex digits with a letter in them. The letter
   // requirement is what keeps a plain decimal from being read as hex — without it a
   // seven-digit value and a nine-digit value in two lines of one event would be typed

@@ -108,7 +108,7 @@ numbers this project compares itself to, and the reason each one is admissible:
 | UniParser                      | WWW'22  | Loghub-2k  | 71.6% | 73.0%     | 31.7%     | LILAC Table 3          |
 | LogPPT                         | ICSE'23 | Loghub-2k  | 61.2% | 73.6%     | 47.8%     | LILAC Table 3          |
 | LILAC                          | FSE'24  | Loghub-2k  | 92.7% | 84.2%     | 81.0%     | LILAC Table 3          |
-| **log-parser (deterministic)** | —       | 16 corpora | 95.6% | **86.5%** | **76.8%** | this harness, 0 tokens |
+| **log-parser (deterministic)** | —       | 16 corpora | 95.6% | **87.0%** | **78.0%** | this harness, 0 tokens |
 
 > **Why the deterministic baseline moved by 0.1pp.** Abstraction used to rewrite _any_
 > angle-bracketed token to `<*>`, so a literal `<ok>` became a wildcard on both sides of the
@@ -216,6 +216,9 @@ Two mechanisms produced that, both deterministic and both measured one at a time
 | **`HTTP_TARGET` mask**                                 | `"GET /v2/… HTTP/1.1"` is one value plus a literal method; masking the span keeps `"GET` and binds target to protocol                                                                                                                                                                                                        | PA ±0.0, FTA +0.1, and it is a precondition for event separation on request lines                          |
 | **Key frame keeps its closing literal** (`keyFrame()`) | a token that Drain widened is reassembled as `key + <*> + closing literal` when every observation shares the literal — `(uid=<*>)` instead of `(uid=<*>` — and a remainder carrying another placeholder is a value with internal structure, so the frame is the key alone (`rhost=<*>`)                                      | PA 79.8 → 80.2, Linux PA 40.2 → 46.3, OpenSSH held at 92.8, no corpus lower                                |
 | **Trailing list separator** (`punctuationFrame()`)     | when every observation at a wildcarded position ends with the same `,` or `;`, that separator is structure and stays outside the wildcard — `package: <*>`,` — while a run that touches a placeholder is trimmed back to the delimiter after it                                                                              | PA 78.1 → 79.8, FTA 71.1 → 71.3, FGA 84.7 → 85.0, Windows PA 40.2 → 68.1, no corpus lower                  |
+| **`MAC` mask**                                         | a hardware address is one value: six or more colon-separated pairs, claimed before `HEX` and `NUM` so no pair is left literal                                                                                                                                                                                                | GA 95.56 → 95.61, PA 86.52 → 86.62, FTA 76.80 → 76.99, Thunderbird PA +1.55 / FTA +2.92                    |
+| **`BYTE_AMOUNT` mask**                                 | digits with the unit glued on are one value (`64172MB`), claimed immediately before the `NUM` rule that must refuse them                                                                                                                                                                                                     | PA 86.62 → 86.68, FTA 76.99 → 77.24, OpenStack PA +0.75 / FTA +2.33                                        |
+| **`URI` mask**                                         | everything after `scheme://` is one value; a bare address keeps its own reading                                                                                                                                                                                                                                              | PA 86.68 → 86.80 (with the frame rung), FTA 77.24 → 78.03, Spark PA +3.80 / FTA +9.09                      |
 | **Measured quantity** (`consolidate()` + `<+>`)        | a number followed by a unit is one value when the members spell the unit differently — `5.2 KB` against `93.0 B` — and a unit every member shares stays literal text, which is what keeps OpenStack's `memory <*> MB` intact                                                                                                 | PA 86.06 → 86.52, GA 95.09 → 95.56, FTA 76.48 → 76.80, Spark PA 88.1 → 95.5, fifteen corpora bit-identical |
 | **Framed run** (`RunTemplate`)                         | a run placeholder may carry the punctuation of the token it absorbed — `<+>,` — so a template narrower than its line still reads its line back and renders the annotation's `<*>,`                                                                                                                                           | precondition for the row above; self-consistency stays at 0 failures                                       |
 | **`COMPOSITE_ID` mask**                                | a scheduler entity id (`attempt_…_m_…`, `container_…`, `application_…`, `task_…`, `rdd_…`) is one value: the kind is its type, not the event's wording, and the oracle collapses the whole token 879 times out of 880 (`broadcast_…` joined the list in this release)                                                        | PA 80.2 → 82.5, FTA 71.3 → 73.4, Hadoop PA 66.4 → 85.2, Spark PA 70.0 → 88.1, no corpus lower              |
@@ -316,27 +319,27 @@ Measured on the 16 corpora (`benchmark/token-ceiling.ts`, zero tokens, this rele
 
 | Dataset     |        PA | `token` ceiling | `run` ceiling | Headroom (`run` − PA) |
 | ----------- | --------: | --------------: | ------------: | --------------------: |
-| Mac         |     64.3% |           97.4% |         99.9% |            **35.6pp** |
 | Proxifier   |     52.5% |           52.6% |        100.0% |            **47.5pp** |
-| Linux       |     46.3% |           54.4% |         69.2% |            **22.8pp** |
+| Mac         |     64.3% |           97.4% |         99.9% |            **35.6pp** |
+| Linux       |     46.4% |           54.4% |         69.2% |            **22.7pp** |
 | Android     |     85.1% |           98.4% |        100.0% |                14.9pp |
-| Hadoop      |     85.3% |          100.0% |        100.0% |                14.7pp |
+| Hadoop      |     85.4% |          100.0% |        100.0% |                14.6pp |
 | HealthApp   |     86.2% |          100.0% |        100.0% |                13.8pp |
-| Thunderbird |     86.3% |           97.6% |        100.0% |                13.7pp |
-| Spark       |     95.5% |           92.5% |        100.0% |                 4.4pp |
-| BGL         |     94.2% |           99.7% |        100.0% |                 5.8pp |
+| Thunderbird |     87.8% |           97.6% |        100.0% |                12.2pp |
 | HPC         |     94.5% |           99.7% |        100.0% |                 5.5pp |
-| OpenStack   |     97.4% |           49.1% |        100.0% |                 2.6pp |
+| BGL         |     96.1% |           99.7% |        100.0% |                 3.9pp |
+| OpenStack   |     98.2% |           49.1% |        100.0% |                 1.8pp |
 | Windows     |     98.6% |           99.7% |        100.0% |                 1.4pp |
 | Zookeeper   |     98.8% |           99.9% |        100.0% |                 1.2pp |
+| Spark       |     99.4% |           92.5% |        100.0% |                 0.6pp |
 | OpenSSH     |     99.7% |           99.9% |        100.0% |                 0.3pp |
 | HDFS        |     99.9% |           99.9% |        100.0% |                 0.1pp |
 | Apache      |    100.0% |          100.0% |        100.0% |                 0.0pp |
-| **Macro**   | **86.5%** |       **90.1%** |     **98.1%** |            **11.5pp** |
+| **Macro**   | **87.0%** |       **90.1%** |     **98.1%** |            **11.0pp** |
 
-OpenStack and Spark read above their `token` ceiling, and that is not a contradiction: its annotation writes
-one `<*>` for `10.11.10.1 - - [date]`, a span of four tokens, and the engine's `HTTP_TARGET` rule
-already collapses it. The `token` ceiling is a bound for a parser that cannot collapse; it is kept in
+OpenStack, Spark and OpenSSH read above their `token` ceiling, and that is not a contradiction: the
+first writes one `<*>` for `10.11.10.1 - - [date]`, a span of four tokens, and the engine's
+`HTTP_TARGET` rule already collapses it. The `token` ceiling is a bound for a parser that cannot collapse; it is kept in
 the table because the distance between the two ceilings prices a collapse mechanism per corpus.
 
 **What the table changes.** This document previously recorded Proxifier and Linux as corpora whose
@@ -463,6 +466,70 @@ which is the annotation's own notation. Two details were paid for:
 Spark now reads **GA 99.5% / PA 95.5% / FTA 66.7%** (from 93.8 / 88.1 / 59.7). Its `PA` is above the
 `token` ceiling of 92.5% and below the `run` ceiling of 100.0%, which is the same lesson doc 32
 records for OpenStack: the ceiling is a property of the notation, not of the parser.
+
+### Three spellings of one value
+
+Three of this round's rules are the same defect measured three times: a _value_ was being written
+down in a way no single token rule could claim, so the template kept a fragment of it and the
+family lost its lines.
+
+| Rule          | Observed                                                               | Masked before the rule                               | Oracle         | Corpus                 |
+| ------------- | ---------------------------------------------------------------------- | ---------------------------------------------------- | -------------- | ---------------------- |
+| `MAC`         | `DHCPDISCOVER from 00:1c:42:e3:ba:c3 via eth1`                         | `from <NUM>:1c:<NUM>:e3:ba:c3`                       | `from <*>`     | Thunderbird, 566 lines |
+| `BYTE_AMOUNT` | `phys_ram=64172MB used_ram=3436MB`                                     | `phys_ram=64172MB` (literal)                         | `phys_ram=<*>` | OpenStack, 15 lines    |
+| `URI`         | `Input split: hdfs://10.10.34.11:9000/pjhe/logs/2kSOSP.log:21876+7292` | `hdfs://<IP>:<NUM>/pjhe/logs/2kSOSP.log:<NUM>+<NUM>` | `hdfs://<*>`   | Spark, 75 lines        |
+
+Each is a _placement_ decision as much as a pattern, and each placement was paid for:
+
+- **`MAC` before `HEX` and `NUM`**, after `UUID`. The rule is at least six pairs, not exactly six:
+  BGL writes two concatenated hardware ids as twelve pairs and masks the whole thing as one value,
+  so an exactly-six rule left six pairs literal and cost that corpus 0.86pp of FTA — a regression
+  the first version of the rule produced and the measurement caught.
+- **`BYTE_AMOUNT` immediately before `NUM`**, the rule it exists to pre-empt. `NUM` refuses a digit
+  run followed by a letter on purpose — that is how it tells `an14` from a value — so the byte unit
+  has to be claimed by a rule of its own, and only the byte units: `5s` and `10ms` are durations
+  whose suffix the annotation keeps as text far more often than it absorbs.
+- **`URI` first in the chain**, because nothing after it can put a span that wide back together:
+  `PATH` keeps the `/…` half, `IP` claims the host, `NUM` claims the port, and the oracle treats the
+  three pieces as one value. The left lookbehind is what restricts it to a scheme — a bare address
+  keeps its own reading (`src: /10.0.0.1:50010` is `<PATH>:<NUM>`).
+
+Measured as a ladder, each rung against the engine with that rule absent from the chain (16
+corpora, zero tokens):
+
+| Rung                              |         GA |         PA |        FTA | Corpora that moved                             |
+| --------------------------------- | ---------: | ---------: | ---------: | ---------------------------------------------- |
+| before this round                 |     95.56% |     86.52% |     76.80% | —                                              |
+| `MAC`                             |     95.61% |     86.62% |     76.99% | Thunderbird PA +1.55, FTA +2.92; Mac GA +0.80  |
+| `BYTE_AMOUNT`                     |     95.61% |     86.68% |     77.24% | OpenStack PA +0.75, FTA +2.33; Linux FTA +1.73 |
+| a frame admits an unmasked member |     95.61% |     86.80% |     77.35% | BGL PA +1.95, FTA +1.72                        |
+| `URI`                             | **95.61%** | **87.04%** | **78.03%** | Spark PA +3.80, FTA +9.09; Hadoop FTA +1.77    |
+
+Seven corpora moved and nine are bit-identical; none is lower. The fourth rung is not a masking
+rule: `chdir(pwd)` is a member whose value the chain declined to mask, and the frame rule used to
+require a marker in _every_ member, so BGL's `LOGIN chdir(<*>)` collapsed to `LOGIN <*>` — text the
+annotation keeps, dropped from 18 lines. The licence is narrow on purpose: the middle must be
+non-empty and must not be a bare placeholder word, because `<init>` is literal text the lexicon
+protects (`a<init>b` is not a frame with `a` and `b` around a value).
+
+### A batch answers like a reader does
+
+`parseBatch` used to answer from the state it saw _before_ the three stages that rewrite templates
+ran. The defect is order-dependent, which is why it survived four rounds of measurement: a group's
+early members keep the raw template for the life of the batch, and the group's later members see
+the completed frame.
+
+Isolated, it is visible: 568 identical lines (`synchronized to 10.100.20.250, stratum 3`) parsed on
+their own split into two templates, 319 keeping the comma and 249 reporting
+`synchronized to <*> stratum <NUM>`. In the published 2,000-line run it stayed hidden, because other
+lines had already created the frame before these arrived, so the corpus read 96.0% grouping either
+way and no metric moved when it was fixed. That is the point: the published numbers were right for
+the wrong reason, and the answer depended on arrival order.
+
+`parseBatch` now returns `match()`'s answer for every line, and only re-reads when a stage actually
+wrote something. `logId` is the caller's own identity — one id per submitted line, none for the
+reads the stages perform on their own behalf — which is a second defect the same test found
+(consolidation's internal `matchSync` calls were consuming ids).
 
 ## Reproducing a published number
 

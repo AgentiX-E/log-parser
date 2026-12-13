@@ -63,6 +63,9 @@ const MAX_DELIMITER_RUN = 4;
 /** Any placeholder-shaped span, used to tell a delimiter from a closing bracket. */
 const PLACEHOLDER_SPAN = /<[A-Za-z_*]+>/g;
 
+/** A value spelled as one placeholder and nothing else. */
+const BARE_PLACEHOLDER = /^<[A-Za-z_*]+>$/;
+
 /** Split a token into literal segments and placeholder markers. */
 function segments(token: string, lexicon: PlaceholderLexicon): string[] {
   return token
@@ -182,13 +185,45 @@ function skeleton(values: readonly string[], lexicon: PlaceholderLexicon): strin
   // bracket, so the "skeleton" is a broken token rather than a frame.
   if (first.some((part) => part !== '<*>' && /[<>]/.test(part))) return null;
 
+  // The frame's own literals, split around its one marker. A member that carries no
+  // marker at all is not a counter-example: the masking chain declined the value
+  // (`chdir(pwd)` is not a path), yet the frame is still the text around it.
+  const marker = first.indexOf('<*>');
+  const prefix = first.slice(0, marker).join('');
+  const suffix = first.slice(marker + 1).join('');
+
   for (const value of values) {
     const parts = segments(value, lexicon);
-    if (parts.length !== first.length) return null;
-    if (markerCount(parts) !== markerCount(first)) return null;
-    for (let index = 0; index < parts.length; index++) {
-      if (parts[index] !== first[index]) return null;
+    if (parts.length === first.length && markerCount(parts) === markerCount(first)) {
+      let same = true;
+      for (let index = 0; index < parts.length; index++) {
+        if (parts[index] !== first[index]) {
+          same = false;
+          break;
+        }
+      }
+      if (same) continue;
     }
+    // One unmasked value inside the frame: `chdir(pwd)` against `chdir(<PATH>)`. BGL
+    // writes both spellings of one event, and refusing the pair left
+    // `ciod: LOGIN <*> failed` — a template that drops `chdir(`, which the annotation
+    // keeps. Two conditions keep the licence from swallowing real counter-examples: the
+    // middle must be non-empty (a value that *is* the frame's literals carries nothing),
+    // and it must not be a bare placeholder word — `a<init>b` has the frame's `a` and
+    // `b`, but `<init>` is literal text the lexicon deliberately protects, so admitting
+    // it would turn a word into a placeholder. A middle with *structure* is admitted and
+    // must be: the masking chain does not always write a value as one span, and
+    // `chdir(<PATH>//<NUM>.<NUM>.<NUM>-<NUM>…` is still one value inside the frame.
+    const middle = value.slice(prefix.length, value.length - suffix.length);
+    if (
+      value.length > prefix.length + suffix.length &&
+      value.startsWith(prefix) &&
+      value.endsWith(suffix) &&
+      !BARE_PLACEHOLDER.test(middle)
+    ) {
+      continue;
+    }
+    return null;
   }
 
   // One variable with a frame, not a frame around several: `<*>,` and `(<*>)` are a

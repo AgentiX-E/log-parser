@@ -318,6 +318,14 @@ export class LogParserPipeline {
   private evidence = new Map<number, ClusterClaims>();
   /** Clusters that gained a discriminator in the last consolidation. */
   private eventsSeparated = 0;
+  /**
+   * Monotone count of template rewrites made by the batch stages.
+   *
+   * Used only to decide whether a batch's answers were taken before a rewrite and must be
+   * re-read. It is monotone because a per-batch tally can repeat itself: two batches that
+   * each separate one cluster would otherwise look like no change at all.
+   */
+  private stageWrites = 0;
   private frameRefused = 0;
   /**
    * Template a cluster had before its frame was completed.
@@ -626,6 +634,12 @@ export class LogParserPipeline {
   /** Parse a batch of log messages efficiently. Synchronous — uses internal serialization. */
   parseBatch(logs: readonly string[]): LogParseResult[] {
     const results = logs.map((log) => this.parseSync(log));
+    // `logId` belongs to the caller: one id per submitted line, and none for the reads
+    // the stages perform on their own behalf (consolidation re-reads every line to learn
+    // which cluster it belongs to). Restoring the cursor after the batch is what keeps
+    // the sequence meaningful for the reader that supplied the lines.
+    const cursor = this.nextLogId;
+    const stamp = this.stageStamp();
     // Separating the events one wildcard merged is a precondition for reading a frame:
     // two events sharing a cluster have no frame in common, and a cluster that is one
     // event has nothing to separate. Both are deterministic and free, so both run
@@ -639,7 +653,55 @@ export class LogParserPipeline {
     // the other order, enrichment would see a template narrower than its members and skip
     // the cluster it had just been able to repair.
     this.collapseSpans();
-    return results;
+
+    // The three stages above rewrite templates, and the answers captured in `results`
+    // were taken before any of them ran. Reading them back is not a stale cache that
+    // clears itself: a cluster's *first* member keeps the raw data plane template for
+    // the life of the batch, so the same event reports a wider template for the lines
+    // that arrived early and a narrower one for the lines that arrived late.
+    //
+    // Measured on Thunderbird: 568 identical lines (`synchronized to <IP>, stratum 3`)
+    // are one cluster whose enriched template keeps the comma the annotation keeps, and
+    // 249 of them — the ones parsed before the frame existed — reported
+    // `synchronized to <*> stratum <NUM>`, losing the comma and splitting the group in
+    // two. Re-resolving costs one structural match per line, and only when a stage
+    // actually wrote something, so the untouched path stays as it was.
+    if (this.stageStamp() === stamp) {
+      this.nextLogId = cursor;
+      return results;
+    }
+    const resolved = logs.map((log, index) => this.reresolve(log, results[index]!));
+    this.nextLogId = cursor;
+    return resolved;
+  }
+
+  /**
+   * A counter of every rewrite the batch stages can make.
+   *
+   * `shapeRevision` alone is not enough: frame completion and collapse write to memory
+   * without touching the data plane's own revision. The three counters beside it are the
+   * stages' own tallies, and `cache` writes are always accompanied by one of them.
+   */
+  private stageStamp(): string {
+    return `${this.shapeRevision}:${this.stageWrites}`;
+  }
+
+  /**
+   * Re-read one line's answer after the batch stages have settled.
+   *
+   * The identity is preserved — `logId` and the extracted parameters belong to the call
+   * that produced them — and everything the memory decides is taken fresh, then
+   * specialised exactly as {@link parse} would. The contract this restores is the one the
+   * benchmark and any incremental reader rely on: after a batch, `parseBatch(logs)[i]` and
+   * `match(logs[i])` describe the same event.
+   */
+  private reresolve(logMessage: string, original: LogParseResult): LogParseResult {
+    const fresh = this.matchSync(logMessage);
+    if (fresh === null) return original;
+    return this.specialize(
+      { ...fresh, logId: original.logId, parameters: original.parameters },
+      logMessage,
+    );
   }
 
   /** Inference mode: classify logs without modifying state. */
@@ -1140,6 +1202,7 @@ export class LogParserPipeline {
       if (claim !== undefined) separated++;
     }
     this.eventsSeparated = separated;
+    if (separated > 0) this.stageWrites += 1;
     return separated;
   }
 
@@ -1418,6 +1481,7 @@ export class LogParserPipeline {
         tokens: enriched,
       });
       this.frameEnriched++;
+      this.stageWrites += 1;
     }
   }
 
@@ -1489,6 +1553,7 @@ export class LogParserPipeline {
 
       this.registry.register({ clusterId: primary, typedTemplate: group.template });
       this.spansCollapsed += ids.length;
+      this.stageWrites += 1;
       this.spanFamilies += 1;
       this.shapeRevision += 1;
     }
