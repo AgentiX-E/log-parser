@@ -129,6 +129,11 @@ const PLACEHOLDER_PATTERNS: Readonly<Record<string, string>> = {
   // validate a name with no dot, and a template whose placeholder refuses the token the
   // chain derived it from denies its own members at the validation gates.
   HYPHEN_HOST: String.raw`[a-z][a-z0-9]*(?:-[a-z0-9]+)*-\d{1,4}`,
+  // A class or driver name used as a qualifier, produced by the `QUALIFIER` masking rule.
+  // The pattern is the rule's own guard — a digit inside the identifier — so a member line
+  // validates against the placeholder its template carries, and `CCFile::captureLogRun`
+  // (no digit, and the event's own wording) is never asked to.
+  QUALIFIER: String.raw`[A-Za-z][\w-]*\d[\w-]*`,
   PATH: String.raw`(?:/|[A-Za-z]:[\\/])[^\s<>]*`,
   NUM: String.raw`[+-]?(?:\d+(?:[.,]\d+)*|\.\d+)`,
   /** The generic wildcard. Every other placeholder is a refinement of this one. */

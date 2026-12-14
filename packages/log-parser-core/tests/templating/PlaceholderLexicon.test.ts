@@ -15,6 +15,7 @@ import {
 } from '../../src/templating/PlaceholderLexicon.js';
 import { ENHANCED_MASKING_INSTRUCTIONS } from '../../src/masking/EnhancedMasking.js';
 import { DrainDataPlane } from '../../src/data/DrainDataPlane.js';
+import { toAbstractTemplate } from '../../src/templating/TemplateCanonicalizer.js';
 import { MaskingInstruction } from '@agentix-e/drain-ts';
 
 describe('PlaceholderLexicon', () => {
@@ -25,6 +26,25 @@ describe('PlaceholderLexicon', () => {
         `chain emits <${instruction.maskName}> but the lexicon does not know it`,
       ).toBe(true);
     }
+  });
+
+  it('abstracts every name the chain emits through the public helper as well', () => {
+    // The membership test above says the vocabulary *knows* the name; this one says the
+    // public abstraction *uses* it. They are different claims: `<QUALIFIER>` was added to
+    // the chain and to no vocabulary, and the pipeline's own `abstractTemplate` (built from
+    // the configured chain) collapsed it to `<*>` while `toAbstractTemplate` — the helper a
+    // consumer calls on a template string, and the one `templateIdentity` exports to
+    // dashboards — left `<QUALIFIER>` in the label. Mac's template F1 read 67.17 through one
+    // path and 64.76 through the other, which is how the divergence was found.
+    for (const instruction of ENHANCED_MASKING_INSTRUCTIONS) {
+      expect(
+        toAbstractTemplate(`prefix <${instruction.maskName}> suffix`),
+        `toAbstractTemplate does not abstract <${instruction.maskName}>`,
+      ).toBe('prefix <*> suffix');
+    }
+    expect(toAbstractTemplate('ARPT: <NUM>: <QUALIFIER>::syncPowerState: WWEN[enabled]')).toBe(
+      'ARPT: <*>: <*>::syncPowerState: WWEN[enabled]',
+    );
   });
 
   it('derives the vocabulary from the chain that is actually configured', () => {

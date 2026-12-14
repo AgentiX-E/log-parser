@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { LogParserPipeline } from '../../src/pipeline/LogParserPipeline.js';
+import { toAbstractTemplate } from '../../src/templating/TemplateCanonicalizer.js';
 import type { ILLMProvider, LlmTemplateResult } from '../../src/llm/ILLMProvider.js';
 
 function createMockLLMProvider(): ILLMProvider {
@@ -203,6 +204,47 @@ describe('LogParserPipeline', () => {
       // The control plane is enabled by default; it only costs anything when an
       // LLM provider is injected, which the constructor guards against.
       expect(pipeline.layerConfig.controlPlane.enabled).toBe(true);
+    });
+
+    // ── a qualifier is read by its digits ──
+
+    describe('a `Qualifier::name` pair', () => {
+      // Real Mac lines. The annotation masks the class on the four that carry a digit and
+      // keeps the class on `CCFile::captureLogRun`, which carries none — and the qualifier
+      // is constant inside every one of them, so no threshold can tell them apart.
+      const arpt = [
+        'ARPT: 620701.011328: AirPort_Brcm43xx::syncPowerState: WWEN[enabled]',
+        'ARPT: 620702.879952: AirPort_Brcm43xx::syncPowerState: WWEN[disable]',
+        'ARPT: 620703.000001: AirPort_Brcm43xx::syncPowerState: WWEN[enabled]',
+      ];
+
+      it('masks a qualifier that carries a digit and keeps the method name', () => {
+        const pipeline = new LogParserPipeline();
+        const [first] = pipeline.parseBatch(arpt);
+        expect(first!.template).toContain('<QUALIFIER>::syncPowerState');
+        expect(pipeline.match(arpt[1]!)?.template).toContain('<QUALIFIER>::syncPowerState');
+      });
+
+      it('keeps a qualifier with no digit literal, because it is the event', () => {
+        const pipeline = new LogParserPipeline();
+        const line = 'CCFile::captureLogRun Skipping current file';
+        pipeline.parseBatch([line, line, line]);
+        expect(pipeline.match(line)?.template).toContain('CCFile::captureLogRun');
+      });
+
+      it('abstracts the qualifier to `<*>` and admits its own members', () => {
+        const pipeline = new LogParserPipeline();
+        pipeline.parseBatch(arpt);
+        const matched = pipeline.match(arpt[2]!)!;
+        // The public abstraction and the pipeline's own must agree: the template a
+        // dashboard labels and the template the matcher validates are the same string.
+        expect(matched.abstractTemplate ?? toAbstractTemplate(matched.template)).toContain(
+          '<*>: <*>::syncPowerState',
+        );
+        // And the placeholder validates what it masked: `AirPort_Brcm43xx` satisfies
+        // `<QUALIFIER>`, which is what keeps the template from denying its own members.
+        expect(matched.template).not.toContain('AirPort_Brcm43xx');
+      });
     });
 
     // ── literal variance (off by default, priced by an ablation) ──

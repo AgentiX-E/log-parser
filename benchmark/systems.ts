@@ -181,6 +181,13 @@ export interface SystemOptions {
    */
   readonly objcSelector?: boolean;
   /**
+   * Whether the qualifier of a `Qualifier::name` pair is a value.
+   *
+   * Only the ablation sets this to `false`: without it Mac keeps
+   * `AirPort_Brcm43xx::powerChange` where the annotation masks the qualifier.
+   */
+  readonly qualifier?: boolean;
+  /**
    * Whether a date written in words is one value.
    *
    * Only the ablation sets this to `false`: the rule is neutral on all sixteen 2,000-line
@@ -332,6 +339,13 @@ export function engineSystem(
                 ),
               }
             : {}),
+          ...(options.qualifier === false
+            ? {
+                maskingInstructions: ENHANCED_MASKING_INSTRUCTIONS.filter(
+                  (instruction) => instruction.maskName !== 'QUALIFIER',
+                ),
+              }
+            : {}),
         },
         layers: {
           controlPlane: controlPlaneLayers(switches, tuning, options.budget),
@@ -381,6 +395,7 @@ export const SYSTEM_IDS = [
   'engine-no-closer-absorption',
   'engine-no-value-namespaces',
   'engine-no-objc-selector',
+  'engine-no-qualifier',
   'engine-no-alpha-date',
   'engine-strict-minority',
   'engine-strict-outlier',
@@ -550,6 +565,20 @@ export function buildSystems(
             'deterministic',
             FULL_SWITCHES,
             { ...options, alphaDate: false },
+          ),
+        );
+        break;
+      case 'engine-no-qualifier':
+        // The qualifier ablation: the engine minus the reading that the qualifier of a
+        // `Qualifier::name` pair is a value. Without it Mac keeps `AirPort_Brcm43xx` and
+        // `IO80211AWDLPeerManager` literal where the annotation masks them.
+        systems.push(
+          engineSystem(
+            'engine-no-qualifier',
+            'log-parser (qualifier literal)',
+            'deterministic',
+            FULL_SWITCHES,
+            { ...options, qualifier: false },
           ),
         );
         break;

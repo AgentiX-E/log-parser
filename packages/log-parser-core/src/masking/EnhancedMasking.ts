@@ -283,6 +283,46 @@ export const COMPOSITE_ID_MASK = new MaskingInstruction(
 );
 
 /**
+ * The qualifier of a `Qualifier::name` pair: `AirPort_Brcm43xx::powerChange` → `<*>::powerChange`.
+ *
+ * `::` is a separator the chain did not know, so the pair arrived at the value rules as
+ * one token, and an identifier with punctuation in it matches none of them. The
+ * qualifier stayed literal, and Mac's annotation masks it on six events:
+ *
+ * ```text
+ * observed   ARPT: 620701.011328: AirPort_Brcm43xx::syncPowerState: WWEN[enabled]
+ * masked     ARPT: <NUM>: AirPort_Brcm43xx::syncPowerState: WWEN[enabled]
+ * oracle     ARPT: <*>: <*>::syncPowerState: WWEN[enabled]
+ * ```
+ *
+ * What separates a qualifier the annotation masks from one it keeps is a digit.
+ * `AirPort_Brcm43xx`, `IO80211AWDLPeerManager`, `AppleThunderboltNHIType2` and
+ * `nw_nat64_post_new_ifstate` carry one and are values; `CCFile::captureLogRun`,
+ * `IOPMPowerSource` and `tcp_connection_tls_session_error_callback_imp` do not, and
+ * every one of the four is wording in its event — `CCFile::captureLogRun` is the event,
+ * so masking it would erase the event's own name. The digit is the same signal the
+ * other value rules read, applied to the one token shape they could not reach:
+ * punctuation inside an identifier used to disqualify it from every rule at once.
+ *
+ * The lookahead is `::` and nothing else. A qualifier with no pair (`nw_nat64_post_…`
+ * at the start of a line) is left to the rules that already read identifiers, because
+ * *any* identifier carrying a digit is not a value: masking those measured Apache
+ * PA 100.0 → 57.6, OpenSSH 99.8 → 73.7, Proxifier FTA 77.8 → 25.5, macro PA 89.90 →
+ * 82.50 and FTA 81.29 → 72.74, over the same 16 corpora — version numbers, build tags
+ * and `IPv6` are wording, and the annotation keeps them. Restricting the reading to the
+ * position a qualifier occupies is what makes it hold.
+ *
+ * Measured with this rule alone: **Mac PA 72.15 → 77.20, FTA 64.76 → 67.17, GA unchanged,
+ * fifteen corpora bit-identical**, macro PA 89.9031 → 90.2187 and FTA 81.2889 → 81.4395.
+ * The ablation `engine-no-qualifier` reproduces the old two decimals exactly, which is
+ * what makes the reading the only difference between the two rows.
+ */
+export const QUALIFIER_MASK = new MaskingInstruction(
+  String.raw`(?<![\w-])([A-Za-z][\w-]*\d[\w-]*)(?=::)`,
+  'QUALIFIER',
+);
+
+/**
  * Reverse-DNS bundle id: `com.apple.Safari.SafeBrowsing.Update` → `com.apple.<NAMESPACE>`.
  *
  * A bundle id is `com.<vendor>.<Entity>`: the vendor is the namespace the event is filed
@@ -649,6 +689,9 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly MaskingInstruction[] = Obje
   IP_MASK,
   NAMESPACE_MASK,
   LOGGER_MASK,
+  // Before the call rules: a qualifier is a value the annotation masks, and no later
+  // rule can reach a token that carries `::` inside it.
+  QUALIFIER_MASK,
   BUNDLE_CALL_MASK,
   GENERIC_CALL_MASK,
   OBJC_BLOCK_MASK,

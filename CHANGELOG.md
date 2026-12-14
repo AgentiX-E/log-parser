@@ -2,7 +2,33 @@
 
 ## [Unreleased]
 
+### Added
+
+- **A `Qualifier::name` pair is two tokens, and the qualifier is a value when it carries a digit.**
+  `::` is a separator the masking chain did not know, so `AirPort_Brcm43xx::syncPowerState` arrived
+  at every value rule as one token, matched none of them, and kept a class name that Mac's
+  annotation masks on six events. The reading is the same digit test the other rules use, applied to
+  the one token shape they cannot reach. What makes it narrow is the position: `CCFile::captureLogRun`
+  and `AppleCamIn::systemWakeCall` carry no digit and are the event's own wording, so they stay
+  literal — 53 and 56 lines the previous round had used to conclude that a qualifier is *never* a
+  value. **PA 89.9031% → 90.2187%, FTA 81.2889% → 81.4395%**, Mac PA 72.15 → 77.20 and FTA
+  64.76 → 67.17, GA unchanged, fifteen corpora bit-identical, zero tokens. The broader form of the
+  same idea — a digit anywhere makes an identifier a value — was measured on the same run and
+  refused: macro PA 89.90 → 82.50, FTA 81.29 → 72.74, Apache PA 100.0 → 57.6. `engine-no-qualifier`
+  reproduces the previous two rows exactly.
+
 ### Fixed
+
+- **`toAbstractTemplate` abstracted fewer names than the chain emits.** The placeholder
+  vocabulary is hand-maintained, and the pipeline builds its own from the configured chain, so the
+  two agreed only while every new rule remembered to register. `QUALIFIER` did not: the pipeline
+  answered `ARPT: <*>: <*>::syncPowerState` and the public helper answered
+  `ARPT: <QUALIFIER>::syncPowerState` for the same template, which is the string `templateIdentity`
+  exports as a dashboard label and the string a consumer's own scoring sees. Mac's template F1 read
+  67.17 through one path and 64.76 through the other. The name is registered now, the invariant test
+  that caught it gained the behavioural half (every name the chain emits must abstract to `<*>`
+  through the public helper), and `benchmark/masking-ablation.ts` — which scores through that helper
+  — reads Mac 64.8 → 67.2, matching the harness that publishes the number.
 
 - **The self-consistency gate read a template against the wrong text.** It asked whether a
   template admits its own member by comparing it with the line's *masked* rendering, and a mask can

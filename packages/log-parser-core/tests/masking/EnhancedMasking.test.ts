@@ -37,6 +37,7 @@ import {
   OBJC_BLOCK_MASK,
   PATH_MASK,
   PRE_NAMESPACE_INSTRUCTIONS,
+  QUALIFIER_MASK,
   SYSLOG_NUM_MASK,
   SEQUENCE_RUN_MASK,
   URI_MASK,
@@ -74,6 +75,7 @@ describe('instruction order', () => {
       'IP',
       'NAMESPACE',
       'LOGGER',
+      'QUALIFIER',
       'BUNDLE_CALL',
       'GENERIC_CALL',
       'OBJC_BLOCK',
@@ -91,6 +93,38 @@ describe('instruction order', () => {
       'NUM', // BYTE_AMOUNT
       'NUM',
     ]);
+  });
+
+  it('masks the qualifier of a `Qualifier::name` pair and keeps the name', () => {
+    // Six Mac events want `<*>::method`; the qualifier is a driver/class name and the
+    // method is the event's own wording. `::` used to make the pair one token, which no
+    // value rule could reach, so the qualifier stayed literal on all of them.
+    expect(mask('ARPT: 620701.011328: AirPort_Brcm43xx::syncPowerState: WWEN[enabled]')).toBe(
+      'ARPT: <NUM>: <QUALIFIER>::syncPowerState: WWEN[enabled]',
+    );
+    expect(mask('IO80211AWDLPeerManager::setAwdlAutoMode Resuming AWDL')).toBe(
+      '<QUALIFIER>::setAwdlAutoMode Resuming AWDL',
+    );
+    expect(mask('AppleThunderboltNHIType2::prePCIWake - power up complete')).toBe(
+      '<QUALIFIER>::prePCIWake - power up complete',
+    );
+    // The counter-example the digit guards: a qualifier with no digit is the event's
+    // own name, and masking it would erase what the event says.
+    expect(mask('CCFile::captureLogRun() Exiting CCFile::captureLogRun')).toBe(
+      'CCFile::captureLogRun() Exiting CCFile::captureLogRun',
+    );
+    // A namespace path is not a `Qualifier::name` pair.
+    expect(mask('std::vector<int> grew to 12')).toBe('std::vector<int> grew to <NUM>');
+    // And a digit-carrying identifier with no `::` after it is left to the other rules:
+    // masking every such identifier measured macro PA 89.90 → 82.50.
+    expect(mask('nw_nat64_post_new_ifstate changed state')).toBe(
+      'nw_nat64_post_new_ifstate changed state',
+    );
+    // The rule itself, independent of position in the chain.
+    expect(QUALIFIER_MASK.mask('AirPort_Brcm43xx::powerChange', '<', '>')).toBe(
+      '<QUALIFIER>::powerChange',
+    );
+    expect(QUALIFIER_MASK.mask('CCFile::captureLogRun', '<', '>')).toBe('CCFile::captureLogRun');
   });
 
   it('masks a quoted request target with its protocol, and keeps the method', () => {
@@ -698,21 +732,25 @@ describe('BUNDLE_CALL and GENERIC_CALL: the name before a call is the value', ()
 
   it('masks a parameterised class name used as a call target', () => {
     // Mac writes `IOThunderboltSwitch<0>(0x0)::listenerCallback`; its annotation is
-    // `<*>(<*>)::listenerCallback` on all 36 lines. The `::` qualifier is *not* a value
-    // on its own — 53 Mac lines keep `CCFile::captureLogRun` — so the rule is anchored
-    // on the call's parenthesis, not on the separator.
+    // `<*>(<*>)::listenerCallback` on all 36 lines. The rule is anchored on the call's
+    // parenthesis, and the `::` qualifier is a separate question (`QUALIFIER`).
     expect(mask('IOThunderboltSwitch<0>(0x0)::listenerCallback - Thunderbolt HPD packet')).toBe(
       '<GENERIC_CALL>(<HEX>)::listenerCallback - Thunderbolt HPD packet',
     );
     expect(GENERIC_CALL_MASK.mask('Box<List>(1)', '<', '>')).toBe('<GENERIC_CALL>(1)');
   });
 
-  it('leaves an unparameterised name and a bare qualifier alone', () => {
+  it('leaves an unparameterised name alone, and reads a qualifier by its digits', () => {
+    // The previous round asserted here that a bare qualifier is *never* a value,
+    // reasoning from `CCFile::captureLogRun` (53 lines the annotation keeps). The
+    // measurement says otherwise: `IO80211AWDLPeerManager::setAwdlAutoMode` is
+    // `<*>::setAwdlAutoMode` on all 15 lines, and what separates the two is the digit
+    // in the qualifier, not the separator. Mac PA 72.2 → 77.25 with the reading.
     expect(mask('CCFile::captureLogRun Skipping current file')).toBe(
       'CCFile::captureLogRun Skipping current file',
     );
     expect(mask('IO80211AWDLPeerManager::setAwdlAutoMode Resuming AWDL')).toBe(
-      'IO80211AWDLPeerManager::setAwdlAutoMode Resuming AWDL',
+      '<QUALIFIER>::setAwdlAutoMode Resuming AWDL',
     );
   });
 });

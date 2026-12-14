@@ -108,7 +108,7 @@ numbers this project compares itself to, and the reason each one is admissible:
 | UniParser                      | WWW'22  | Loghub-2k  | 71.6% | 73.0%     | 31.7%     | LILAC Table 3          |
 | LogPPT                         | ICSE'23 | Loghub-2k  | 61.2% | 73.6%     | 47.8%     | LILAC Table 3          |
 | LILAC                          | FSE'24  | Loghub-2k  | 92.7% | 84.2%     | 81.0%     | LILAC Table 3          |
-| **log-parser (deterministic)** | —       | 16 corpora | **96.4%** | **89.9%** | **81.3%** | this harness, 0 tokens |
+| **log-parser (deterministic)** | —       | 16 corpora | **96.4%** | **90.2%** | **81.4%** | this harness, 0 tokens |
 
 > **A note on 0.1pp, kept for the record.** An earlier baseline read 67.4% of macro FTA where the
 > reading before it said 67.5%. The cause was abstraction: it used to rewrite _any_
@@ -338,16 +338,39 @@ Two mechanisms produced that, both deterministic and both measured one at a time
 | **`NUMBER_LIST` mask**                                 | a `#`-joined list of numbers after an unspaced `key=` is one field, not a number and a separator: HealthApp writes six numbers where its annotation has one wildcard, and no six-token template can ever equal `<*>`                                                                                                                                                                             | PA 87.20 → 87.95, FTA 78.85 → 78.93, HealthApp PA 86.2 → 98.3 / FTA 78.7 → 80.0, fifteen corpora bit-identical           |
 | **Sibling vocabulary** (`generalizeSiblings()`)        | a family of one- or two-line spellings of one sentence is a field the masker missed, so the templates merge into the one event the annotation writes (`removing chargen` / `removing daytime` → `removing <*>`)                                                                                                                                                                                  | GA 95.61 → 95.66, PA 87.04 → 87.09, FTA 78.03 → 78.43, Zookeeper FTA 82.4 → 86.6, Thunderbird +0.8/+0.8/+2.4             |
 | **`IP` reads a comma-joined run as one value**         | a proxy writes client and forwarder in one field (`10.11.21.132,10.11.10.1`), the annotation writes one `<*>`, and masking each address separately made two spellings of one event that Drain then merged into the wrong shape                                                                                                                                                                   | PA 82.5 → 83.2, GA 83.5 → 86.4, OpenStack GA 53.4 → 100.0 on 208 lines, no corpus lower                                  |
+| **`QUALIFIER` mask**                                   | a `Qualifier::name` pair is two tokens, and the qualifier is a value when it carries a digit: `AirPort_Brcm43xx::syncPowerState` → `<*>::syncPowerState`. The digit is the same signal every other value rule reads, applied to the one token shape they could not reach — punctuation inside an identifier disqualified it from all of them at once                                                                                                                                                                             | PA 89.9031 → 90.2187, FTA 81.2889 → 81.4395, Mac PA 72.15 → 77.20 / FTA 64.76 → 67.17, fifteen corpora bit-identical      |
+
+**Every number above is scored through one abstraction.** That used to be an assumption rather than a
+test: the pipeline abstracts a template with the vocabulary implied by its configured chain, while
+`toAbstractTemplate` — the public helper, and what `templateIdentity` exports — reads a hand-kept
+list. A new rule that forgot to register read 67.17 on one path and 64.76 on the other for the same
+corpus. The list is now checked against the chain in both directions (membership and behaviour), and
+`benchmark/masking-ablation.ts`, which scores through the public helper, reproduces the harness that
+publishes the number.
 
 Candidates that were measured and rejected, with the numbers kept so they are not retried:
 
-- **Class scope as a value** (`AirPort_Brcm43xx::powerChange` → `<*>::powerChange`): 157 Mac lines
-  want that reading, and the identifier before `::` was masked for exactly that shape. Measured:
-  Mac PA 64.35 → 58.50, FTA 61.33 → 57.36, Windows FTA 78.79 → 76.77, macro PA 87.95 → 87.58. The
-  cause is a contradiction inside one corpus: `AppleCamIn::systemWakeCall` (56 lines) is annotated
-  with its class **kept** while `AirPort_Brcm43xx::powerChange` (12–17 lines per family) is
-  annotated with the class masked. Masking it flipped 188 right lines to wrong and 71 the other
-  way. The masked families are the minority, and no syntax distinguishes them.
+- **Class scope as a value, in the broad form** (any `Qualifier::name`): 157 Mac lines want that
+  reading, and the identifier before `::` was masked for exactly that shape. Measured: Mac PA
+  64.35 → 58.50, FTA 61.33 → 57.36, Windows FTA 78.79 → 76.77, macro PA 87.95 → 87.58. The cause is
+  a contradiction inside one corpus: `AppleCamIn::systemWakeCall` (56 lines) is annotated with its
+  class **kept** while `AirPort_Brcm43xx::powerChange` (12–17 lines per family) is annotated with
+  the class masked. Masking it flipped 188 right lines to wrong and 71 the other way.
+  **The refusal was of the broad rule, and the same 188 lines name the discriminator they were
+  missing:** every qualifier the annotation masks carries a digit (`AirPort_Brcm43xx`,
+  `IO80211AWDLPeerManager`, `AppleThunderboltNHIType2`, `nw_nat64_…`) and every one it keeps does
+  not (`CCFile`, `AppleCamIn`, `IOPMPowerSource`, `tcp_connection_tls_session_callback_imp`). The
+  narrow reading — digit required, position required to be a qualifier — is the `QUALIFIER` row
+  above: Mac PA 72.15 → 77.20 with the fifteen other corpora bit-identical, where the broad form
+  lost 5.85pp on the same corpus. The same digit test applied *outside* the qualifier position is
+  the outright failure in the next bullet, which is why position and spelling are both required.
+- **A digit anywhere makes an identifier a value** (the digit test without the qualifier
+  position): `nw_nat64_post_new_ifstate` → `<*>` is right on 15 Mac lines, and the same rule masks
+  every version, build tag and protocol name the annotation keeps. Measured over the same sixteen
+  corpora: macro GA 96.3625 → 92.3219, PA 89.9031 → 82.5031, FTA 81.2889 → 72.7399 — Apache PA
+  100.0 → 57.6, OpenSSH 99.8 → 73.7, Proxifier FTA 77.8 → 25.5. Two lines of it are worth having
+  and the position is what separates them from the other 12,000; the `QUALIFIER` rule is that
+  position and nothing more.
 - **A blanket `key=value` field rule** (any value holding a punctuation is one value). It buys the
   largest grouping jump measured so far — GA 95.66 → 97.05, Linux alone +18.6 — and loses parsing
   to pay for it: PA 87.20 → 86.33, FTA 78.85 → 79.00, Linux −16.50 (a pure cluster makes
@@ -1063,7 +1086,7 @@ with one wildcard per token, and the rest need an annotation that no member line
 | ------------ | --------: | --------: | -----: | -----: |
 | Linux        |       954 |        43 |  52.3% |  77.6% |
 | Proxifier    |       949 |         2 |  52.5% |  77.8% |
-| Mac          |       557 |       505 |  72.2% |  64.8% |
+| Mac          |       456 |       404 |  77.2% |  67.2% |
 | Android      |       298 |       266 |  85.1% |  68.2% |
 | Thunderbird  |       126 |       111 |  93.7% |  66.4% |
 | HPC          |       111 |       105 |  94.5% |  78.7% |
@@ -1076,9 +1099,9 @@ with one wildcard per token, and the rest need an annotation that no member line
 | Spark        |        13 |        13 |  99.4% |  75.8% |
 | OpenSSH      |         5 |         3 |  99.8% |  88.5% |
 | HDFS, Apache |         0 |         0 | 100.0% | 100.0% |
-| **All**      | **3,231** | **1,250** |        |        |
+| **All**      | **3,130** | **1,149** |        |        |
 
-**1,250 of 3,231 wrong lines (38.7%) are reachable**, and the split between the two error taxonomies
+**1,149 of 3,130 wrong lines (36.7%) are reachable**, and the split between the two error taxonomies
 is exact rather than approximate — the cross-tab is printed by the tool itself
 (`benchmark/results/reachability.md`), so it cannot drift from the score:
 
@@ -1087,13 +1110,13 @@ is exact rather than approximate — the cross-tab is printed by the tool itself
 | `shape`      | 1,978 |     **0** | the annotation drops text no member line has, or writes a field narrower than the line |
 | `over-mask`  |   448 |   **448** | a name the annotation keeps that masking replaced                                      |
 | `under-mask` |   146 |   **146** | a literal masking kept that the annotation replaced                                    |
-| `literal`    |   659 |   **656** | the same number of tokens, a different literal frame                                   |
+| `literal`    |   558 |   **555** | the same number of tokens, a different literal frame                                   |
 
 The second table is the same tool at the current commit; the first is history. At `8d45a6e` the same
 ledger read 1,590 of 3,571, and the 173 lines the closer fixed are exactly the drop in `literal`
 (975 → 805) with `shape` untouched. The namespace and selector readings moved the other two
-under-mask and over-mask buckets and `literal` again (805 → 659) — 167 lines, and `shape` still
-untouched at 1,978.
+under-mask and over-mask buckets and `literal` again (805 → 659) — 167 lines; the qualifier reading
+took another 101 out of `literal` (659 → 558) — and `shape` is still untouched at 1,978.
 
 The three that fall outside are the annotations that _invent_ a wildcard rather than drop one: Mac
 writes `-_continuousScroll` as `<*>-_continuousScroll`, and Android writes an empty `vibrate=[]` as
