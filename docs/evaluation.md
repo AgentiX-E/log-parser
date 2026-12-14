@@ -367,6 +367,16 @@ post-processor fix keeps the closing punctuation of a digit token (`boot (comman
 the same HPC corpus moves 62.4 → 75.3, and a full run on `2c8dc68` reads **79.2% FTA /
 87.1% PA / 96.2% GA** at 13,360 tokens per 1k lines, within 0.2pp of the three-run median.
 
+The same three columns against token cost, including the deterministic engine at zero tokens,
+the hybrid at 13,360 tokens/1k, and the published reference points (LILAC, LogPPT, UniParser,
+Drain, AEL):
+
+![Accuracy versus token cost — template F1](./assets/hybrid.svg)
+
+![Accuracy versus token cost — grouping accuracy](./assets/hybrid.ga.svg)
+
+![Accuracy versus token cost — parsing accuracy](./assets/hybrid.pa.svg)
+
 ### When the ceiling lost on parsing accuracy, the gate was too narrow
 
 The ceiling is a bound, so it may only equal or exceed the engine. On FTA it did, on all
