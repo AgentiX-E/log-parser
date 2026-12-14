@@ -51,6 +51,13 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 - **A template must validate its own members** — `mesos-master-1:48869` was read as `<HOSTNAME>`, whose pattern demands a dot, so the template denied **371,903 of its own 16 million lines** once a run template was checked against the line it came from. `HYPHEN_HOST` is now its own placeholder with its own pattern; no score moved, because both names abstract to `<*>`
 - **A template is read against the text the line wrote** — the consistency gate compared every template with the line's *masked* rendering, and a mask can be coarser than the template: a template keeping `com.apple.` as text could not meet a member whose whole token the chain called `<HOSTNAME>`, though `com.apple.bsd.dirhelper` satisfies it exactly. Both renderings are witnesses now (masked loosely, raw strictly), the gate reports **0 denials across 39,116,723 full-scale lines**, and the 56 it had published were its own defect rather than the engine's
 - **`match()` reads the tiers `parse()` does** — a line whose structure matches and whose placeholder *type* does not is classified by `parse()` and was answered `null` by `match()`, so a consumer that parses in one process and classifies in another got an answer only one of the two could produce. The loose tier is now in both, registry and structural memory alike
+- **Aggregation that can say "never seen before"** — windowed counting per event type, with
+  severity and category histograms, silent windows emitted like `min_doc_count: 0`, and two anomaly
+  hooks that answer different questions: `BaselineAnomalyDetector` reports how far a window sits from
+  its own learned expectation (in standard deviations, with a drop when a signature goes silent), and
+  `NoveltyDetector` reports the first sighting of a template from a seen-set bounded in time and in
+  size. Both serialize through a versioned snapshot, so a restarted process reports the drop instead
+  of staying silent for its warm-up (§ [docs/classification-and-aggregation.md](docs/classification-and-aggregation.md))
 - **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 96.4% / PA 90.2% / FTA 81.4% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
 
 ## Documentation

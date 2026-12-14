@@ -413,6 +413,25 @@ const pipeline = new LogParserPipeline({
 Unknown models are reported with `costPerThousandLinesUsd: null` rather than a guessed
 number: a wrong cost is worse than an absent one.
 
+## Reading back what was resolved
+
+`layers` takes a **deep partial**: you name the switches you want and everything else keeps its
+default, at any depth.
+
+```ts
+const pipeline = new LogParserPipeline({
+  layers: { controlPlane: { partitioning: { dbscan: { epsilon: 0.9 } } } },
+});
+
+pipeline.layerConfig.controlPlane.partitioning.dbscan.minPoints; // the default, untouched
+pipeline.layerConfig.controlPlane.partitioning.method; // also the default
+```
+
+`layerConfig` is the configuration the pipeline *runs*, after defaults and your overrides — which is
+the only version of the answer that matters when a switch is on and you cannot tell why. Arrays and
+functions replace rather than merge (a tokenizer is a value, not a tree), and `undefined` means
+"leave the default alone".
+
 ## Persistence
 
 ```ts
@@ -422,7 +441,9 @@ const restored = LogParserPipeline.deserialize(state, config);
 
 The snapshot carries the Drain tree, template memory, cluster aliases, the ledger and the
 counters. `importState` tolerates missing sections, so a snapshot from an older version
-still loads.
+still loads. The aggregation detectors keep their own, separately versioned state — a baseline does not belong in
+a template snapshot, and `docs/classification-and-aggregation.md` documents its shape and the fields
+`fromSnapshot` refuses.
 
 ## What to change first
 
