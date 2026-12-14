@@ -30,6 +30,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm typecheck
+      # `typecheck` compiles `src` only, so the test suite was never checked by a
+      # compiler and 76 errors had accumulated in it — five of which were the tests
+      # being wrong about the API (a config key that is not read, a type imported
+      # from the wrong module, a budget shape the pipeline does not have).
+      - run: pnpm typecheck:tests
       # The benchmark tools are shipped code paths — they run in the SOTA job and they
       # are what produces every published figure — so they are type-checked and, where
       # they carry logic of their own (the published-number gate), unit-tested here
