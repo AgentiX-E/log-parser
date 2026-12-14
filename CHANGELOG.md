@@ -15,7 +15,8 @@
   64.76 → 67.17, GA unchanged, fifteen corpora bit-identical, zero tokens. The broader form of the
   same idea — a digit anywhere makes an identifier a value — was measured on the same run and
   refused: macro PA 89.90 → 82.50, FTA 81.29 → 72.74, Apache PA 100.0 → 57.6. `engine-no-qualifier`
-  reproduces the previous two rows exactly.
+  reproduces the previous two rows exactly. A census of the sixteen slices finds the rule touching
+  **157 lines, all in Mac** — the number doc 43 had counted as wanting the reading.
 
 ### Fixed
 
@@ -54,7 +55,7 @@
   against `BlockManagerMasterEndpoint:`, `MB` against `GB` — and that line is then refused by the
   template it belongs to. On the full Spark log that is **33,947 lines of 16,075,117**. Reading the
   divergent position as a value repairs every one of them (Spark's first 300,000 lines go from 7,244
-  unmatched to 0) and costs the benchmark **GA 96.36 → 90.96, PA 89.90 → 85.36, FTA 81.29 → 80.13**,
+  unmatched to 0) and costs the benchmark **GA 96.36 → 90.96, PA 90.22 → 85.68, FTA 81.44 → 80.27**,
   because rewriting a cluster's template resegments the corpus through the data plane's prefix tree.
   The stage ships off, and `engine+literal-variance` is the one ablation here that *adds* a mechanism
   rather than removing one: it keeps the price a measurement in CI instead of a paragraph. The repair
