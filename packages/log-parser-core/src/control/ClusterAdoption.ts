@@ -318,11 +318,34 @@ export function isPlaceholder(
 }
 
 /**
+ * Does this token contain a placeholder, whole or framed?
+ *
+ * `overlap:<*>` is not a whole-token placeholder, but its trailing wildcard is
+ * still a placeholder: a merge that reconciles it against `overlap:false` must
+ * read it as a widening rather than as two conflicting literals.
+ */
+export function hasPlaceholder(
+  token: string,
+  lexicon: PlaceholderLexicon = DEFAULT_PLACEHOLDER_LEXICON,
+): boolean {
+  let index = 0;
+  while (index < token.length) {
+    const open = token.indexOf('<', index);
+    if (open < 0) return false;
+    const close = token.indexOf('>', open);
+    if (close < 0) return false;
+    if (lexicon.isPlaceholderToken(token.slice(open, close + 1))) return true;
+    index = open + 1;
+  }
+  return false;
+}
+
+/**
  * Would this template capture a different cluster's event?
  *
- * This is the guard review was missing. A review answer may generalise a template —
- * that is the whole point, and it is what raises parsing accuracy when a literal is
- * really a value. But a generalisation can also swallow a *sibling* event:
+ * This is the guard a permissive adoption path was missing. An answer may generalise
+ * a template — that is the whole point, and it is what raises parsing accuracy when a
+ * literal is really a value — but a generalisation can also swallow a *sibling*:
  *
  * ```text
  * cluster A  Received block blk_<*> of size <*> from <IP>
@@ -330,13 +353,12 @@ export function isPlaceholder(
  * ```
  *
  * Cluster B's template now describes A's lines too, so one model answer merges two
- * events and both lose their identity. Measured on HDFS: 60.0% FTA without review,
- * 26.7% with it — a single corpus losing a third of its score to this mechanism.
+ * events and both lose their identity.
  *
  * The check is deliberately structural rather than statistical: it asks whether the
  * proposed shape is compatible, position by position, with a shape another cluster
  * actually owns. "Compatible" includes "identical", because the write is per
- * cluster: review installs the answer into one cluster without aliasing it, so
+ * cluster: adoption installs the answer into one cluster without aliasing it, so
  * giving cluster A the exact template cluster B already has leaves two clusters
  * sharing one template, and aggregation then cannot tell the two events apart. The
  * earlier rule required the shapes to differ, on the reasoning that adopting a

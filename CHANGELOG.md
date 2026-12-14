@@ -57,7 +57,21 @@
   swallowing an event name on 166 Mac lines, and `<*> TrustedInstaller <*>.` on Windows. A
   widening may now erase only a literal the masking chain treats as a value or one that carries a
   digit; boolean words, event names and package prefixes are refused and the template keeps them.
-  The gate is applied in per-cluster adoption, merge widening and template review.
+  The gate is applied in per-cluster adoption and merge widening.
+
+- **The merge rewrite took the gate on its evidence clusters but not on the template it
+  overwrote.** `widenOntoEvent` rewrites the registered template even when that cluster is
+  outside the partition, and the literal gate was only consulted for evidence clusters with a
+  recorded template. A merge could therefore erase a word (`worker false logged in now` →
+  `worker <*> logged in now`) that no gate ever approved. The rewrite itself now has to pass
+  `isWidening(..., isValueLiteral)` against the template in force.
+
+- **A framed placeholder was read as a conflicting literal.** `port:<*>` is not a whole-token
+  placeholder, so the merge reconciliation treated it as a second literal and refused the merge
+  outright, dropping a valid widening (`worker port:12345 now` → `worker port:<*> now`).
+  `hasPlaceholder` and the generality order now reconcile a framed placeholder with the literal
+  it generalises; the literal gate still licenses every erased segment. Oracle ceiling unchanged
+  at 85.45 / 90.79 / 97.04, engine bit-identical 96.3625 / 90.2187 / 81.5240 / 81.5979 / 81.4395.
 
 - **A narrower template could pass as a wider one when a placeholder sat beside punctuation.**
   `isAtLeastAsGeneralToken` matched the proposed pattern against the template text itself, so

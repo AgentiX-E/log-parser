@@ -131,10 +131,11 @@ groups produces a detectable misalignment instead of a silent one.
 ### What it costs in practice
 
 Measured on the 16 LogHub-2k corpora (32,000 lines) with `deepseek-chat` and the default
-batching: **12,353–12,969 tokens per 1,000 lines** and **$0.00590–$0.00619 per 1,000 lines**
-at list prices — about **$0.19–$0.20 for the whole 32,000-line pass**. The deterministic
-path on the same corpora spends zero tokens and scores higher (81.4% against 77.7% FTA), so
-the model is an accuracy tool for lines the data plane cannot resolve, not a default.
+batching: **9,438 tokens per 1,000 lines** and **$0.00451 per 1,000 lines** at list prices —
+about **$0.144 for the whole 32,000-line pass**. The deterministic path on the same corpora
+spends zero tokens and scores **81.44% FTA against the hybrid's 81.63%** — parity inside the
+±0.5pp repeat band — so the model is an accuracy tool for lines the data plane cannot
+resolve, not a default.
 
 Two hard ceilings exist for budgets: `layers.controlPlane.budget` stops spending at a
 configured token or dollar limit (`stats.budgetExhausted` counts refusals), and
@@ -149,10 +150,11 @@ A partition is a group of misses that looked similar to a clustering heuristic �
 claim that they are the same event. The model answers once per partition, and the pipeline
 then decides **per cluster** whether that answer applies. Two gates, both of which must pass:
 
-| Gate       | Question                                                        | Why it exists                                                                                                                     |
-| ---------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| coverage   | does the answer match every recorded member of the cluster?     | an answer that cannot describe the lines it was derived from is a guess about a different event                                   |
-| generality | is the answer **at least as general** as the template in force? | a more specific template still matches its own members, so coverage alone accepts an answer that replaces wildcards with literals |
+| Gate       | Question                                                                           | Why it exists                                                                                                                     |
+| ---------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| coverage   | does the answer match every recorded member of the cluster?                        | an answer that cannot describe the lines it was derived from is a guess about a different event                                   |
+| generality | is the answer **at least as general** as the template in force?                    | a more specific template still matches its own members, so coverage alone accepts an answer that replaces wildcards with literals |
+| licence    | is every erased literal a value the masking chain reads (or one carrying a digit)? | without it a model trades event words for wildcards — `overlap:false` → `overlap:<*>`, `com.apple.` swallowed into a wildcard     |
 
 Generality is a partial order, not a similarity score: the answer may turn a literal into a
 placeholder, and may not turn a placeholder into a literal. The measurement behind the second
@@ -167,7 +169,11 @@ passed the coverage gate for every cluster they were derived from, were written 
 **73.9pp of FTA on HDFS** (93.3% → 19.4%). The direction of that edit is the whole problem: the evidence is a
 bounded sample of the cluster, so a sample can prove that a literal _appears_ and never that it
 _always_ appears. Widening is verifiable from a sample — one member the answer fails to match is
-grounds for refusal — and narrowing is not, so it is refused by construction.
+grounds for refusal — and narrowing is not, so it is refused by construction. The licence gate
+covers both adoption sites and the merge rewrite: `widenOntoEvent` checks the registered
+template it rewrites against the same predicate, and a framed placeholder (`port:<*>`) is
+reconciled with its literal through the generality order rather than treated as a conflicting
+second literal.
 
 Frame completion is the one mechanism allowed to narrow a wildcard, and it is allowed because
 its literal is derived from the members' own tokens rather than from a model's answer, and the

@@ -9,7 +9,10 @@ import { PartitioningEngine, type MissEvent } from '../control/PartitioningEngin
 import { MissAccumulator } from '../control/MissAccumulator.js';
 import {
   collidesWithEvent,
+  hasPlaceholder,
   isPlaceholder,
+  isAtLeastAsGeneralToken,
+  isWidening,
   selectAdoptionTargets,
   opensSymbolicToken,
   type ClusterEvidence,
@@ -1079,6 +1082,21 @@ export class LogParserPipeline {
       if (token === other) return token;
       if (isPlaceholder(token, this.lexicon)) return token;
       if (isPlaceholder(other, this.lexicon)) return other;
+      // A placeholder framed inside a keyed token (`port:<*>`, `overlap:<*>`)
+      // widens the literal segment it replaces; only two different literal
+      // spellings are the conflicting literals the next rule refuses.
+      if (
+        hasPlaceholder(token, this.lexicon) &&
+        isAtLeastAsGeneralToken(token, other, this.lexicon)
+      ) {
+        return token;
+      }
+      if (
+        hasPlaceholder(other, this.lexicon) &&
+        isAtLeastAsGeneralToken(other, token, this.lexicon)
+      ) {
+        return other;
+      }
       conflictingLiterals = true;
       return '<*>';
     });
@@ -1092,6 +1110,14 @@ export class LogParserPipeline {
     // literal rule applies to it first. HPC: the `****` event and its numeric
     // neighbour differ in one position and are 5/6 identical, which `decide` reads as
     // one event; merging the neighbour's answer here erased `****` and cost 79 lines.
+    // The literal gate governs this rewrite as well: a merge may not trade an event
+    // word for a wildcard merely because the answer came from a sibling cluster.
+    if (
+      isValueLiteral !== undefined &&
+      !isWidening(template, target.typedTemplate, this.lexicon, isValueLiteral)
+    ) {
+      return undefined;
+    }
     const targetAsked = asked.includes(target.clusterId);
     if (!targetAsked && opensSymbolicToken(template, target.typedTemplate, this.lexicon)) {
       return undefined;

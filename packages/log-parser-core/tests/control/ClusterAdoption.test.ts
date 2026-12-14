@@ -12,6 +12,7 @@ import { DEFAULT_PLACEHOLDER_LEXICON } from '../../src/templating/PlaceholderLex
 import {
   collidesWithEvent,
   isWidening,
+  hasPlaceholder,
   opensSymbolicToken,
   selectAdoptionTargets,
 } from '../../src/control/ClusterAdoption.js';
@@ -323,5 +324,17 @@ describe('selectAdoptionTargets — provenance', () => {
 
   it('keeps the pre-provenance rule when no sample is named', () => {
     expect(selectAdoptionTargets('Fan speeds ( <*> <*> <*> <*> <*> <*> )', fans)).toEqual([18, 19]);
+  });
+});
+
+describe('hasPlaceholder', () => {
+  it('finds whole and framed placeholders but not literal angle runs', () => {
+    expect(hasPlaceholder('<*>')).toBe(true);
+    expect(hasPlaceholder('port:<NUM>')).toBe(true);
+    expect(hasPlaceholder('alpha')).toBe(false);
+    expect(hasPlaceholder('<init>')).toBe(false);
+    expect(hasPlaceholder('a <foo <*>')).toBe(true);
+    expect(hasPlaceholder('a <foo')).toBe(false);
+    expect(hasPlaceholder('')).toBe(false);
   });
 });

@@ -27,6 +27,8 @@ interface Widenable {
     target: RegisteredTemplate,
     candidate: string,
     evidence: readonly ClusterEvidence[],
+    asked?: readonly number[],
+    isValueLiteral?: (literal: string) => boolean,
   ): { template: string; targets: number[] } | undefined;
   drain: {
     retemplate(clusterId: number, tokens: readonly string[]): boolean;
@@ -156,6 +158,124 @@ describe('widenOntoEvent', () => {
         registered(ids[0]!, 'user root logged in now'),
         'user <*> logged in now',
         [{ clusterId: ids[1]!, members: ['disk quota exceeded badly'] }],
+      ),
+    ).toBeUndefined();
+  });
+
+  it('refuses to erase a literal word the masking chain does not read as a value', () => {
+    // A merge rewrites the registered template, not only the partition's clusters.
+    // The literal gate must govern that rewrite too: an answer that replaces
+    // `false` with a wildcard would silently erase the word from the event even
+    // though no member of the partition held it as evidence.
+    const { pipeline, ids } = pipelineWith(
+      ['worker false logged in now', 'worker true logged in now'],
+      ['worker false logged in now', 'worker true logged in now'],
+    );
+
+    const decision = pipeline.widenOntoEvent(
+      registered(ids[0]!, 'worker false logged in now'),
+      'worker <*> logged in now',
+      [{ clusterId: ids[1]!, members: ['worker true logged in now'] }],
+      [ids[1]!],
+      (literal) => literal !== 'false',
+    );
+
+    expect(decision).toBeUndefined();
+  });
+
+  it('allows a merge to erase a literal the gate licenses', () => {
+    const { pipeline, ids } = pipelineWith(
+      ['worker 123 logged in now', 'worker abc logged in now'],
+      ['worker 123 logged in now', 'worker abc logged in now'],
+    );
+
+    const decision = pipeline.widenOntoEvent(
+      registered(ids[0]!, 'worker 123 logged in now'),
+      'worker <*> logged in now',
+      [{ clusterId: ids[1]!, members: ['worker abc logged in now'] }],
+      [ids[1]!],
+      (literal) => /\d/.test(literal),
+    );
+
+    expect(decision).toStrictEqual({
+      template: 'worker <*> logged in now',
+      targets: [ids[1]],
+    });
+  });
+
+  it('reconciles a framed placeholder against the literal it generalises', () => {
+    // `port:<*>` is a placeholder inside a token, not a whole-token placeholder.
+    // Treating it as a conflicting literal made the merge irreconcilable and the
+    // answer was dropped even though it widened only a licensed value.
+    const { pipeline, ids } = pipelineWith(
+      ['worker port:12345 now', 'worker port:abc now'],
+      ['worker port:12345 now', 'worker port:abc now'],
+    );
+
+    const decision = pipeline.widenOntoEvent(
+      registered(ids[0]!, 'worker port:12345 now'),
+      'worker port:<*> now',
+      [{ clusterId: ids[1]!, members: ['worker port:abc now'] }],
+      [ids[1]!],
+      (literal) => /\d/.test(literal),
+    );
+
+    expect(decision).toStrictEqual({
+      template: 'worker port:<*> now',
+      targets: [ids[1]],
+    });
+  });
+
+  it('refuses a framed placeholder that erases a word the gate rejects', () => {
+    const { pipeline, ids } = pipelineWith(
+      ['worker overlap:false now', 'worker overlap:true now'],
+      ['worker overlap:false now', 'worker overlap:true now'],
+    );
+
+    expect(
+      pipeline.widenOntoEvent(
+        registered(ids[0]!, 'worker overlap:false now'),
+        'worker overlap:<*> now',
+        [{ clusterId: ids[1]!, members: ['worker overlap:true now'] }],
+        [ids[1]!],
+        (literal) => /\d/.test(literal),
+      ),
+    ).toBeUndefined();
+  });
+
+  it('keeps a framed placeholder the candidate spells more narrowly', () => {
+    const { pipeline, ids } = pipelineWith(
+      ['worker port:12345 now', 'disk read 999 now'],
+      ['worker port:<NUM> now', 'disk read <NUM> now'],
+    );
+
+    const decision = pipeline.widenOntoEvent(
+      registered(ids[0]!, 'worker port:<NUM> now'),
+      'worker port:12345 now',
+      [{ clusterId: ids[1]!, members: ['worker port:67890 now'] }],
+      [ids[1]!],
+      (literal) => /\d/.test(literal),
+    );
+
+    expect(decision).toStrictEqual({
+      template: 'worker port:<NUM> now',
+      targets: [ids[1]],
+    });
+  });
+
+  it('refuses two framed tokens with different literal frames', () => {
+    const { pipeline, ids } = pipelineWith(
+      ['worker port:12345 now', 'worker host:12345 now'],
+      ['worker port:12345 now', 'worker host:12345 now'],
+    );
+
+    expect(
+      pipeline.widenOntoEvent(
+        registered(ids[0]!, 'worker port:12345 now'),
+        'worker host:<*> now',
+        [{ clusterId: ids[1]!, members: ['worker host:12345 now'] }],
+        [ids[1]!],
+        (literal) => /\d/.test(literal),
       ),
     ).toBeUndefined();
   });
