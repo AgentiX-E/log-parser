@@ -54,6 +54,10 @@ on:
         description: 'Comma-separated system ids (see benchmark/systems.ts)'
         default: 'drain-ts-default,engine,engine+llm,engine+llm-no-review,engine+llm-no-partitioning,engine+llm-random-sampling,engine+llm-no-reflection'
         required: false
+      repeat:
+        description: 'Run the suite N times and report median with observed range (1 = single run)'
+        default: '1'
+        required: false
 
 permissions:
   contents: read
@@ -376,18 +380,31 @@ jobs:
           ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
           LOG_PARSER_BENCH_LLM_MODEL: ${{ inputs.model || vars.LOG_PARSER_BENCH_LLM_MODEL }}
         run: |
-          npx tsx benchmark/loghub-benchmark.ts \
-            --datasets "${{ inputs.datasets || 'all' }}" \
-            --systems "${{ inputs.systems }}" \
-            --strict \
-            --out benchmark/results/hybrid.json \
-            --md benchmark/results/hybrid.md
+          if [ "${{ inputs.repeat || '1' }}" -gt 1 ]; then
+            npx tsx benchmark/repeat.ts \
+              --runs "${{ inputs.repeat }}" \
+              --datasets "${{ inputs.datasets || 'all' }}" \
+              --systems "${{ inputs.systems }}" \
+              --strict \
+              --out benchmark/results/repeat.json \
+              --md benchmark/results/repeat.md
+          else
+            npx tsx benchmark/loghub-benchmark.ts \
+              --datasets "${{ inputs.datasets || 'all' }}" \
+              --systems "${{ inputs.systems }}" \
+              --strict \
+              --out benchmark/results/hybrid.json \
+              --md benchmark/results/hybrid.md
+          fi
 
       - name: Publish job summary
         if: always()
         run: |
           if [ -f benchmark/results/hybrid.md ]; then
             cat benchmark/results/hybrid.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -f benchmark/results/repeat.md ]; then
+            cat benchmark/results/repeat.md >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - uses: actions/upload-artifact@v7

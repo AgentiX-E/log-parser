@@ -45,15 +45,14 @@ import type {
   AblationVariant,
   BenchmarkSystem,
   CostPoint,
-  ILLMProvider,
   SotaReference,
   SystemResult,
 } from '@agentix-e/log-parser-core';
-import { OpenAICompatibleProvider } from '@agentix-e/log-parser-llm';
 import { CHART_METRICS, CONFIGURED_CHART_TITLE, chartPathFor } from './charts.js';
 import { REFERENCE_POINTS, undisclosedFootnote } from './competitors.js';
 import { loadCorpora, selectSpecs } from './corpora.js';
 import { ABLATIONS, buildSystems } from './systems.js';
+import { resolveProvider } from './provider.js';
 
 /** Parsed command line. */
 interface CliArgs {
@@ -102,48 +101,6 @@ function parseArgs(argv: readonly string[]): CliArgs {
     strict: argv.includes('--strict'),
     quiet: argv.includes('--quiet'),
   };
-}
-
-/**
- * Resolve an LLM provider from the environment.
- *
- * DeepSeek is the default because it is the cheapest model that satisfies the
- * extraction contract; Zhipu is accepted as the second provider so that a run is
- * never blocked by a single vendor's quota (the failure mode we actually hit).
- */
-export function resolveProvider(
-  env: NodeJS.ProcessEnv = process.env,
-): { provider: ILLMProvider; label: string } | null {
-  // An unset repository variable arrives as an empty string, not as undefined.
-  // Treating it as a value made the workflow fail with "model is required".
-  const model = env.LOG_PARSER_BENCH_LLM_MODEL?.trim() || undefined;
-
-  const deepseekKey = env.DEEPSEEK_API_KEY?.trim();
-  if (deepseekKey) {
-    return {
-      provider: new OpenAICompatibleProvider({
-        provider: 'deepseek',
-        model: model ?? 'deepseek-chat',
-        apiKey: deepseekKey,
-      }),
-      label: `deepseek/${model ?? 'deepseek-chat'}`,
-    };
-  }
-
-  const zhipuKey = env.ZHIPU_API_KEY?.trim();
-  if (zhipuKey) {
-    return {
-      provider: new OpenAICompatibleProvider({
-        provider: 'custom',
-        model: model ?? 'glm-4-flash',
-        apiKey: zhipuKey,
-        baseURL: 'https://open.bigmodel.cn/api/paas/v4',
-      }),
-      label: `zhipu/${model ?? 'glm-4-flash'}`,
-    };
-  }
-
-  return null;
 }
 
 /** Reference points from the literature, quoted with their source. */
