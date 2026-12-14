@@ -22,8 +22,8 @@ windowed counts, with a measured accuracy and a known cost".
 a message with the varying parts replaced by typed placeholders — and gives every line
 a stable **event identity** you can count. It does that with a data plane (Drain prefix
 trees with masking, no network, no tokens) and, optionally, a control plane (an
-`ILLMProvider` you inject) that resolves the groups Drain could not place and reviews the
-templates Drain placed but may have mis-parsed. Everything is dependency-injected: no
+`ILLMProvider` you inject) that resolves the groups Drain could not place and only accepts
+a widening that licenses every literal it erases. Everything is dependency-injected: no
 provider means zero network and zero cost, and every collaborator can be replaced.
 
 ## Packages

@@ -71,7 +71,7 @@ const pipeline = new LogParserPipeline({
 > `MAC` sits before `HEX` and `NUM`, because only a rule that can claim the whole address may run
 > first; `BYTE_AMOUNT` sits immediately before `NUM`, the rule it exists to pre-empt (a digit run
 > followed by a letter is declined by `NUM` on purpose). `ALPHA_DATE` sits before `DECIMAL` for the
-> same reason: it claims a *bracketed* date written in words (`[Sun Dec 04 04:49:06 2005]`), and once
+> same reason: it claims a _bracketed_ date written in words (`[Sun Dec 04 04:49:06 2005]`), and once
 > `NUM` has taken the day, the time and the year, the weekday and the month are literals no later rule
 > can absorb — one Apache error-log event then files itself under seven weekday names times twelve
 > month names. `PATH` in turn must stay
@@ -308,19 +308,9 @@ new LogParserPipeline({
 | `selfReflection.enabled`             |          `true` | Let the model repair its own answer when coverage is low.                    |
 | `selfReflection.maxIterations`       |             `3` | Cap on repair rounds.                                                        |
 | `looseMatchPolicy`                   |       `'adopt'` | `'adopt'` accepts a known template on a loose match; `'llm'` asks the model. |
-| `templateReview.enabled`             |          `true` | Review converged templates (see below).                                      |
-| `templateReview.minClusterSize`      |             `4` | Smallest cluster worth reviewing.                                            |
-| `templateReview.maxClusters`         |           `512` | Ceiling on clusters reviewed per flush.                                      |
-| `templateReview.samplesPerCluster`   |             `3` | Distinct members shown to the model.                                         |
-| `templateReview.minConfidence`       |           `0.5` | Confidence floor for an accepted answer.                                     |
-| `templateReview.minCoverage`         |           `0.9` | Share of sampled members the answer must explain.                            |
 | `budget.maxCalls`                    |               — | Hard ceiling on model round-trips.                                           |
 | `budget.maxTotalTokens`              |               — | Hard ceiling on total tokens.                                                |
 | `budget.maxTokensPerThousandLines`   |               — | Rate ceiling; the guard refuses when the running rate exceeds it.            |
-
-Review is worth understanding before you tune it: it is the only stage that can turn a
-wrongly-templated but correctly-grouped cluster into a right one, and its bounds decide
-what it costs. `maxClusters × ceil(maxClustersPerCall⁻¹)` round-trips is the worst case.
 
 ## Tokenization
 
@@ -446,7 +436,7 @@ pipeline.layerConfig.controlPlane.partitioning.dbscan.minPoints; // the default,
 pipeline.layerConfig.controlPlane.partitioning.method; // also the default
 ```
 
-`layerConfig` is the configuration the pipeline *runs*, after defaults and your overrides — which is
+`layerConfig` is the configuration the pipeline _runs_, after defaults and your overrides — which is
 the only version of the answer that matters when a switch is on and you cannot tell why. Arrays and
 functions replace rather than merge (a tokenizer is a value, not a tree), and `undefined` means
 "leave the default alone".
@@ -466,11 +456,11 @@ a template snapshot, and `docs/classification-and-aggregation.md` documents its 
 
 ## What to change first
 
-| Symptom                                  | Change                                                                                       |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Too many near-duplicate templates        | raise `simTh`                                                                                |
-| One template covering unrelated messages | lower `simTh`                                                                                |
-| Wrong constants like `blk_1234`          | turn on `extendedMasking`                                                                    |
-| Cost per 1k lines too high               | lower `templateReview.maxClusters`, raise `minClusterSize`, raise `batch.maxClustersPerCall` |
-| Model never called                       | check that `llmProvider` is set and `controlPlane.enabled` is true                           |
-| Model called too often                   | raise `minClusterSize`, lower `maxClusters`, set `budget.maxTokensPerThousandLines`          |
+| Symptom                                  | Change                                                                                                     |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Too many near-duplicate templates        | raise `simTh`                                                                                              |
+| One template covering unrelated messages | lower `simTh`                                                                                              |
+| Wrong constants like `blk_1234`          | turn on `extendedMasking`                                                                                  |
+| Cost per 1k lines too high               | raise `batch.maxClustersPerCall`, lower `sampling.samplesPerBatch`, set `budget.maxTokensPerThousandLines` |
+| Model never called                       | check that `llmProvider` is set and `controlPlane.enabled` is true                                         |
+| Model called too often                   | set `budget.maxCalls` / `budget.maxTokensPerThousandLines`, raise `batch.maxClustersPerCall`               |

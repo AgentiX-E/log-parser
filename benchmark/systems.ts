@@ -12,7 +12,7 @@
  * |-------------------|--------------------------|-----------------------------------|
  * | `drain-ts-default`| none                     | the zero-config baseline          |
  * | `engine`          | none                     | tuned deterministic data plane    |
- * | `engine+llm`      | misses, then reviews     | the hybrid engine                 |
+ * | `engine+llm`      | miss resolution           | the hybrid engine                 |
  *
  * Ablations of `engine+llm` switch off exactly one mechanism each so that the
  * contribution of that mechanism is measurable rather than asserted. A mechanism
@@ -128,7 +128,7 @@ export function drainConfigFor(
 }
 
 /** One mechanism that an ablation can switch off. */
-export type AblatedFeature = 'partitioning' | 'sampling' | 'self-reflection' | 'review';
+export type AblatedFeature = 'partitioning' | 'sampling' | 'self-reflection';
 
 /** Turn one mechanism off, leaving the rest untouched. */
 export function ablate(
@@ -142,8 +142,6 @@ export function ablate(
       return { ...base, samplingMethod: 'random' };
     case 'self-reflection':
       return { ...base, selfReflection: false };
-    case 'review':
-      return { ...base, templateReview: false };
   }
 }
 
@@ -429,12 +427,6 @@ export interface AblationDefinition {
 
 /** Ablations of the hybrid engine, one mechanism at a time. */
 export const ABLATIONS: readonly AblationDefinition[] = [
-  {
-    id: 'engine+llm-no-review',
-    label: 'Hybrid, no template review',
-    feature: 'review',
-    disabled: ['template review'],
-  },
   {
     id: 'engine+llm-no-partitioning',
     label: 'Hybrid, no DBSCAN',

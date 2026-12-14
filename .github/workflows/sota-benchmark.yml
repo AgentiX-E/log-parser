@@ -52,7 +52,7 @@ on:
         required: false
       systems:
         description: 'Comma-separated system ids (see benchmark/systems.ts)'
-        default: 'drain-ts-default,engine,engine+llm,engine+llm-no-review,engine+llm-no-partitioning,engine+llm-random-sampling,engine+llm-no-reflection'
+        default: 'drain-ts-default,engine,engine+llm,engine+llm-no-partitioning,engine+llm-random-sampling,engine+llm-no-reflection'
         required: false
       repeat:
         description: 'Run the suite N times and report median with observed range (1 = single run)'
@@ -426,6 +426,7 @@ jobs:
     needs: deterministic
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     permissions:
+      actions: write
       pages: write
       id-token: write
     environment:
@@ -456,6 +457,19 @@ jobs:
             --svg site/deterministic.ga.svg \
             --svg site/deterministic.pa.svg \
             --out site/index.html
+      # Re-running this job after a failed deployment uploads a second artifact with the
+      # same name, and `deploy-pages` refuses to pick between them ("Multiple artifacts
+      # named github-pages were unexpectedly found"). Delete the stale one first so a
+      # re-run can recover instead of failing on every attempt.
+      - name: Remove a previous github-pages artifact from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "/repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.name == "github-pages") | .id' |
+          while read -r id; do
+            gh api -X DELETE "/repos/${{ github.repository }}/actions/artifacts/$id"
+          done
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

@@ -3,8 +3,8 @@
  *
  * The benchmark has two independent axes and they answer different questions:
  *
- * - a **switch** says *whether* a mechanism runs (`dbscan` vs `single`, review on
- *   or off) and is what an ablation moves;
+ * - a **switch** says *whether* a mechanism runs (`dbscan` vs `single`, reflection
+ *   on or off) and is what an ablation moves;
  * - a **knob** says how finely it runs (`epsilon`, samples per group, groups per
  *   call) and is what a sweep moves.
  *
@@ -14,14 +14,12 @@
  */
 
 import type { PipelineBudget, PipelineLayerConfig } from '../pipeline/types.js';
-import { defaultPipelineConfig } from '../pipeline/types.js';
 
 /** Which mechanisms run. */
 export interface ControlSwitches {
   readonly partitioningMethod: 'dbscan' | 'single';
   readonly samplingMethod: 'entropy-dpp' | 'random';
   readonly selfReflection: boolean;
-  readonly templateReview: boolean;
 }
 
 /** How finely each mechanism runs. */
@@ -45,7 +43,6 @@ export const FULL_SWITCHES: ControlSwitches = {
   partitioningMethod: 'dbscan',
   samplingMethod: 'entropy-dpp',
   selfReflection: true,
-  templateReview: true,
 };
 
 /**
@@ -71,10 +68,6 @@ export function controlPlaneLayers(
     // Adopting a learned template for a loose structural match is cheaper than an
     // LLM call and keeps the event identity, so every measured system uses it.
     looseMatchPolicy: 'adopt',
-    templateReview: {
-      ...defaultPipelineConfig().controlPlane.templateReview,
-      enabled: switches.templateReview,
-    },
     selfReflection: { enabled: switches.selfReflection, maxIterations: 3 },
     batch: {
       maxSize: 50,

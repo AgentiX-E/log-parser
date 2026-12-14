@@ -136,11 +136,6 @@ it does nothing and costs nothing.
 **Miss resolution** — the stage that turns misses into templates: partition, sample, pack,
 call the model, write back.
 
-**Template review** — the stage that adjudicates the literals of clusters that were grouped
-correctly. It is the only stage that can turn `user root` into `user <*>`, because such a
-cluster never becomes a miss. Answers are validated against the cluster's own members and
-may only generalise, never specialise.
-
 **Partitioning** — grouping misses before sampling. `dbscan` finds dense regions in
 embedding space; `single` treats the batch as one group.
 

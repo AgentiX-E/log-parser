@@ -219,10 +219,6 @@ describe('control plane — batching', () => {
             dbscan: { epsilon: 0.5, minPoints: 3 },
             keepNoiseAsSingletons: true,
           },
-          // This case measures miss batching, so the review pass is switched off:
-          // otherwise its own round-trips are counted in `llmCalls` and the number
-          // would depend on two mechanisms instead of one.
-          templateReview: { enabled: false },
         },
       },
     });

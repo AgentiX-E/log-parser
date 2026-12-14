@@ -1,10 +1,5 @@
 import { DrainDataPlane, type DrainDataPlaneConfig } from '../data/DrainDataPlane.js';
-import {
-  supportsBatching,
-  type IBatchLLMProvider,
-  type ILLMProvider,
-  type LlmTemplateResult,
-} from '../llm/ILLMProvider.js';
+import type { ILLMProvider } from '../llm/ILLMProvider.js';
 import type { IEmbeddingProvider } from '../embedding/IEmbeddingProvider.js';
 import { MultiLangTokenizer } from '../preprocessing/MultiLangTokenizer.js';
 import type { SupportedLanguage } from '../preprocessing/LanguageDetector.js';
@@ -28,7 +23,6 @@ import {
 } from '../control/BatchLLMParser.js';
 import { EntropyDppSampler } from '../control/EntropyDppSampler.js';
 import { PostProcessor } from '../control/PostProcessor.js';
-import { TemplateReviewer, type ReviewCandidate } from '../control/TemplateReviewer.js';
 import { BudgetGuard, TokenLedger, type ModelPricing } from '../control/TokenLedger.js';
 import { AdaptiveTemplateCache } from '../cache/AdaptiveTemplateCache.js';
 import { TemplateRegistry, type RegisteredTemplate } from '../cache/TemplateRegistry.js';
@@ -51,10 +45,11 @@ import type {
 import { defaultPipelineConfig } from './types.js';
 
 /**
- * Upper bound on member lines kept per cluster as review evidence.
+ * Upper bound on member lines kept per cluster as evidence.
  *
- * Review needs a handful of distinct representatives; a cluster with 300,000 members
- * would otherwise pin 300,000 strings for a decision that a few samples settle.
+ * Frame completion, collapse and adoption need a handful of distinct
+ * representatives; a cluster with 300,000 members would otherwise pin 300,000
+ * strings for a decision that a few samples settle.
  */
 const MAX_MEMBERS_PER_CLUSTER = 32;
 
@@ -356,11 +351,12 @@ export class LogParserPipeline {
   private readonly budgetGuard: BudgetGuard;
 
   /**
-   * Cluster membership, used as the evidence for template review.
+   * Cluster membership, used as evidence by frame completion, span collapse and
+   * per-cluster adoption.
    *
-   * Bounded per cluster: a review needs a handful of representatives to judge
-   * whether a literal is constant, so keeping every line of a 300,000-line cluster
-   * would trade real memory for no better decision.
+   * Bounded per cluster: a handful of representatives settle whether a literal is
+   * constant, so keeping every line of a 300,000-line cluster would trade real
+   * memory for no better decision.
    */
   private readonly clusterLogs = new Map<number, string[]>();
   /** Canonical cluster id per aliased cluster id. */
@@ -377,8 +373,6 @@ export class LogParserPipeline {
   private looseMatches = 0;
   private batches = 0;
   private budgetExhausted = 0;
-  private reviewedTemplates = 0;
-  private reviewAccepted = 0;
   private adoptedClusters = 0;
   private frameEnriched = 0;
   /** Clusters rewritten into a collapsed event, and the events they were merged into. */
@@ -408,7 +402,7 @@ export class LogParserPipeline {
    *
    * Kept so a later batch can *widen* a frame back to `<*>` when a new member
    * contradicts it. Without the original the enriched token reads as a constant and
-   * the position could never be reopened. Cleared when a review answer rewrites the
+   * the position could never be reopened. Cleared when an adoption rewrites the
    * cluster, because that template is the model's, not this stage's.
    */
   private readonly frameBase = new Map<number, readonly string[]>();
@@ -426,11 +420,6 @@ export class LogParserPipeline {
   /** Bumped whenever a cluster is created or its template changes. */
   private shapeRevision = 0;
   private refusedClusters = 0;
-  private reviewCollisions = 0;
-  private reviewUnsupported = 0;
-
-  /** Review judge, bound to the data plane's own tokenizer. */
-  private readonly reviewer: TemplateReviewer;
 
   // Granularity calibration (HITL)
   private readonly calibrator = new GranularityCalibrator();
@@ -482,16 +471,6 @@ export class LogParserPipeline {
       lexicon: this.lexicon,
       tokenize: (text: string) => this.drain.tokenize(text),
       normalize: (text: string) => this.drain.normalize(text),
-    });
-
-    const review = this.config.controlPlane.templateReview;
-    this.reviewer = new TemplateReviewer({
-      tokenize: (text: string) => this.drain.tokenize(text),
-      minClusterSize: review.minClusterSize,
-      maxClusters: review.maxClusters,
-      samplesPerCluster: review.samplesPerCluster,
-      minConfidence: review.minConfidence,
-      minCoverage: review.minCoverage,
     });
 
     this.ledger = new TokenLedger(pipelineConfig.ledgerCapacity ?? 1000, pipelineConfig.pricing);
@@ -1144,8 +1123,8 @@ export class LogParserPipeline {
    * names on the four corpora where the hybrid loses — `overlap:false` became
    * `overlap:<*>` on 52 lines, `com.apple.<*>` lost its prefix, and `Ending
    * TrustedInstaller initialization.` became `<*> TrustedInstaller <*>.`. The
-   * digit licence keeps the rare numeric spelling the masker declines, and the
-   * ceiling with the gate reads 85.5% FTA against 82.6% for the masker-only bound.
+   * digit licence keeps the rare numeric spelling the masker declines; the
+   * oracle ceiling still has to hold above the engine on every corpus.
    */
   private readonly maskerTreatsAsValue = (literal: string): boolean => {
     const masked = this.drain.maskedTokens(literal);
@@ -1184,9 +1163,9 @@ export class LogParserPipeline {
   /**
    * Record a line as evidence for its cluster's template.
    *
-   * Bounded per cluster: review needs a few distinct representatives to judge whether
-   * a position varies, and keeping every line of a large cluster would spend memory
-   * on evidence that cannot change the verdict.
+   * Bounded per cluster: frame completion and adoption need a few distinct
+   * representatives to judge whether a position varies, and keeping every line of a
+   * large cluster would spend memory on evidence that cannot change the verdict.
    */
   private rememberMember(clusterId: number, logMessage: string): void {
     const existing = this.clusterLogs.get(clusterId);
@@ -1195,6 +1174,37 @@ export class LogParserPipeline {
       return;
     }
     if (existing.length < MAX_MEMBERS_PER_CLUSTER) existing.push(logMessage);
+  }
+
+  /** Cluster evidence, deduplicated across aliases. */
+  private collectClusterEvidence(): Array<{ clusterId: number; template: string; logs: string[] }> {
+    const merged = new Map<number, { template: string; logs: string[] }>();
+
+    for (const [clusterId, logs] of this.clusterLogs) {
+      const canonical = this.canonicalId(clusterId);
+      const entry = merged.get(canonical);
+      if (entry === undefined) {
+        const template = this.templateFor(canonical);
+        if (template === null) continue;
+        merged.set(canonical, { template, logs: [...logs] });
+        continue;
+      }
+      entry.logs.push(...logs);
+    }
+
+    return [...merged.entries()].map(([clusterId, entry]) => ({
+      clusterId,
+      template: entry.template,
+      logs: entry.logs,
+    }));
+  }
+
+  /** Current template of a cluster, from memory first and the tree second. */
+  private templateFor(clusterId: number): string | null {
+    const known = this.registry.getByClusterId(clusterId);
+    if (known !== undefined) return known.typedTemplate;
+    const cluster = this.drain.miner.drain.idToCluster.get(clusterId);
+    return cluster?.getTemplate() ?? null;
   }
 
   /**
@@ -1699,8 +1709,7 @@ export class LogParserPipeline {
    * 1. **every** recorded member is still accounted for by it, and
    * 2. it does not become compatible with a sibling cluster's event.
    *
-   * Both gates are the ones the review path already uses, so a frame that the
-   * evidence does not support is refused rather than guessed — the failure mode is
+   * A frame that the evidence does not support is refused rather than guessed — the failure mode is
    * "no gain", never "loss". Zero tokens: this stage reads evidence the pipeline
    * already holds and never calls a provider.
    */
@@ -1712,7 +1721,7 @@ export class LogParserPipeline {
     const shapes: EventShape[] = this.drain.shapes();
     const tokenize = (line: string): string[] => this.drain.tokenize(line);
 
-    for (const candidate of this.collectReviewCandidates()) {
+    for (const candidate of this.collectClusterEvidence()) {
       const clusterId = candidate.clusterId;
       const base = this.frameBase.get(clusterId) ?? this.drain.templateOf(clusterId);
       if (base === null || base.length === 0) continue;
@@ -2037,7 +2046,7 @@ export class LogParserPipeline {
       if (members.length < MIN_SIBLING_MEMBERS) continue;
       if (members.some((member) => member.size > MAX_SIBLING_LINES)) continue;
       // Two clusters spelling the same token are one spelling: the data plane may hold
-      // duplicates after a review answer converged them, and counting one twice would
+      // duplicates after an adoption converged them, and counting one twice would
       // read a family of two as a family of four.
       if (new Set(members.map((member) => member.token)).size !== members.length) continue;
       if (members.some((member) => claimed.has(member.id))) continue;
@@ -2073,224 +2082,12 @@ export class LogParserPipeline {
   }
 
   /**
-   * Settle the pending control-plane work.
+   * Settle the pending control-plane work: resolve the queued misses.
    *
-   * Two stages, in cost order: resolve the queued misses, then review the templates
-   * of clusters that were never a miss. The second stage is what makes a *correctly
-   * grouped* template repairable, and it is skipped entirely when no provider is
-   * configured or the review switch is off.
+   * Skipped entirely when no provider is configured.
    */
   async flush(): Promise<void> {
     await this.accumulator?.flush();
-    await this.reviewTemplates();
-  }
-
-  /**
-   * Ask a model to adjudicate the literals of converged clusters.
-   *
-   * Miss resolution cannot reach these clusters: Drain placed them correctly, so they
-   * never queue, and a frequency heuristic cannot see that `user root` records a value
-   * rather than a constant. Each answer is judged against the cluster's own members
-   * before it is written back, so this stage can leave accuracy unchanged but cannot
-   * quietly lower it.
-   *
-   * Cost is bounded twice: `maxClusters` limits how many clusters are submitted, and
-   * clusters are packed `maxClustersPerCall` at a time so the system prompt is paid
-   * once per pack rather than once per cluster.
-   */
-  private async reviewTemplates(): Promise<void> {
-    const config = this.config.controlPlane.templateReview;
-    const provider = this.llmProvider;
-    if (!config.enabled || provider === undefined || this.clusterLogs.size === 0) return;
-    // `controlPlane.enabled` is the master switch: when it is off, nothing in this
-    // plane may spend tokens, review included.
-    if (!this.config.controlPlane.enabled) return;
-    // Review is only meaningful with the current template in the prompt. A provider
-    // that can only parse a bare sample list would re-derive the template from the
-    // same evidence that produced it, and — measured on a real run — happily
-    // "repairs" `user <*>` back into `user root`. Without a hint there is no review.
-    if (!supportsBatching(provider)) return;
-
-    const candidates = this.collectReviewCandidates();
-    if (candidates.length === 0) return;
-
-    const selected = this.reviewer.select(candidates);
-    if (selected.length === 0) return;
-
-    this.reviewedTemplates += selected.length;
-    const packSize = Math.max(1, this.config.controlPlane.batch.maxClustersPerCall);
-    // Every cluster's shape, computed once per flush: the collision guard asks the
-    // same question of every answer, and rebuilding this list per candidate would
-    // turn a linear scan of a few thousand clusters into a cubic one.
-    const shapes: EventShape[] = [...this.drain.miner.drain.idToCluster.entries()].map(
-      ([clusterId, cluster]) => ({ clusterId, tokens: cluster.logTemplateTokens }),
-    );
-
-    for (let start = 0; start < selected.length; start += packSize) {
-      const pack = selected.slice(start, start + packSize);
-
-      if (!this.budgetGuard.check(this.totalProcessed).allowed) {
-        this.budgetExhausted++;
-        return;
-      }
-
-      const groups = pack.map((candidate) => this.reviewer.samples(candidate));
-      const answers = await this.askForReview(provider, pack, groups);
-      this.applyReviewDecisions(pack, answers, shapes);
-    }
-  }
-
-  /** Cluster evidence, deduplicated across aliases. */
-  private collectReviewCandidates(): ReviewCandidate[] {
-    const merged = new Map<number, { template: string; logs: string[] }>();
-
-    for (const [clusterId, logs] of this.clusterLogs) {
-      const canonical = this.canonicalId(clusterId);
-      const entry = merged.get(canonical);
-      if (entry === undefined) {
-        const template = this.templateFor(canonical);
-        if (template === null) continue;
-        merged.set(canonical, { template, logs: [...logs] });
-        continue;
-      }
-      entry.logs.push(...logs);
-    }
-
-    return [...merged.entries()].map(([clusterId, entry]) => ({
-      clusterId,
-      template: entry.template,
-      logs: entry.logs,
-    }));
-  }
-
-  /** Current template of a cluster, from memory first and the tree second. */
-  private templateFor(clusterId: number): string | null {
-    const known = this.registry.getByClusterId(clusterId);
-    if (known !== undefined) return known.typedTemplate;
-    const cluster = this.drain.miner.drain.idToCluster.get(clusterId);
-    return cluster?.getTemplate() ?? null;
-  }
-
-  /**
-   * One round-trip per pack when the provider batches; otherwise one per cluster.
-   *
-   * The current template travels with each group so the model edits rather than
-   * regenerates: a copy edit is cheaper and cannot restructure a template by accident.
-   */
-  private async askForReview(
-    provider: ILLMProvider & Required<Pick<IBatchLLMProvider, 'extractTemplateBatches'>>,
-    pack: readonly ReviewCandidate[],
-    groups: readonly string[][],
-  ): Promise<LlmTemplateResult[]> {
-    const startedAt = Date.now();
-
-    // Always the batch entry point, even for one group: it is the only call that
-    // carries the hint, and a review without the hint is worse than no review.
-    const result = await provider.extractTemplateBatches(groups, {
-      currentTemplates: pack.map((candidate) => candidate.template),
-    });
-
-    this.recordReviewUsage(provider, groups, result.usage, Date.now() - startedAt);
-    return pack.map(
-      (_candidate, index) =>
-        result.templates[index] ?? { template: '', variables: [], confidence: 0 },
-    );
-  }
-
-  /** Record a review round-trip in the ledger so cost reporting stays exact. */
-  private recordReviewUsage(
-    provider: ILLMProvider,
-    groups: readonly string[][],
-    usage: { promptTokens: number; completionTokens: number } | undefined,
-    latencyMs: number,
-  ): void {
-    this.ledger.record({
-      modelId: provider.modelId,
-      tier: 'batch',
-      batchId: `review-${this.reviewedTemplates}`,
-      partitionId: -1,
-      sampleCount: groups.reduce((sum, group) => sum + group.length, 0),
-      promptTokens: usage?.promptTokens ?? 0,
-      completionTokens: usage?.completionTokens ?? 0,
-      latencyMs,
-      outcome: 'template',
-    });
-  }
-
-  /**
-   * Install the answers that cleared every gate.
-   *
-   * The gate that is not in the reviewer is the collision check: a reviewer judges one
-   * cluster against its own members, and cannot see that the answer also describes a
-   * sibling. Measured on HDFS, that blind spot cost 33.3pp of FTA on one corpus.
-   */
-  private applyReviewDecisions(
-    pack: readonly ReviewCandidate[],
-    answers: readonly LlmTemplateResult[],
-    shapes: readonly EventShape[],
-  ): void {
-    for (let index = 0; index < pack.length; index++) {
-      const candidate = pack[index]!;
-      const answer = answers[index];
-      if (answer === undefined) continue;
-
-      const decision = this.reviewer.decide(candidate, answer);
-      if (decision.reason !== 'accepted') continue;
-
-      // First gate, the same one the batch path applies: the answer must account
-      // for the lines this cluster actually holds. Review is the path where the
-      // model sees the current template, so a "correction" that no longer matches
-      // the cluster's own members is a rewrite of the event, not a refinement of it
-      // — writing it would orphan every line the template stops matching.
-      const current = this.drain.templateOf(candidate.clusterId);
-      const supported = selectAdoptionTargets(
-        decision.template,
-        [
-          {
-            clusterId: candidate.clusterId,
-            members: candidate.logs,
-            ...(current === null ? {} : { currentTemplate: current.join(' ') }),
-          },
-        ],
-        this.lexicon,
-        undefined,
-        this.maskerTreatsAsValue,
-      );
-      if (!supported.includes(candidate.clusterId)) {
-        this.reviewUnsupported++;
-        continue;
-      }
-
-      if (
-        collidesWithEvent(
-          decision.template,
-          (line) => this.drain.tokenize(line),
-          shapes,
-          candidate.clusterId,
-          this.lexicon,
-        )
-      ) {
-        this.reviewCollisions++;
-        continue;
-      }
-
-      const tokens = this.drain.tokenize(decision.template);
-      if (!this.drain.retemplate(candidate.clusterId, tokens)) continue;
-
-      // The model's template replaces this stage's frame, so the un-enriched form
-      // it was derived from is no longer a base to widen back to.
-      this.frameBase.delete(candidate.clusterId);
-      this.registry.register({
-        clusterId: candidate.clusterId,
-        typedTemplate: decision.template,
-      });
-      this.cache.put({
-        id: `review-${candidate.clusterId}`,
-        template: toAbstractTemplate(decision.template, { lexicon: this.lexicon }),
-        tokens,
-      });
-      this.reviewAccepted++;
-    }
   }
 
   /** The configured LLM provider, if any. */
@@ -2356,12 +2153,8 @@ export class LogParserPipeline {
       costPerThousandLinesUsd: this.ledger.costPerThousandLines(this.totalProcessed),
       batches: this.batches,
       budgetExhausted: this.budgetExhausted,
-      reviewedTemplates: this.reviewedTemplates,
-      reviewAccepted: this.reviewAccepted,
       adoptedClusters: this.adoptedClusters,
       refusedClusters: this.refusedClusters,
-      reviewCollisions: this.reviewCollisions,
-      reviewUnsupported: this.reviewUnsupported,
       frameEnriched: this.frameEnriched,
       frameRefused: this.frameRefused,
       eventsSeparated: this.eventsSeparated,
@@ -2397,12 +2190,8 @@ export class LogParserPipeline {
         looseMatches: this.looseMatches,
         batches: this.batches,
         budgetExhausted: this.budgetExhausted,
-        reviewedTemplates: this.reviewedTemplates,
-        reviewAccepted: this.reviewAccepted,
         adoptedClusters: this.adoptedClusters,
         refusedClusters: this.refusedClusters,
-        reviewCollisions: this.reviewCollisions,
-        reviewUnsupported: this.reviewUnsupported,
         frameEnriched: this.frameEnriched,
         frameRefused: this.frameRefused,
         eventsSeparated: this.eventsSeparated,
@@ -2460,12 +2249,8 @@ export class LogParserPipeline {
       this.looseMatches = totals.looseMatches ?? this.looseMatches;
       this.batches = totals.batches ?? this.batches;
       this.budgetExhausted = totals.budgetExhausted ?? this.budgetExhausted;
-      this.reviewedTemplates = totals.reviewedTemplates ?? this.reviewedTemplates;
-      this.reviewAccepted = totals.reviewAccepted ?? this.reviewAccepted;
       this.adoptedClusters = totals.adoptedClusters ?? this.adoptedClusters;
       this.refusedClusters = totals.refusedClusters ?? this.refusedClusters;
-      this.reviewCollisions = totals.reviewCollisions ?? this.reviewCollisions;
-      this.reviewUnsupported = totals.reviewUnsupported ?? this.reviewUnsupported;
       this.frameEnriched = totals.frameEnriched ?? this.frameEnriched;
       this.frameRefused = totals.frameRefused ?? this.frameRefused;
       this.eventsSeparated = totals.eventsSeparated ?? this.eventsSeparated;

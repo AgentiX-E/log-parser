@@ -175,7 +175,6 @@ describe('generic text: the engine accepts its own templates', () => {
     const provider = new FixedProvider('Received block <BLOCK_ID> of size <NUM> from <IP>');
     const pipeline = new LogParserPipeline({
       llmProvider: provider,
-      layers: { controlPlane: { templateReview: { enabled: false } } as never },
     });
 
     for (const line of lines) pipeline.parse(line);
@@ -253,7 +252,6 @@ describe('generic text: a custom masking chain is a first-class extension', () =
     const provider = new FixedProvider('order <TICKET_KEY> shipped');
     const pipeline = new LogParserPipeline({
       llmProvider: provider,
-      layers: { controlPlane: { templateReview: { enabled: false } } as never },
     });
 
     pipeline.parse('order 1001 shipped');

@@ -147,6 +147,11 @@ function concreteWitness(token: string, lexicon: PlaceholderLexicon): string {
  * So a write may only move up the generality order. The cost of the rule is one
  * kind of answer — "this wildcard is really a literal" — and that answer is worth
  * exactly as much as the sample it was derived from, which is nothing.
+ *
+ * @param isValueLiteral - Optional licence for erasing a literal segment into a
+ *   placeholder. When omitted every widening is accepted (the pre-gate rule); the
+ *   pipeline supplies a predicate built from its masking chain, so a model answer
+ *   cannot trade an event word for a wildcard without evidence.
  */
 export function isWidening(
   proposed: string,
@@ -261,6 +266,8 @@ export function opensSymbolicToken(
  *   omitted, every cluster is treated as askable (the pre-provenance rule); when
  *   given, a cluster outside it may only be adopted as a duplicate — see
  *   {@link opensSymbolicToken}.
+ * @param isValueLiteral - Optional licence for erasing a literal segment, forwarded
+ *   to {@link isWidening}.
  * @returns Cluster ids the template may be written into, in input order.
  */
 export function selectAdoptionTargets(

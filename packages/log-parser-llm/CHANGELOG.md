@@ -4,7 +4,7 @@
 
 Initial release.
 
-A provider-agnostic LLM integration for semantic template review, built on the
+A provider-agnostic LLM integration for semantic miss resolution, built on the
 OpenAI-compatible chat protocol so any vendor that speaks it can be used, including a
 reasoning endpoint.
 

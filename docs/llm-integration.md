@@ -1,12 +1,11 @@
 # LLM integration
 
-The model is optional. When you inject one, it is used for exactly two things, in this
-order, and it is never asked to do work the data plane can already do.
+The model is optional. When you inject one, it is used for exactly one thing, and it is
+never asked to do work the data plane can already do.
 
-| Stage               | Trigger                      | Purpose                                                         |
-| ------------------- | ---------------------------- | --------------------------------------------------------------- |
-| **Miss resolution** | a line Drain could not place | learn a template for a group the tree has never seen            |
-| **Template review** | after the misses settle      | adjudicate the literals of clusters that were grouped correctly |
+| Stage               | Trigger                      | Purpose                                              |
+| ------------------- | ---------------------------- | ---------------------------------------------------- |
+| **Miss resolution** | a line Drain could not place | learn a template for a group the tree has never seen |
 
 ## The contract
 
@@ -85,7 +84,7 @@ Three rules that matter more than they look:
 2. **Return an empty template rather than a guess** when a group is unreadable. The caller
    keeps its deterministic template in that case, so a partial answer degrades to _no_
    answer instead of a wrong one.
-3. **Never invent structure for a review call.** When `currentTemplates` is supplied the
+3. **Never invent structure for an edit call.** When `currentTemplates` is supplied the
    model is editing, not generating; an answer with a different token count is rejected.
 
 ## The shipped provider
@@ -192,86 +191,15 @@ const { adoptedClusters, refusedClusters, llmCalls } = pipeline.stats;
 // adoptedClusters === 0 after a run means the model contributed nothing on this corpus.
 ```
 
-## Template review
-
-Review answers the question miss resolution cannot: _is this literal really a literal?_
-
-```text
-current: request routed to checkout service
-[1] request routed to checkout service
-[2] request routed to checkout service
-```
-
-Nothing in those lines varies, so no frequency heuristic can tell that `checkout` is a
-value. A model that knows service names can. The pipeline therefore sends review requests
-with the current template attached, and judges the answer like this:
-
-| Check        | Rejected when                                                            |
-| ------------ | ------------------------------------------------------------------------ |
-| empty        | the answer carries no template                                           |
-| restructured | the token count changed (would move the cluster in the prefix tree)      |
-| unchanged    | the answer equals the current template                                   |
-| confidence   | `confidence < minConfidence`                                             |
-| coverage     | the answer explains < `minCoverage` of the cluster's own sampled members |
-| narrowing    | the answer has **fewer** placeholders than the current template          |
-| unsupported  | the answer no longer matches **every recorded member** of the cluster    |
-| collision    | the answer also matches a **different** cluster's event                  |
-
-The narrowing rule is what makes review safe: it may generalise a template, never
-specialise it. A pass can therefore leave accuracy unchanged, but it cannot lower it —
-which is exactly what a first version of this stage did when a model answered without
-seeing the current template and "repaired" `user <*>` back into `user root`.
-
-The last two checks exist because a review answer is a **write**: it replaces the template
-the data plane already committed to, and unlike the batch path there is no alias to fall
-back on. `coverage` looks at three sampled lines with a token-level metric; `unsupported`
-looks at every recorded member with a whole-template match, so an answer that explains the
-three it was shown and orphans the fourth is refused. `collision` catches the case a
-per-cluster judgement cannot see — an answer that is right about its own cluster and also
-describes a sibling:
-
-```text
-cluster A  disk read <*> bytes from sda
-cluster B  disk read <*> bytes from sdb
-answer     disk read <*> bytes from <*>     ← correct for A, swallows B
-```
-
-Both refusals cost nothing but the tokens already spent: the cluster keeps the template
-Drain built, which is the measured baseline. `pipeline.stats.reviewUnsupported` and
-`reviewCollisions` count them separately, so a run tells you which gate fired.
-
-They compile the template with the **data plane's own vocabulary**. A chain that emits
-`<BLOCK_ID>` or `<HEX>`, or a placeholder written inside a token (`id[<HEX>]`), is read the
-way the chain meant it; `at Thread.run(<init>)` stays a literal. Get this wrong and the gate
-refuses work it should accept — silently, because a refused answer looks exactly like a
-model that answered badly. `pipeline.placeholderLexicon` exposes the vocabulary if you
-implement a gate of your own.
-
-Cost control for review:
-
-```ts
-layers: {
-  controlPlane: {
-    templateReview: {
-      enabled: true,
-      minClusterSize: 4,   // the long tail is not worth a round-trip
-      maxClusters: 512,    // hard ceiling per flush
-      samplesPerCluster: 3,
-    },
-    budget: { maxCalls: 200, maxTokensPerThousandLines: 5_000 },
-  },
-}
-```
-
 ## Weak and strong models
 
 The contract does not care whether the model reasons. In practice:
 
-|                | Weak / non-reasoning                                 | Strong / reasoning                   |
-| -------------- | ---------------------------------------------------- | ------------------------------------ |
-| Good at        | batching many simple groups, copy-editing a template | ambiguous literals, unusual formats  |
-| Costs          | few tokens, fast                                     | more tokens, slower                  |
-| Where it helps | miss resolution on well-masked logs                  | template review on semantic literals |
+|                | Weak / non-reasoning                                 | Strong / reasoning                  |
+| -------------- | ---------------------------------------------------- | ----------------------------------- |
+| Good at        | batching many simple groups, copy-editing a template | ambiguous literals, unusual formats |
+| Costs          | few tokens, fast                                     | more tokens, slower                 |
+| Where it helps | miss resolution on well-masked logs                  | ambiguous literals, unusual formats |
 
 Because the interface is identical, you can route between them:
 
@@ -333,8 +261,6 @@ stats.llmCalls; // round-trips actually made
 stats.llmTokensConsumed; // measured, not estimated
 stats.tokensPerThousandLines;
 stats.costPerThousandLinesUsd; // null when the model has no price entry
-stats.reviewedTemplates; // clusters submitted for review
-stats.reviewAccepted; // answers that replaced a template
 stats.budgetExhausted; // refusals by the budget guard
 ```
 
@@ -342,5 +268,5 @@ Ablations in `benchmark/systems.ts` switch one mechanism off at a time so the co
 of each is a number, not a claim:
 
 ```bash
-pnpm benchmark:ablation   # engine+llm vs no-review / no-dbscan / random-sampling / no-reflection
+pnpm benchmark:ablation   # engine+llm vs no-dbscan / random-sampling / no-reflection
 ```

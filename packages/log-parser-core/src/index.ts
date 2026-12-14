@@ -138,14 +138,6 @@ export { ModelRouter } from './control/ModelRouter.js';
 export { PostProcessor } from './control/PostProcessor.js';
 export type { PostProcessorOptions } from './control/PostProcessor.js';
 export {
-  TemplateReviewer,
-  DEFAULT_REVIEW_CONFIG,
-  type ReviewCandidate,
-  type ReviewDecision,
-  type ReviewReason,
-  type TemplateReviewerConfig,
-} from './control/TemplateReviewer.js';
-export {
   BatchLLMParser,
   attributeUsage,
   packGroups,

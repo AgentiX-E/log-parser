@@ -34,16 +34,6 @@ describe('controlPlaneLayers', () => {
     expect(layers.looseMatchPolicy).toBe('adopt');
   });
 
-  it('keeps every review threshold when review is switched off', () => {
-    const off = controlPlaneLayers({ ...FULL_SWITCHES, templateReview: false });
-    expect(off.templateReview.enabled).toBe(false);
-    // The other thresholds must survive: switching a stage off is not a licence to
-    // forget how it was configured, and a re-enable would otherwise silently use
-    // whatever the defaults happen to be.
-    expect(off.templateReview.minClusterSize).toBe(4);
-    expect(off.templateReview.maxClusters).toBe(512);
-  });
-
   it('carries reflection iterations through a switch', () => {
     const off = controlPlaneLayers({ ...FULL_SWITCHES, selfReflection: false });
     expect(off.selfReflection).toEqual({ enabled: false, maxIterations: 3 });

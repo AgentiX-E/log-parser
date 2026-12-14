@@ -87,25 +87,24 @@ const pipeline = new LogParserPipeline({
 });
 
 pipeline.parseBatch(lines);
-await pipeline.flush(); // misses are resolved, then converged templates are reviewed
+await pipeline.flush(); // queued misses are resolved
 ```
 
-What the model is used for, in order:
+What the model is used for:
 
-1. **Miss resolution** — groups Drain could not place in an existing cluster.
-2. **Template review** — clusters Drain placed correctly but templated wrongly, which is
-   the only way a value recorded as a constant (`user root`) can be recognised as a
-   variable (`user <*>`).
+1. **Miss resolution** — groups Drain could not place in an existing cluster. Answers are
+   validated against the cluster's own members and may only widen a literal the masking
+   chain reads as a value or one that carries a digit.
 
-Both stages are bounded: `controlPlane.batch.maxSize` and `templateReview.maxClusters`
-cap the work, `controlPlane.budget` caps the spend, and the data plane answers everything
-else for free. See [LLM integration](./llm-integration.md).
+The stage is bounded: `controlPlane.batch.maxSize` caps the work, `controlPlane.budget`
+caps the spend, and the data plane answers everything else for free. See
+[LLM integration](./llm-integration.md).
 
 > Never commit an API key. Read it from the environment, and keep `.env` out of git.
 
 **What to expect in cost.** On the 16 LogHub-2k corpora (32,000 lines), `deepseek-chat` with
-default batching spends roughly **12,500 tokens per 1,000 lines** (~$0.006 per 1,000 lines,
-~$0.19 for the full pass); the deterministic path spends zero and does not need a key. Set
+default batching spends roughly **9,400 tokens per 1,000 lines** (~$0.0045 per 1,000 lines,
+~$0.14 for the full pass); the deterministic path spends zero and does not need a key. Set
 `layers.controlPlane.budget` to cap a production run, and see
 [Evaluation](./evaluation.md#cost) for the arithmetic and the repeat protocol.
 

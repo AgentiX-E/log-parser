@@ -12,7 +12,7 @@
                                     ▼
                     ┌──────────────────────────────────────────┐
                     │  control plane  (optional, injected)     │
-                    │  miss resolution → template review       │
+                    │  miss resolution → adoption gates        │
                     └───────────────┬──────────────────────────┘
                                     │ write-through
                                     ▼
@@ -27,10 +27,10 @@
 ## Why two planes
 
 A prefix tree is excellent at the thing it does: absorb a line into an existing structure
-in microseconds, with no model and no state beyond its own tree. It is bad at two other
-things — placing a group whose shape it has never seen, and deciding that a constant is
-actually a value. Those are exactly the two jobs the control plane does, and nothing else
-is delegated to it.
+in microseconds, with no model and no state beyond its own tree. It is bad at placing a
+group whose shape it has never seen, and that is the one job the control plane does;
+nothing else is delegated to it. A model may only widen a template when it can license
+every literal it erases, so it cannot trade an event word for a wildcard.
 
 The split is also the cost model. The data plane answers the large majority of lines for
 free; the control plane is paid per round-trip and bounded by configuration, so cost is a
@@ -38,22 +38,22 @@ design parameter rather than a surprise on the invoice.
 
 ## Module map
 
-| Directory                                    | Responsibility                                                      | Deterministic |
-| -------------------------------------------- | ------------------------------------------------------------------- | :-----------: |
-| `pipeline/`                                  | the facade, layer config, persistence, stats                        |      yes      |
-| `data/`                                      | `DrainDataPlane`: tokenize, mask, cluster, retemplate               |      yes      |
-| `masking/`                                   | ordered masking instructions, specificity-first                     |      yes      |
-| `templating/`                                | placeholder grammar, abstract form, regex compilation               |      yes      |
-| `cache/`                                     | `TemplateRegistry` (authority), trie cache, RAG retriever           |      yes      |
-| `control/`                                   | miss accumulation, partitioning, sampling, batching, review, ledger |    partly     |
-| `llm/`                                       | the provider contracts                                              |       —       |
-| `classification/`                            | severity and category                                               |      yes      |
-| `aggregation/`                               | windowing, snapshots, anomaly hooks                                 |      yes      |
-| `evaluation/`                                | TA-Eval-Rep metrics, dataset loading                                |      yes      |
-| `benchmark/`                                 | cost model, leaderboard, ablation arithmetic, suite runner          |      yes      |
-| `preprocessing/`                             | language detection, tokenizers, structured extraction, adapters     |      yes      |
-| `embedding/`                                 | providers, TF-IDF fallback, similarity                              |      yes      |
-| `granularity/`, `optimization/`, `learning/` | calibration, config search, feedback                                |      yes      |
+| Directory                                    | Responsibility                                                  | Deterministic |
+| -------------------------------------------- | --------------------------------------------------------------- | :-----------: |
+| `pipeline/`                                  | the facade, layer config, persistence, stats                    |      yes      |
+| `data/`                                      | `DrainDataPlane`: tokenize, mask, cluster, retemplate           |      yes      |
+| `masking/`                                   | ordered masking instructions, specificity-first                 |      yes      |
+| `templating/`                                | placeholder grammar, abstract form, regex compilation           |      yes      |
+| `cache/`                                     | `TemplateRegistry` (authority), trie cache, RAG retriever       |      yes      |
+| `control/`                                   | miss accumulation, partitioning, sampling, batching, ledger     |    partly     |
+| `llm/`                                       | the provider contracts                                          |       —       |
+| `classification/`                            | severity and category                                           |      yes      |
+| `aggregation/`                               | windowing, snapshots, anomaly hooks                             |      yes      |
+| `evaluation/`                                | TA-Eval-Rep metrics, dataset loading                            |      yes      |
+| `benchmark/`                                 | cost model, leaderboard, ablation arithmetic, suite runner      |      yes      |
+| `preprocessing/`                             | language detection, tokenizers, structured extraction, adapters |      yes      |
+| `embedding/`                                 | providers, TF-IDF fallback, similarity                          |      yes      |
+| `granularity/`, `optimization/`, `learning/` | calibration, config search, feedback                            |      yes      |
 
 Only `control/` touches a model, and only when one is injected.
 
@@ -69,9 +69,10 @@ measured defect.
    a control-plane batch — so a refusal is counted once.
 3. **Abstract identity is stable.** Placeholder _types_ may be refined; the `<*>`
    identity may not change, or aggregation would split one event into two.
-4. **Review is monotone.** An answer may add placeholders, never remove them. Coverage
-   alone cannot enforce this (`user <*>` and `user root` both explain a cluster of
-   `user root`), so the placeholder count decides.
+4. **A widening is monotone and licensed.** An answer may add placeholders, never remove
+   them, and may erase a literal only when the masking chain reads it as a value or it
+   carries a digit. Coverage alone cannot enforce this (`user <*>` and `user root` both
+   explain a cluster of `user root`), so the placeholder count and the literal gate decide.
 5. **A partial answer degrades to no answer.** A group the model did not answer keeps its
    deterministic template; it never borrows a neighbour's answer.
 6. **Cost is measured, not estimated.** Token counts come from the provider's usage report,
@@ -105,15 +106,14 @@ worker, Deno and Bun. Platform I/O lives in the sibling packages (`node`, `brows
 
 ## Failure behaviour
 
-| Failure                               | Behaviour                                                                                      |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| No provider injected                  | data plane only; zero cost, no calls                                                           |
-| Provider throws on a miss batch       | the batch is recorded as failed, the deterministic template stays, the pipeline keeps serving  |
-| Provider returns an empty template    | that group keeps its deterministic template                                                    |
-| Provider returns a malformed batch    | answers are aligned by declared index; invalid, duplicate and out-of-range indexes are dropped |
-| Budget exhausted                      | further calls are refused and counted in `stats.budgetExhausted`                               |
-| Review answer contradicts the members | rejected, template unchanged                                                                   |
-| Cluster evicted by LRU                | template memory still answers; the tree re-learns on demand                                    |
+| Failure                            | Behaviour                                                                                      |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------- |
+| No provider injected               | data plane only; zero cost, no calls                                                           |
+| Provider throws on a miss batch    | the batch is recorded as failed, the deterministic template stays, the pipeline keeps serving  |
+| Provider returns an empty template | that group keeps its deterministic template                                                    |
+| Provider returns a malformed batch | answers are aligned by declared index; invalid, duplicate and out-of-range indexes are dropped |
+| Budget exhausted                   | further calls are refused and counted in `stats.budgetExhausted`                               |
+| Cluster evicted by LRU             | template memory still answers; the tree re-learns on demand                                    |
 
 ## Testing strategy
 

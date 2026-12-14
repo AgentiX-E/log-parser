@@ -321,25 +321,6 @@ export interface PipelineLayerConfig {
     };
     /** Behaviour when only the loose tier matches. Default `adopt`. */
     readonly looseMatchPolicy: LooseMatchPolicy;
-    /**
-     * Review templates of converged clusters with the model.
-     *
-     * Miss resolution only sees groups Drain could not place; a cluster it placed
-     * correctly but templated wrongly (`user root` recorded as a constant) never
-     * becomes a miss, and a frequency heuristic cannot tell that `root` varies. The
-     * review pass is what lets a model adjudicate those literals.
-     */
-    readonly templateReview: {
-      readonly enabled: boolean;
-      /** Clusters with fewer members carry too little evidence to judge. */
-      readonly minClusterSize: number;
-      /** Ceiling on clusters reviewed per run, largest first. */
-      readonly maxClusters: number;
-      /** Members shown to the model per cluster. */
-      readonly samplesPerCluster: number;
-      readonly minConfidence: number;
-      readonly minCoverage: number;
-    };
     /** Optional hard budget for LLM spend. */
     readonly budget?: PipelineBudget;
   };
@@ -379,18 +360,10 @@ export interface PipelineStats {
   readonly batches: number;
   /** Number of LLM attempts suppressed by the budget guard. */
   readonly budgetExhausted: number;
-  /** Templates submitted for review. */
-  readonly reviewedTemplates: number;
-  /** Review answers that replaced the template. */
-  readonly reviewAccepted: number;
   /** Clusters a model answer was written into after passing the adoption rule. */
   readonly adoptedClusters: number;
   /** Clusters a model answer did not account for, and therefore left untouched. */
   readonly refusedClusters: number;
-  /** Review answers refused because they would have merged a sibling cluster. */
-  readonly reviewCollisions: number;
-  /** Review answers refused because they did not account for their own cluster's lines. */
-  readonly reviewUnsupported: number;
   /** Clusters whose wildcard was completed with the literal frame their members share. */
   readonly frameEnriched: number;
   /** Frame proposals refused because a member or a sibling event contradicted them. */
@@ -492,18 +465,6 @@ export function defaultPipelineConfig(): PipelineLayerConfig {
       sampling: { method: 'entropy-dpp', samplesPerBatch: 5 },
       selfReflection: { enabled: true, maxIterations: 3 },
       looseMatchPolicy: 'adopt',
-      // On by default because it is the only stage that can fix a *correctly
-      // grouped* cluster whose template keeps a value as a constant. Bounded by
-      // `maxClusters` and by the same budget guard as miss resolution, so the
-      // worst case is a stated, finite number of calls.
-      templateReview: {
-        enabled: true,
-        minClusterSize: 4,
-        maxClusters: 512,
-        samplesPerCluster: 3,
-        minConfidence: 0.5,
-        minCoverage: 0.9,
-      },
     },
     // Off, and it was documented as on while nothing read it. A knob that changes
     // nothing is worse than no knob: a CJK user turns it on, sees no change, and

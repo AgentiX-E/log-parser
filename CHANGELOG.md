@@ -4,7 +4,19 @@
 
 ### Measured
 
-- **The hybrid is 3.7pp behind spending nothing.** On all sixteen corpora
+- **The hybrid now ties the engine at 30% lower cost, after the literal gate and review
+  removal.** On all sixteen corpora (`deepseek/deepseek-chat`, 32,000 lines, run `49337072912`
+  on commit `fb64194`) the model-driven path reads **81.63% FTA / 90.18% PA / 96.44% GA**
+  (PTA 81.83, RTA 81.67) against the engine's **81.44 / 90.22 / 96.36** at zero tokens and
+  9,438 tokens per 1,000 lines ($0.00451/1k, **$0.1442** for the pass). The +0.19pp FTA and
+  −0.04pp PA are inside the ±0.5pp repeat band, so this is parity, not a win — and **+0.6pp
+  ahead of LILAC**. It gains on BGL (+0.85), HealthApp (+1.33), Android (+0.60) and Mac
+  (+0.30), ties eleven corpora and gives up 0.01pp on Thunderbird. Before the gate the same
+  path read 77.75% FTA / 85.20% PA at 13,460 tokens/1k. Ablation in the same run: template
+  review added **+0.12pp FTA / +0.02pp PA** inside the noise band at **+4,022 tokens/1k
+  (42.6% more tokens, $0.2057 vs $0.1442)**; the verdict was `removable`.
+
+- **The hybrid is 3.7pp behind spending nothing.** _(Pre-gate reading, kept for the record.)_ On all sixteen corpora
   (`deepseek/deepseek-chat`, 32,000 lines, one dispatch) the model-driven path reads **77.7% FTA
   / 85.2% PA / 95.8% GA** against the engine's **81.4 / 90.2 / 96.4** at zero tokens, and 3.3pp
   behind LILAC. It wins on two corpora (HealthApp +5.3, BGL +0.8), ties on three and loses on
@@ -28,7 +40,35 @@
   adoption selecting a template worse than the per-line templates Drain already held. Recorded as
   the next fix rather than folded into a headline.
 
+### Removed
+
+- **Template review.** Measured in the full hybrid run above as +0.12pp FTA and +0.02pp PA
+  inside the ±0.5pp noise band for 4,022 extra tokens per 1k lines; the ablation verdict is
+  `removable`. The stage, its `TemplateReviewer`, its configuration block and its statistics
+  were deleted, and the benchmark's `engine+llm-no-review` ablation entry went with it.
+  Hybrid cost drops from $0.2057 to $0.1442 per 32,000 lines (−29.9% total tokens) with no
+  measurable accuracy change.
+
 ### Fixed
+
+- **A model answer could erase a word the masker never called a value.** Read against four corpora
+  (`inspect-wrong.yml`, `deepseek-chat`), the hybrid's failures were mostly widenings of literals:
+  `overlap:false` → `overlap:<*>` on 52 lines, `ret:false` → `ret:<*>` on 33, `com.apple.<*>:`
+  swallowing an event name on 166 Mac lines, and `<*> TrustedInstaller <*>.` on Windows. A
+  widening may now erase only a literal the masking chain treats as a value or one that carries a
+  digit; boolean words, event names and package prefixes are refused and the template keeps them.
+  The gate is applied in per-cluster adoption, merge widening and template review.
+
+- **A narrower template could pass as a wider one when a placeholder sat beside punctuation.**
+  `isAtLeastAsGeneralToken` matched the proposed pattern against the template text itself, so
+  `<*>>.` read `<*` as a value and `>` as its literal and accepted `<ISBindingImageDescriptor:
+<*>>.` on 20 Mac lines (and five more in the same shape) as a generalisation of `<*>.`. The
+  comparison now builds a concrete witness — each placeholder replaced by a private-use character
+  — before matching, and rejects the narrower proposal.
+
+- **CodeQL flagged the trailing-punctuation regex as quadratic.** `[)\],.;:!?]+$` was run over a
+  token with no length bound; the rule now walks the token from the end with the same character
+  set, linear in token length, and the behaviour is unchanged.
 
 - **DG deleted the punctuation that closes a digit token.** HPC writes
   `boot  (command 1911)`; a reflection answer carries the literal value

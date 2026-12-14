@@ -20,7 +20,7 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
             │                      │                           │
        Language detection     Prefix-tree              ILLMProvider (DI)
        Multi-lang tokenize    Masking                  Batched extraction
-       Structured extract     Persistence              Template review
+       Structured extract     Persistence              Post-processing
                                                        Post-processing
 ```
 
@@ -28,7 +28,6 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 
 - **DI-driven architecture** — `ILLMProvider` and `IEmbeddingProvider` injected at construction; undefined = pure drain-ts mode
 - **Dual-runtime** — Node.js and Browser share the same `core` package; platform-specific I/O in `node` and `browser` packages
-- **Template review** — a model adjudicates the literals of clusters Drain already grouped correctly, which is the case miss resolution can never reach; every answer is validated against the cluster's own members and can only generalise a template, never specialise it
 - **Adaptive LLM batching** — packs several clusters into one round-trip, so the system prompt, rules and JSON schema are paid once per pack instead of once per cluster
 - **Granularity Distance + HITL** — Needleman-Wunsch alignment distinguishes granularity preferences from parsing errors
 - **ConfigAutoTuner** — staged grid search optimizing 9 hyperparameters; WeeklyReplay pipeline for offline-to-production config optimization
@@ -45,12 +44,12 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 - **An empty field is a value** — `rhost=<*>` says a value goes after the key, and Linux has one line where nothing does (`rhost=`). A `<*>` that ends a keyed token stands for the empty value, the event keeps its key frame instead of decaying to a bare `<*>`, and the line renders the field the way it spelled it. **PA 88.8375% → 88.8406%, FTA 80.5855% → 80.6394%**, fifteen corpora bit-identical, and self-consistency now reads **32,000 lines / 0 failures / 0 unmatched**
 - **A closer with no opener belongs to the value** — Hadoop writes `maxContainerCapability: <memory:8192, vCores:32>`, and the `>` closes an opener that lives _before_ the token. Keeping it as text produced `vCores:<*>>`, which no oracle contains and no member line renders back; the value run continues through it. Confined to tokens that hold a value at all, so `1>0` stays text. **PA 88.8406% → 89.3812%, FTA 80.6394% → 80.9818%**, Hadoop PA +7.3pp / FTA +4.3pp, Mac +1.35 / +1.20, fourteen corpora bit-identical
 - **The name before a call is a value** — four positions read the same way: a bundle id whose entity is one label (`com.apple.Addres(31211)` → `<*>(<*>)`), a parameterised class used as a call target (`IOThunderboltSwitch<0>(0x0)::listenerCallback`), a `jvm_` worker id, and a source file name that is not a host name (`Source file=idotransportmgr.cpp`). **PA 89.4312% → 89.9031%, FTA 81.0006% → 81.2889%**, GA unchanged, Mac PA 67.40 → 72.15 and FTA 63.55 → 64.76, thirteen corpora bit-identical
-- **A qualifier is read by its digits** — the previous round concluded from `CCFile::captureLogRun` that the `::` qualifier is *never* a value. The measurement says the discriminator is the digit: `AirPort_Brcm43xx::syncPowerState`, `IO80211AWDLPeerManager::setAwdlAutoMode` and `AppleThunderboltNHIType2::prePCIWake` are masked by the annotation, `CCFile::captureLogRun` and `IOPMPowerSource` are not, and every one of the five is constant inside its event — so no threshold could tell them apart, only the identifier's own spelling. The pair used to arrive as one token, which no value rule could reach. **PA 89.9031% → 90.2187%, FTA 81.2889% → 81.4395%**, GA unchanged, Mac PA 72.15 → 77.20 and FTA 64.76 → 67.17, fifteen corpora bit-identical; masking *every* digit-carrying identifier instead measured Apache PA 100.0 → 57.6 and macro PA 89.90 → 82.50, which is why the reading is confined to the qualifier position. A census finds it touching **157 lines, all in Mac** — so the fifteen untouched corpora are untouched by construction, not by luck.
+- **A qualifier is read by its digits** — the previous round concluded from `CCFile::captureLogRun` that the `::` qualifier is _never_ a value. The measurement says the discriminator is the digit: `AirPort_Brcm43xx::syncPowerState`, `IO80211AWDLPeerManager::setAwdlAutoMode` and `AppleThunderboltNHIType2::prePCIWake` are masked by the annotation, `CCFile::captureLogRun` and `IOPMPowerSource` are not, and every one of the five is constant inside its event — so no threshold could tell them apart, only the identifier's own spelling. The pair used to arrive as one token, which no value rule could reach. **PA 89.9031% → 90.2187%, FTA 81.2889% → 81.4395%**, GA unchanged, Mac PA 72.15 → 77.20 and FTA 64.76 → 67.17, fifteen corpora bit-identical; masking _every_ digit-carrying identifier instead measured Apache PA 100.0 → 57.6 and macro PA 89.90 → 82.50, which is why the reading is confined to the qualifier position. A census finds it touching **157 lines, all in Mac** — so the fifteen untouched corpora are untouched by construction, not by luck.
 - **A date written in words is one value** — Apache's error log opens every line with `[Sun Dec 04 04:49:06 2005]`; the numeric rules take the day, the time and the year and leave the weekday and the month as text, so one event files itself under seven weekday names times twelve month names. `ALPHA_DATE` claims the whole bracketed run: the full 51,978-line corpus goes from **365 templates to 32**, and the sixteen scored corpora are **bit-identical** — bracketed is the licence, because Linux writes the same run unbracketed and annotates it as three values (§ [docs/evaluation.md](docs/evaluation.md#a-date-written-in-words-is-one-value))
-- **A template is filed at the width it was mined at** — structural recall opened the bucket for the line *before* masking, so a five-token `[Fri Jun 10 11:32:27 2005]` could not find the row filed as one token `[<ALPHA_DATE>]`: **180 Apache lines were answered `null`** by the tier that held their template. Recall now opens the masked width too, and the corpus leaves **0 lines unmatched**. No score moved: this tier only answers lines the other two already missed
+- **A template is filed at the width it was mined at** — structural recall opened the bucket for the line _before_ masking, so a five-token `[Fri Jun 10 11:32:27 2005]` could not find the row filed as one token `[<ALPHA_DATE>]`: **180 Apache lines were answered `null`** by the tier that held their template. Recall now opens the masked width too, and the corpus leaves **0 lines unmatched**. No score moved: this tier only answers lines the other two already missed
 - **A template must validate its own members** — `mesos-master-1:48869` was read as `<HOSTNAME>`, whose pattern demands a dot, so the template denied **371,903 of its own 16 million lines** once a run template was checked against the line it came from. `HYPHEN_HOST` is now its own placeholder with its own pattern; no score moved, because both names abstract to `<*>`
-- **A template is read against the text the line wrote** — the consistency gate compared every template with the line's *masked* rendering, and a mask can be coarser than the template: a template keeping `com.apple.` as text could not meet a member whose whole token the chain called `<HOSTNAME>`, though `com.apple.bsd.dirhelper` satisfies it exactly. Both renderings are witnesses now (masked loosely, raw strictly), the gate reports **0 denials across 39,116,723 full-scale lines**, and the 56 it had published were its own defect rather than the engine's
-- **`match()` reads the tiers `parse()` does** — a line whose structure matches and whose placeholder *type* does not is classified by `parse()` and was answered `null` by `match()`, so a consumer that parses in one process and classifies in another got an answer only one of the two could produce. The loose tier is now in both, registry and structural memory alike
+- **A template is read against the text the line wrote** — the consistency gate compared every template with the line's _masked_ rendering, and a mask can be coarser than the template: a template keeping `com.apple.` as text could not meet a member whose whole token the chain called `<HOSTNAME>`, though `com.apple.bsd.dirhelper` satisfies it exactly. Both renderings are witnesses now (masked loosely, raw strictly), the gate reports **0 denials across 39,116,723 full-scale lines**, and the 56 it had published were its own defect rather than the engine's
+- **`match()` reads the tiers `parse()` does** — a line whose structure matches and whose placeholder _type_ does not is classified by `parse()` and was answered `null` by `match()`, so a consumer that parses in one process and classifies in another got an answer only one of the two could produce. The loose tier is now in both, registry and structural memory alike
 - **Aggregation that can say "never seen before"** — windowed counting per event type, with
   severity and category histograms, silent windows emitted like `min_doc_count: 0`, and two anomaly
   hooks that answer different questions: `BaselineAnomalyDetector` reports how far a window sits from
@@ -62,21 +61,21 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 
 ## Documentation
 
-| Guide                                                                      | Contents                                                            |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| [Quickstart](./docs/quickstart.md)                                         | install, first parse, adding a model, CLI, browser                  |
-| [Concepts](./docs/concepts.md)                                             | templates, grouping vs parsing, misses, match tiers, cost model     |
-| [Configuration](./docs/configuration.md)                                   | every option with its default and what it costs                     |
-| [LLM integration](./docs/llm-integration.md)                               | provider contract, batching, template review, weak vs strong models |
-| [Classification and aggregation](./docs/classification-and-aggregation.md) | severity, categories, windowing, anomaly hooks                      |
-| [Serving and scripting](./docs/server-and-cli.md)                          | HTTP endpoints, Prometheus scrape, CLI flags, which one to use      |
-| [Evaluation](./docs/evaluation.md)                                         | metric definitions, corpora, ablation, cost arithmetic              |
-| [Architecture](./docs/architecture.md)                                     | how the planes fit together, invariants, extension points           |
-| [Any repeated line](./docs/generic-text.md)                                | mining non-log text: records, stack frames, request lines, chains   |
-| [Glossary](./docs/glossary.md)                                             | the vocabulary                                                      |
-| [`examples/end-to-end.mjs`](./examples/end-to-end.mjs)                     | parse → classify → aggregate in one runnable file, asserted in CI   |
-| [`examples/generic-text.mjs`](./examples/generic-text.mjs)                 | four text corpora and a custom chain, asserted in CI                |
-| [`examples/aggregation.mjs`](./examples/aggregation.mjs)                   | silent windows, drops, numeric scales, rollups, asserted in CI      |
+| Guide                                                                      | Contents                                                           |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| [Quickstart](./docs/quickstart.md)                                         | install, first parse, adding a model, CLI, browser                 |
+| [Concepts](./docs/concepts.md)                                             | templates, grouping vs parsing, misses, match tiers, cost model    |
+| [Configuration](./docs/configuration.md)                                   | every option with its default and what it costs                    |
+| [LLM integration](./docs/llm-integration.md)                               | provider contract, batching, adoption gates, weak vs strong models |
+| [Classification and aggregation](./docs/classification-and-aggregation.md) | severity, categories, windowing, anomaly hooks                     |
+| [Serving and scripting](./docs/server-and-cli.md)                          | HTTP endpoints, Prometheus scrape, CLI flags, which one to use     |
+| [Evaluation](./docs/evaluation.md)                                         | metric definitions, corpora, ablation, cost arithmetic             |
+| [Architecture](./docs/architecture.md)                                     | how the planes fit together, invariants, extension points          |
+| [Any repeated line](./docs/generic-text.md)                                | mining non-log text: records, stack frames, request lines, chains  |
+| [Glossary](./docs/glossary.md)                                             | the vocabulary                                                     |
+| [`examples/end-to-end.mjs`](./examples/end-to-end.mjs)                     | parse → classify → aggregate in one runnable file, asserted in CI  |
+| [`examples/generic-text.mjs`](./examples/generic-text.mjs)                 | four text corpora and a custom chain, asserted in CI               |
+| [`examples/aggregation.mjs`](./examples/aggregation.mjs)                   | silent windows, drops, numeric scales, rollups, asserted in CI     |
 
 ## Packages
 
@@ -363,27 +362,21 @@ parser (Drain, FTA 28.2%) this is +53.1pp at zero tokens, and against the best p
 one (LogPPT, 47.8%) +33.5pp. On grouping, on parsing accuracy and on template F1 the deterministic
 engine is now **ahead of every published system, LILAC included**, at zero tokens.
 
-The hybrid stage (LLM on misses, then template review) exists for the second row. It is opt-in and
-**behind the deterministic engine on every measured corpus**, so the numbers above are the ones the
-package ships with. The last readback, on the four corpora the hybrid job covers, is unambiguous:
+The hybrid stage (LLM on misses) exists for the second row. It is opt-in. After the literal gate
+(fix in `ClusterAdoption`/`LogParserPipeline`) and the removal of the template-review stage, the
+last full readback on all sixteen corpora (`deepseek/deepseek-chat`, 32,000 lines) reads:
 
-| System                    |    GA |    PA |   FTA | tokens/1k |    $/1k |
-| ------------------------- | ----: | ----: | ----: | --------: | ------: |
-| deterministic data plane  | 65.8% | 76.2% | 70.0% |         0 |      $0 |
-| hybrid, with partitioning | 62.9% | 65.3% | 60.2% |    13,939 | $0.0067 |
-| hybrid, partitioning off  | 65.8% | 76.2% | 70.0% |     5,189 | $0.0025 |
+| System                   |     GA |     PA |    PTA |    RTA |        FTA | tok/1k |     $/1k |
+| ------------------------ | -----: | -----: | -----: | -----: | ---------: | -----: | -------: |
+| deterministic data plane | 96.36% | 90.22% | 81.52% | 81.60% |     81.44% |      0 |       $0 |
+| hybrid (`deepseek-chat`) | 96.44% | 90.18% | 81.83% | 81.67% | **81.63%** |  9,438 | $0.00451 |
 
-A reasoning model does not change the sign. On Android, `deepseek-reasoner` scores 49.7% FTA
-against the deterministic 66.7% while spending **185,137 tokens per 1,000 lines** — thirteen times
-the chat model's budget and nineteen minutes for 2,000 lines — because the deficit is in the
-mechanism, not in the model's ability: adoption may only widen, and widening merges events.
-
-With partitioning off the model is still called, and every answer leaves the score exactly where it
-was: adoption now refuses anything that would narrow a template, so the safety gate is what turns a
-19.4% HDFS into 93.3%. What remains is not a wiring problem — an identity adjudicator is a provable
-no-op — but a design one: while a model may only widen, its upside is bounded by what the data plane
-already found, and its downside is merging events the annotation keeps apart. Treat the control plane
-as an experiment with a published cost, not as an upgrade.
+The hybrid is within the ±0.5pp repeat band of the engine (+0.19pp FTA, −0.04pp PA, +0.08pp GA),
+ahead of LILAC by +0.6pp FTA, gains on four corpora, ties eleven and gives up 0.01pp on one.
+Its cost is 9,438 tokens per 1,000 lines ($0.00451/1k, $0.144 for the full pass). The template-review
+stage was removed after a full ablation showed it added 0.12pp FTA inside the noise band while
+costing 4,022 tokens per 1k lines (**42.6% of the tokens**); removing it kept the score and cut cost
+by 30%.
 
 > Provider-agnostic. Any OpenAI-compatible endpoint works via
 > `LOG_PARSER_BENCH_LLM_URL` + `LOG_PARSER_BENCH_LLM_MODEL` + `LOG_PARSER_BENCH_LLM_API_KEY`.
@@ -394,7 +387,7 @@ as an experiment with a published cost, not as an upgrade.
 | ------------- | ----------------------------------------- |
 | Coverage gate | 95% on all four dimensions, every package |
 | 5/7 packages  | 100% coverage all 4 dimensions            |
-| Total tests   | 1,434 passing, 28 skipped                 |
+| Core tests    | 1,617 passing, 19 skipped                 |
 | TypeScript    | strict mode, zero `@ts-nocheck` in core   |
 | Node.js/ESM   | Node ≥22, ESM-only                        |
 

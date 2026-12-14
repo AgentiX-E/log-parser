@@ -64,10 +64,9 @@ partitioned (DBSCAN), sampled (information-weighted), packed into one or more mo
 round-trips, and the resulting templates are written back into both the tree and template
 memory.
 
-A miss is _not_ the same as a wrong template. A cluster Drain placed correctly can still
-keep a value as a constant; that cluster never becomes a miss, so miss resolution never
-sees it. **Template review** is the stage that does — see
-[LLM integration](./llm-integration.md).
+A miss is _not_ the same as a wrong template. A cluster Drain placed correctly is never
+revisited by a model: the control plane only resolves misses, and a model answer may only
+widen a literal the masking chain reads as a value or one that carries a digit.
 
 ## Three match tiers
 
@@ -100,8 +99,8 @@ In order of impact:
 2. **Batching.** Several clusters per model round-trip, so the system prompt, the rules and
    the JSON schema are paid once per pack instead of once per cluster.
 3. **Sampling.** A cluster is represented by a few diverse lines, not by all of them.
-4. **Review bounds.** `maxClusters` and `minClusterSize` decide how much of the long tail
-   is worth a model's attention.
+4. **Pack bounds.** `batch.maxClustersPerCall` and `sampling.samplesPerBatch` decide how
+   many clusters and lines share one round-trip, which is where the prompt cost is paid.
 5. **Budget.** `controlPlane.budget` refuses calls past a ceiling; refusals are counted in
    `stats.budgetExhausted` rather than silently swallowed.
 

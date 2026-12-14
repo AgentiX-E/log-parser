@@ -202,9 +202,17 @@ export class PostProcessor {
       // Punctuation that closes or separates the token belongs to the frame, not to
       // the digit run: `boot (command 1911)` is `boot (command <*>)`, not
       // `boot (command <*>`. Only a token that is entirely the value loses nothing.
-      const trailing = /[)\],.;:!?]+$/.exec(token)?.[0] ?? '';
+      // Walked from the end rather than matched with a regex: CodeQL flags
+      // `[)\],.;:!?]+$` as quadratic on a long run of `!`, and the loop is linear.
+      const trailing = PostProcessor.trailingPunctuation(token);
       return `<*>${trailing}`;
     });
+  }
+
+  private static trailingPunctuation(token: string): string {
+    let start = token.length;
+    while (start > 0 && ')],.;:!?'.includes(token[start - 1]!)) start--;
+    return token.slice(start);
   }
 
   private static excludeDigits(token: string): boolean {

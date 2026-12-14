@@ -26,7 +26,7 @@
     "verify:ceiling": "npx tsx benchmark/verify-ceiling.ts --json benchmark/results/ceiling.json",
     "verify:full-scale": "npx tsx benchmark/verify-numbers.ts --full-scale",
     "benchmark:llm": "npx tsx benchmark/loghub-benchmark.ts --systems drain-ts-default,engine,engine+llm",
-    "benchmark:ablation": "npx tsx benchmark/loghub-benchmark.ts --systems engine+llm,engine+llm-no-review,engine+llm-no-partitioning,engine+llm-random-sampling,engine+llm-no-reflection --out benchmark/results/ablation.json --md benchmark/results/ablation.md",
+    "benchmark:ablation": "npx tsx benchmark/loghub-benchmark.ts --systems engine+llm,engine+llm-no-partitioning,engine+llm-random-sampling,engine+llm-no-reflection --out benchmark/results/ablation.json --md benchmark/results/ablation.md",
     "benchmark:masking": "npx tsx benchmark/masking-ablation.ts --datasets all",
     "benchmark:self-consistency": "npx tsx benchmark/self-consistency.ts --datasets all --max-failures 0",
     "benchmark:full": "npx tsx benchmark/full-scale.ts --datasets all --dir .cache/full --chunk 50000",
