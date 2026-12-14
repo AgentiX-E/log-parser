@@ -136,7 +136,8 @@ describe('renderAccuracyCostChart', () => {
   it('omits the heading when no title is given', () => {
     const svg = renderAccuracyCostChart(POINTS);
     expect(svg).not.toContain('font-size="18"');
-    expect(svg).toContain('aria-label="Accuracy versus token cost"');
+    // The accessible label still has to say *which* accuracy the axis carries.
+    expect(svg).toContain('aria-label="Accuracy versus token cost — FTA"');
   });
 
   it('renders the footnote under the axis, escaped', () => {
@@ -182,7 +183,133 @@ describe('renderAccuracyCostChart', () => {
   it('stacks several undisclosed points in the gutter without dropping any', () => {
     const svg = renderAccuracyCostChart([...POINTS, { ...POINTS[2], name: 'Datadog', fta: 0.4 }]);
     expect(svg.match(/fill="none"/g)).toHaveLength(2);
-    expect(svg).toContain('>Splunk<');
-    expect(svg).toContain('>Datadog<');
+    expect(svg).toContain('>Splunk (60%)<');
+    expect(svg).toContain('>Datadog (40%)<');
+  });
+});
+
+/**
+ * One chart answers "who is best at template F1". A leaderboard has three
+ * published columns and they do not rank the same systems, so the chart has to
+ * be able to plot any of them — otherwise the page proves a claim about FTA and
+ * stays silent about the two metrics a reader may actually care about.
+ */
+const TWO_METRICS: readonly CostPoint[] = [
+  {
+    name: 'log-parser',
+    kind: 'ours',
+    url: 'https://github.com/AgentiX-E/log-parser',
+    ga: 0.963625,
+    pa: 0.902187,
+    fta: 0.814395,
+    tokensPerThousandLines: 0,
+  },
+  {
+    name: 'LILAC',
+    kind: 'open-source',
+    url: 'https://github.com/LogAIBox/LILAC',
+    ga: 0.927,
+    pa: 0.842,
+    fta: 0.81,
+    tokensPerThousandLines: 12_000,
+  },
+];
+
+describe('renderAccuracyCostChart — metric selection', () => {
+  it('plots the metric it was asked for, not the one it defaults to', () => {
+    const svg = renderAccuracyCostChart(TWO_METRICS, { metric: 'pa' });
+    expect(svg).toContain('log-parser (90.2%)');
+    expect(svg).toContain('LILAC (84.2%)');
+    expect(svg).not.toContain('81.4%');
+  });
+
+  it('names the axis after the metric it plotted', () => {
+    const ga = renderAccuracyCostChart(TWO_METRICS, { metric: 'ga' });
+    expect(ga).toContain('grouping accuracy (GA)');
+    expect(ga).not.toContain('template F1 (FTA)');
+    expect(ga).toContain('aria-label="Accuracy versus token cost — GA"');
+  });
+
+  it('defaults to template F1, so a caller that names no metric is unchanged', () => {
+    expect(renderAccuracyCostChart(TWO_METRICS)).toBe(
+      renderAccuracyCostChart(TWO_METRICS, { metric: 'fta' }),
+    );
+    expect(renderAccuracyCostChart(TWO_METRICS)).toContain('template F1 (FTA)');
+  });
+
+  it('places a perfect score on the top gridline and a zero on the bottom', () => {
+    const svg = renderAccuracyCostChart(
+      [
+        { ...TWO_METRICS[0], pa: 1 },
+        { ...TWO_METRICS[1], pa: 0 },
+      ],
+      { metric: 'pa' },
+    );
+    // The plot area starts at y=64 and is 392px tall, so 100% is exactly 64.0.
+    expect(svg).toMatch(/<circle cx="76\.0" cy="64\.0"/);
+    expect(svg).toMatch(/<circle cx="[\d.]+" cy="456\.0"/);
+  });
+
+  it('refuses a point that does not carry the metric instead of drawing it at zero', () => {
+    expect(() => renderAccuracyCostChart([POINTS[0]], { metric: 'pa' })).toThrow(
+      /log-parser \(deterministic\).*PA/,
+    );
+  });
+
+  it('prints a percentage without a trailing zero when the value is exact', () => {
+    // 0.55 * 100 is 55.00000000000001 in binary floating point, which used to
+    // render as "55.0%" beside "81%" for a value that is just as exact.
+    const svg = renderAccuracyCostChart([{ ...TWO_METRICS[0], pa: 0.55 }], { metric: 'pa' });
+    expect(svg).toContain('(55%)');
+    expect(svg).not.toContain('(55.0%)');
+  });
+
+  it('keeps the gutter honest for the selected metric', () => {
+    const svg = renderAccuracyCostChart([{ ...POINTS[2], pa: 0.55 }], { metric: 'pa' });
+    expect(svg).toContain('not disclosed');
+    expect(svg).toContain('Splunk (55%)');
+  });
+});
+
+describe('renderAccuracyCostChart — the gutter label layout', () => {
+  it('pushes two labels apart when their points are a pixel apart', () => {
+    const close: readonly CostPoint[] = [
+      { name: 'LogPPT', kind: 'open-source', url: 'a', fta: 0.478, tokensPerThousandLines: null },
+      { name: 'UniParser', kind: 'open-source', url: 'b', fta: 0.48, tokensPerThousandLines: null },
+    ];
+    const svg = renderAccuracyCostChart(close);
+    const ys = [...svg.matchAll(/<text x="684\.0" y="([\d.]+)"[^>]*>\w+ \(/g)].map((match) =>
+      Number(match[1]),
+    );
+    expect(ys).toHaveLength(2);
+    expect(Math.abs(ys[0] - ys[1])).toBeGreaterThanOrEqual(14);
+  });
+
+  it('leaves the markers where the data put them', () => {
+    const close: readonly CostPoint[] = [
+      { name: 'LogPPT', kind: 'open-source', url: 'a', fta: 0.478, tokensPerThousandLines: null },
+      { name: 'UniParser', kind: 'open-source', url: 'b', fta: 0.48, tokensPerThousandLines: null },
+    ];
+    const svg = renderAccuracyCostChart(close);
+    const cys = [...svg.matchAll(/<circle cx="674\.0" cy="([\d.]+)"/g)].map((match) =>
+      Number(match[1]),
+    );
+    expect(cys).toHaveLength(2);
+    expect(Math.abs(cys[0] - cys[1])).toBeLessThan(14);
+  });
+});
+
+describe('the branches a wider title exposed', () => {
+  it('returns no footnote lines for text that is only whitespace', () => {
+    expect(wrapFootnote('   ', 400)).toEqual([]);
+  });
+
+  it('orders labels that share a height by name, so the drawing is stable', () => {
+    const tied: readonly CostPoint[] = [
+      { name: 'zeta', kind: 'open-source', url: 'a', fta: 0.4, tokensPerThousandLines: null },
+      { name: 'alpha', kind: 'open-source', url: 'b', fta: 0.4, tokensPerThousandLines: null },
+    ];
+    const svg = renderAccuracyCostChart(tied);
+    expect(svg.indexOf('alpha (40%)')).toBeLessThan(svg.indexOf('zeta (40%)'));
   });
 });

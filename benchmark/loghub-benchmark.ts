@@ -50,6 +50,7 @@ import type {
   SystemResult,
 } from '@agentix-e/log-parser-core';
 import { OpenAICompatibleProvider } from '@agentix-e/log-parser-llm';
+import { CHART_METRICS, CONFIGURED_CHART_TITLE, chartPathFor } from './charts.js';
 import { REFERENCE_POINTS, undisclosedFootnote } from './competitors.js';
 import { loadCorpora, selectSpecs } from './corpora.js';
 import { ABLATIONS, buildSystems } from './systems.js';
@@ -240,10 +241,19 @@ async function main(): Promise<void> {
   const matrix = renderDatasetMatrixMarkdown(suite.results, 'fta');
   const ablation = renderAblation(suite.results);
 
-  const chart = renderAccuracyCostChart(buildCostPoints(suite.results), {
-    title: `Accuracy versus token cost — Loghub-2.0 macro (${new Date().toISOString().slice(0, 10)})`,
-    note: undisclosedFootnote(),
-  });
+  // One chart per published column. A leaderboard has three accuracy metrics and
+  // they do not rank systems the same way: Drain groups better than UniParser and
+  // parses worse, so a page that plots only FTA hides which metric the gap is in.
+  const costPoints = buildCostPoints(suite.results);
+  const charts = CHART_METRICS.map((metric) => ({
+    metric,
+    path: chartPathFor(args.svg, metric),
+    svg: renderAccuracyCostChart(costPoints, {
+      title: CONFIGURED_CHART_TITLE[metric],
+      note: undisclosedFootnote(),
+      metric,
+    }),
+  }));
 
   const report = {
     provenance: {
@@ -281,20 +291,26 @@ async function main(): Promise<void> {
     ablation,
     '### Accuracy versus token cost',
     '',
-    `![accuracy versus token cost](./${basename(args.svg)})`,
-    '',
+    ...charts.flatMap(({ metric, path }) => [
+      `#### ${CONFIGURED_CHART_TITLE[metric]}`,
+      '',
+      `![accuracy versus token cost, ${metric}](.${'/'}${basename(path)})`,
+      '',
+    ]),
   ].join('\n');
 
   await mkdir(dirname(args.md), { recursive: true });
   await writeFile(args.md, markdown, 'utf8');
 
-  await mkdir(dirname(args.svg), { recursive: true });
-  await writeFile(args.svg, `${chart}\n`, 'utf8');
+  for (const chart of charts) {
+    await mkdir(dirname(chart.path), { recursive: true });
+    await writeFile(chart.path, `${chart.svg}\n`, 'utf8');
+  }
 
   console.log('');
   console.log(leaderboard);
   if (ablation) console.log(ablation);
-  console.log(`wrote ${args.out}, ${args.md} and ${args.svg}`);
+  console.log(`wrote ${args.out}, ${args.md} and ${charts.map((chart) => chart.path).join(', ')}`);
 
   const failed = suite.results.filter((result) => result.failures.length > 0);
   if (failed.length > 0) {
@@ -363,6 +379,8 @@ function buildCostPoints(results: readonly SystemResult[]): CostPoint[] {
       kind: result.system === 'drain-ts-default' ? 'open-source' : 'ours',
       url: 'https://github.com/AgentiX-E/log-parser',
       fta: result.macro.fta,
+      ga: result.macro.ga,
+      pa: result.macro.pa,
       tokensPerThousandLines: result.cost.tokensPerThousandLines,
     }));
 

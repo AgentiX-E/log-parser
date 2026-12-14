@@ -10,6 +10,8 @@
  *   npx tsx benchmark/render-report.ts \
  *     --json benchmark/results/deterministic.json \
  *     --svg  benchmark/results/deterministic.svg \
+ *     --svg  benchmark/results/deterministic.ga.svg \
+ *     --svg  benchmark/results/deterministic.pa.svg \
  *     --out  site/index.html
  */
 
@@ -154,7 +156,7 @@ function corpusTable(report: Report): string {
   return `<table><thead><tr><th class="left">Dataset</th><th class="left">Category</th><th class="left">Annotation</th><th>Lines</th><th>Oracle templates</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
-function render(report: Report, svg: string): string {
+function render(report: Report, svgs: readonly string[]): string {
   const lines = report.corpora.reduce((sum, corpus) => sum + corpus.lines, 0);
   const leader = ranked(report)[0];
   const headline =
@@ -218,7 +220,9 @@ Commit <code>${escapeHtml(report.provenance.commit)}</code>, generated ${escapeH
 ${leaderboard(report)}
 
 <h2>Accuracy versus token cost</h2>
-<div class="chart">${svg}</div>
+<p class="lede">One chart per published column, from the same artefact. The three metrics do not rank
+systems the same way, so each is plotted rather than implied.</p>
+${svgs.map((svg) => `<div class="chart">${svg}</div>`).join('\n')}
 
 <h2>Per-dataset FTA</h2>
 ${datasetMatrix(report)}
@@ -248,15 +252,35 @@ async function main(): Promise<void> {
     return index >= 0 ? argv[index + 1] : undefined;
   };
 
+  const collect = (flag: string): string[] => {
+    const values: string[] = [];
+    argv.forEach((arg, index) => {
+      const following = argv[index + 1];
+      if (arg === flag && following !== undefined) values.push(following);
+      else if (arg.startsWith(`${flag}=`)) values.push(arg.slice(flag.length + 1));
+    });
+    return values;
+  };
+
   const jsonPath = get('--json') ?? 'benchmark/results/deterministic.json';
-  const svgPath = get('--svg') ?? jsonPath.replace(/\.json$/, '.svg');
+  // `--svg` is repeatable: the page embeds every chart the run produced, in the
+  // order the caller listed them. Defaulting to the F1 chart keeps a one-chart
+  // invocation working exactly as it did.
+  const svgPaths = collect('--svg');
   const outPath = get('--out') ?? 'site/index.html';
 
   const report = JSON.parse(await readFile(jsonPath, 'utf8')) as Report;
   if (report.systems.length === 0) throw new Error(`${jsonPath}: no systems`);
 
-  const svg = await readFile(svgPath, 'utf8').catch(() => '<p class="muted">chart unavailable</p>');
-  const html = render(report, svg.replace(/<\?xml[^>]*\?>/, ''));
+  const charts = svgPaths.length === 0 ? [jsonPath.replace(/\.json$/, '.svg')] : svgPaths;
+  const svgs = await Promise.all(
+    charts.map((path) =>
+      readFile(path, 'utf8')
+        .then((text) => text.replace(/<\?xml[^>]*\?>/, ''))
+        .catch(() => `<p class="muted">chart unavailable: ${escapeHtml(path)}</p>`),
+    ),
+  );
+  const html = render(report, svgs);
 
   await mkdir(dirname(outPath), { recursive: true });
   await writeFile(outPath, html, 'utf8');

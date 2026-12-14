@@ -413,11 +413,16 @@ jobs:
         with:
           name: sota-deterministic
           path: site
+      # Every published column gets its own chart: the three metrics do not rank
+      # systems the same way, so a page that plotted one would answer one question
+      # and imply the other two.
       - name: Render
         run: |
           npx tsx benchmark/render-report.ts \
             --json site/deterministic.json \
             --svg site/deterministic.svg \
+            --svg site/deterministic.ga.svg \
+            --svg site/deterministic.pa.svg \
             --out site/index.html
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5

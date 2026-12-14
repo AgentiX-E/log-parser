@@ -4,6 +4,26 @@
 
 ### Added
 
+- **Every published accuracy column now has its own chart, and the document's copy is checked.**
+  The report page plotted one chart (template F1) and left grouping and parsing accuracy to a
+  table, although the three columns do not rank systems the same way. `renderAccuracyCostChart`
+  takes a `metric`, the benchmark writes `deterministic.svg` plus `.ga.svg` and `.pa.svg`, and the
+  page embeds all three from the same artefact. Two rendering defects the wider titles exposed are
+  fixed: a heading long enough to reach the legend drew two texts on top of each other, and two
+  systems a few points apart in the "cost not disclosed" gutter drew overlapping labels (markers
+  stay at their true y, labels are pushed apart by one baseline). The documented chart is now
+  byte-compared with the run by `pnpm verify:numbers` — it was fourteen percentage points stale
+  (67.5% on the image, 81.4% in the run) when the check was written. `renderAccuracyCostChart`
+  also stops printing `55.0%` for an exact 55%: the integer test ran on `0.55 * 100`, which is
+  `55.00000000000001` in binary floating point.
+
+- **The benchmarked engine and the shipped engine are now proved to be the same engine.**
+  `benchmark/seam.test.ts` runs the same lines through `buildSystems(['engine'])` and through
+  `new LogParserPipeline()` and requires identical templates, so a harness that drifted from the
+  product's defaults would fail a test rather than publish a number about a sibling that only
+  exists inside `benchmark/`. It also pins that a hybrid system with no provider *throws* instead
+  of silently measuring the deterministic engine at zero tokens.
+
 - **A published contract for mining text that is not a log, with an executable proof.** The
   engine's data plane has never known what a log line is — it tokenises, masks values and
   clusters the rest — but nothing user-facing said so, and nothing ran on non-log input. The

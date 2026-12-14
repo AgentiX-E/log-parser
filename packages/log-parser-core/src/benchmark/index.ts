@@ -38,7 +38,7 @@ export type {
   ExplainedPair,
 } from './paDiagnosis.js';
 export { renderAccuracyCostChart, tokenToX } from './costChart.js';
-export type { CostChartOptions, CostPoint, ProductKind } from './costChart.js';
+export type { ChartMetric, CostChartOptions, CostPoint, ProductKind } from './costChart.js';
 export type {
   BenchmarkCorpus,
   BenchmarkSystem,

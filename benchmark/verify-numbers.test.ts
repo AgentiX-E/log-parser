@@ -7,6 +7,7 @@ import {
   fullScaleClaims,
   fullScalePaths,
   fullScaleTotals,
+  firstDifferingLine,
   headlineClaims,
   perCorpusClaims,
   referenceRowClaims,
@@ -288,5 +289,30 @@ describe('full-scale mode', () => {
       'x.json',
       'y.json',
     ]);
+  });
+});
+
+describe('firstDifferingLine', () => {
+  it('reports no difference for identical charts', () => {
+    expect(firstDifferingLine('<svg>\n<g/>\n</svg>\n', '<svg>\n<g/>\n</svg>\n')).toBeNull();
+  });
+
+  it('reports the 1-based line where a copy went stale', () => {
+    expect(
+      firstDifferingLine(
+        '<svg>\n<text>67.5%</text>\n</svg>\n',
+        '<svg>\n<text>81.4%</text>\n</svg>\n',
+      ),
+    ).toBe(2);
+  });
+
+  it('reports a missing trailing line as a difference, not as equality', () => {
+    // The trailing newline is the third line, so a document that lost it differs
+    // at line 3 rather than being declared equal.
+    expect(firstDifferingLine('<svg>\n</svg>\n', '<svg>\n</svg>')).toBe(3);
+  });
+
+  it('does not report a difference for two empty documents', () => {
+    expect(firstDifferingLine('', '')).toBeNull();
   });
 });

@@ -298,6 +298,7 @@ export type {
   RunUsage,
   SystemFamily,
   SystemResult,
+  ChartMetric,
   CostChartOptions,
   CostPoint,
   ProductKind,

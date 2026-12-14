@@ -21,6 +21,16 @@
 /** How a system is delivered — the axis that determines whether cost is paid in tokens or in licence fees. */
 export type ProductKind = 'ours' | 'open-source' | 'closed-source';
 
+/**
+ * The three published columns a leaderboard ranks on.
+ *
+ * `ga` asks whether the lines were grouped, `pa` whether the template string is
+ * right, `fta` whether both are right at once. They do not rank systems the same
+ * way — a parser can group perfectly and spell every template wrong — so a chart
+ * that only plots one of them answers only one of the three questions.
+ */
+export type ChartMetric = 'ga' | 'pa' | 'fta';
+
 /** One point on the chart. */
 export interface CostPoint {
   /** Display name. */
@@ -29,8 +39,12 @@ export interface CostPoint {
   readonly kind: ProductKind;
   /** Link to the project, paper or product page. */
   readonly url: string;
-  /** Template F1 in the range 0..1, the y axis. */
+  /** Template F1 in the range 0..1. The y axis unless another metric is named. */
   readonly fta: number;
+  /** Grouping accuracy in the range 0..1, when the source publishes it. */
+  readonly ga?: number;
+  /** Parsing accuracy in the range 0..1, when the source publishes it. */
+  readonly pa?: number;
   /** Tokens per 1,000 log lines; `null` when the source does not disclose it. */
   readonly tokensPerThousandLines: number | null;
   /** Optional clarifier rendered in the legend. */
@@ -41,6 +55,8 @@ export interface CostPoint {
 export interface CostChartOptions {
   /** Chart heading. */
   readonly title?: string;
+  /** Which accuracy metric the y axis carries. Default `fta`. */
+  readonly metric?: ChartMetric;
   /** Total width in pixels. */
   readonly width?: number;
   /** Total height in pixels. */
@@ -48,6 +64,13 @@ export interface CostChartOptions {
   /** Footnote rendered under the axis, e.g. what is deliberately absent and why. */
   readonly note?: string;
 }
+
+/** What each metric is called on the axis and in the accessible label. */
+const METRIC_LABEL: Readonly<Record<ChartMetric, string>> = {
+  ga: 'grouping accuracy (GA)',
+  pa: 'parsing accuracy (PA)',
+  fta: 'template F1 (FTA)',
+};
 
 const DEFAULT_WIDTH = 860;
 const DEFAULT_HEIGHT = 520;
@@ -80,9 +103,14 @@ function escapeXml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
-/** One decimal, trailing `.0` removed, so `0.927` reads as `92.7`. */
+/**
+ * One decimal, trailing `.0` removed, so `0.927` reads as `92.7` and `0.55` reads
+ * as `55` rather than `55.0`. The rounding happens before the integer test because
+ * `0.55 * 100` is `55.00000000000001`: testing the raw product called an exact
+ * value inexact and printed a decimal the source never had.
+ */
 function percentPoints(value: number): string {
-  const scaled = value * 100;
+  const scaled = Math.round(value * 1000) / 10;
   return Number.isInteger(scaled) ? String(scaled) : scaled.toFixed(1);
 }
 
@@ -90,6 +118,8 @@ function percentPoints(value: number): string {
 const NOTE_CHAR_WIDTH = 5.1;
 /** Baseline spacing between footnote lines. */
 const NOTE_LINE_HEIGHT = 13;
+/** Minimum baseline gap between two "cost not disclosed" labels. */
+const GUTTER_LABEL_GAP = 14;
 
 /**
  * Break a footnote into lines that fit the chart width.
@@ -136,14 +166,27 @@ export function tokenToX(
  * Render the accuracy-versus-cost chart.
  *
  * @param points - Measured and published points; order does not matter.
- * @param options - Title and dimensions.
+ * @param options - Title, metric and dimensions.
  * @returns A complete `<svg>` document as a string.
+ * @throws When a point does not carry the metric the chart was asked to plot.
+ *   Drawing it at zero would be a measurement the source never made.
  */
 export function renderAccuracyCostChart(
   points: readonly CostPoint[],
   options: CostChartOptions = {},
 ): string {
+  const metric = options.metric ?? 'fta';
   const width = options.width ?? DEFAULT_WIDTH;
+  const valueOf = (point: CostPoint): number => {
+    const value = point[metric];
+    if (value === undefined) {
+      throw new Error(
+        `renderAccuracyCostChart: point "${point.name}" has no ${metric.toUpperCase()} value, ` +
+          `and plotting it at zero would assert a measurement its source never made`,
+      );
+    }
+    return value;
+  };
   const noteLines =
     options.note === undefined ? [] : wrapFootnote(options.note, width - MARGIN.left - 12);
   // The footnote grows the canvas rather than being clipped by it, and it starts
@@ -168,7 +211,7 @@ export function renderAccuracyCostChart(
 
   const parts: string[] = [];
   parts.push(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${escapeXml(options.title ?? 'Accuracy versus token cost')}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${escapeXml(options.title ?? `Accuracy versus token cost — ${metric.toUpperCase()}`)}">`,
   );
   parts.push(`<rect width="${width}" height="${height}" fill="#ffffff"/>`);
   if (options.title) {
@@ -208,7 +251,7 @@ export function renderAccuracyCostChart(
     `<text x="${(plot.left + plot.width / 2).toFixed(1)}" y="${axisTitleY}" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">tokens per 1,000 lines (log scale)</text>`,
   );
   parts.push(
-    `<text transform="translate(20,${(MARGIN.top + plot.height / 2).toFixed(1)}) rotate(-90)" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">template F1 (FTA)</text>`,
+    `<text transform="translate(20,${(MARGIN.top + plot.height / 2).toFixed(1)}) rotate(-90)" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">${METRIC_LABEL[metric]}</text>`,
   );
 
   for (const [index, line] of noteLines.entries()) {
@@ -231,13 +274,22 @@ export function renderAccuracyCostChart(
     parts.push(
       `<text x="${(gutterX - 8).toFixed(1)}" y="${(MARGIN.top - 1).toFixed(1)}" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">not disclosed</text>`,
     );
-    for (const point of undisclosed) {
-      const y = yOf(point.fta);
+    // The gutter has no x to spread points along, so two references a few
+    // percentage points apart would draw their labels on top of each other and
+    // one system would be unreadable. Markers stay at their true y; only the
+    // labels are pushed apart, by the minimum baseline gap, in y order.
+    const gutterPoints = [...undisclosed]
+      .map((point) => ({ point, y: yOf(valueOf(point)) }))
+      .sort((a, b) => a.y - b.y || a.point.name.localeCompare(b.point.name));
+    let labelFloor = -Infinity;
+    for (const { point, y } of gutterPoints) {
+      const labelY = Math.max(y, labelFloor + GUTTER_LABEL_GAP);
+      labelFloor = labelY;
       parts.push(
         `<circle cx="${gutterX.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="none" stroke="${PALETTE[point.kind]}" stroke-width="2"/>`,
       );
       parts.push(
-        `<text x="${(gutterX + 10).toFixed(1)}" y="${(y + 4).toFixed(1)}" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">${escapeXml(point.name)}</text>`,
+        `<text x="${(gutterX + 10).toFixed(1)}" y="${(labelY + 4).toFixed(1)}" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">${escapeXml(point.name)} (${percentPoints(valueOf(point))}%)</text>`,
       );
     }
   }
@@ -251,12 +303,13 @@ export function renderAccuracyCostChart(
     });
   for (const point of disclosed) {
     const x = tokenToX(point.tokensPerThousandLines as number, plot);
-    const y = yOf(point.fta);
+    const value = valueOf(point);
+    const y = yOf(value);
     parts.push(
       `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6" fill="${PALETTE[point.kind]}" fill-opacity="0.85"/>`,
     );
     parts.push(
-      `<text x="${(x + 10).toFixed(1)}" y="${(y - 8).toFixed(1)}" font-family="system-ui, sans-serif" font-size="11" fill="#212529">${escapeXml(point.name)} (${percentPoints(point.fta)}%)</text>`,
+      `<text x="${(x + 10).toFixed(1)}" y="${(y - 8).toFixed(1)}" font-family="system-ui, sans-serif" font-size="11" fill="#212529">${escapeXml(point.name)} (${percentPoints(value)}%)</text>`,
     );
   }
 

@@ -84,6 +84,25 @@ export interface Claim {
   readonly places: number;
 }
 
+/**
+ * Where two charts first disagree, as a 1-based line number, or `null` if equal.
+ *
+ * The document ships a copy of the chart beside the page, and a copy is a claim
+ * that it is the same picture: `docs/assets/accuracy-cost.svg` was fourteen
+ * percentage points stale when this check was written (67.5% on the image, 81.4%
+ * in the run). Comparing the bytes is the only way a copy cannot lie.
+ */
+export function firstDifferingLine(expected: string, actual: string): number | null {
+  if (expected === actual) return null;
+  const left = expected.split('\n');
+  const right = actual.split('\n');
+  const length = Math.max(left.length, right.length);
+  for (let index = 0; index < length; index += 1) {
+    if (left[index] !== right[index]) return index + 1;
+  }
+  return null;
+}
+
 /** Read one capture group, or fail loudly: a reader that matches but cannot read is broken. */
 function group(match: RegExpExecArray, index: number): string {
   const value = match[index];
@@ -545,6 +564,35 @@ async function main(): Promise<void> {
   }
 
   console.log('all published figures match the run');
+  await verifyChart(jsonPath, argv);
+}
+
+/** The document's copy of the chart must be the chart this run drew. */
+async function verifyChart(jsonPath: string, argv: readonly string[]): Promise<void> {
+  const flag = argv.indexOf('--svg');
+  const chartPath = (flag >= 0 ? argv[flag + 1] : undefined) ?? jsonPath.replace(/\.json$/, '.svg');
+  const assetPath = 'docs/assets/accuracy-cost.svg';
+
+  const [chart, asset] = await Promise.all([
+    readFile(chartPath, 'utf8').catch(() => null),
+    readFile(assetPath, 'utf8').catch(() => null),
+  ]);
+  if (chart === null || asset === null) {
+    // Not a failure: an artefact can be verified without the chart beside it. But
+    // it is printed, because a silent skip is how the stale copy survived.
+    console.log(`chart not compared (${chart === null ? chartPath : assetPath} is missing)`);
+    return;
+  }
+
+  const line = firstDifferingLine(asset, chart);
+  if (line !== null) {
+    console.error(
+      `::error::${assetPath}: differs from the run at line ${line} — the document ships a chart the engine no longer draws`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+  console.log(`${assetPath} is the chart this run drew`);
 }
 
 if (process.argv[1]?.endsWith('verify-numbers.ts') === true) {

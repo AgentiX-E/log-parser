@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 558" width="860" height="558" role="img" aria-label="Accuracy versus token cost — Loghub-2.0 macro (2026-12-12)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 558" width="860" height="558" role="img" aria-label="Accuracy versus token cost — template F1 (FTA)">
 <rect width="860" height="558" fill="#ffffff"/>
-<text x="76" y="32" font-family="system-ui, sans-serif" font-size="18" font-weight="600" fill="#212529">Accuracy versus token cost — Loghub-2.0 macro (2026-12-12)</text>
+<text x="76" y="32" font-family="system-ui, sans-serif" font-size="18" font-weight="600" fill="#212529">Accuracy versus token cost — template F1 (FTA)</text>
 <line x1="76" y1="456.0" x2="650.0" y2="456.0" stroke="#dee2e6" stroke-width="1"/>
 <text x="64" y="460.0" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#495057">0%</text>
 <line x1="76" y1="377.6" x2="650.0" y2="377.6" stroke="#dee2e6" stroke-width="1"/>
@@ -36,19 +36,19 @@
 <text x="666.0" y="52.0" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">cost</text>
 <text x="666.0" y="63.0" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">not disclosed</text>
 <circle cx="674.0" cy="138.5" r="5" fill="none" stroke="#1c7ed6" stroke-width="2"/>
-<text x="684.0" y="142.5" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">LILAC</text>
+<text x="684.0" y="142.5" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">LILAC (81%)</text>
 <circle cx="674.0" cy="268.6" r="5" fill="none" stroke="#1c7ed6" stroke-width="2"/>
-<text x="684.0" y="272.6" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">LogPPT</text>
+<text x="684.0" y="272.6" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">LogPPT (47.8%)</text>
 <circle cx="674.0" cy="331.7" r="5" fill="none" stroke="#1c7ed6" stroke-width="2"/>
-<text x="684.0" y="335.7" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">UniParser</text>
+<text x="684.0" y="335.7" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">UniParser (31.7%)</text>
 <circle cx="674.0" cy="345.5" r="5" fill="none" stroke="#1c7ed6" stroke-width="2"/>
-<text x="684.0" y="349.5" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">Drain</text>
+<text x="684.0" y="349.7" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">Drain (28.2%)</text>
 <circle cx="674.0" cy="357.2" r="5" fill="none" stroke="#1c7ed6" stroke-width="2"/>
-<text x="684.0" y="361.2" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">AEL</text>
-<circle cx="76.0" cy="287.5" r="6" fill="#1c7ed6" fill-opacity="0.85"/>
-<text x="86.0" y="279.5" font-family="system-ui, sans-serif" font-size="11" fill="#212529">drain-ts (defaults) (43.0%)</text>
-<circle cx="76.0" cy="191.4" r="6" fill="#e8590c" fill-opacity="0.85"/>
-<text x="86.0" y="183.4" font-family="system-ui, sans-serif" font-size="11" fill="#212529">log-parser (Drain only) (67.5%)</text>
+<text x="684.0" y="363.7" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">AEL (25.2%)</text>
+<circle cx="76.0" cy="288.0" r="6" fill="#1c7ed6" fill-opacity="0.85"/>
+<text x="86.0" y="280.0" font-family="system-ui, sans-serif" font-size="11" fill="#212529">drain-ts (defaults) (42.9%)</text>
+<circle cx="76.0" cy="136.8" r="6" fill="#e8590c" fill-opacity="0.85"/>
+<text x="86.0" y="128.8" font-family="system-ui, sans-serif" font-size="11" fill="#212529">log-parser (Drain only) (81.4%)</text>
 <circle cx="684" cy="12" r="5" fill="#e8590c"/>
 <text x="696" y="16" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">this project</text>
 <circle cx="684" cy="30" r="5" fill="#1c7ed6"/>
