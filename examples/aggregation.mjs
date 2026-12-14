@@ -14,8 +14,10 @@ import {
   BaselineAnomalyDetector,
   LogAggregationEngine,
   LogParserPipeline,
+  NoveltyDetector,
   SeverityClassifier,
   TimeWindowAggregator,
+  composeAnomalyHooks,
   rollupSnapshots,
 } from '@agentix-e/log-parser-core';
 
@@ -156,6 +158,74 @@ const T = 1_700_000_040_000; // divisible by MINUTE, so window boundaries fall o
   assert.equal(window.buckets.length, 2, 'two event types, not three raw lines');
   assert.equal(engine.stats.severityCounts.info, 2);
   assert.equal(engine.stats.severityCounts.error, 1);
+}
+
+// ── 7. A template nobody has written before ──────────────────────────────────
+{
+  const engine = new LogAggregationEngine({
+    aggregation: { windowMs: MINUTE },
+    anomalyDetector: composeAnomalyHooks(new NoveltyDetector()),
+  });
+
+  for (let i = 0; i < 5; i += 1) {
+    engine.push({ line: 'GET /health 200', timestamp: T + i, template: 'GET /<*> <*>' });
+  }
+  const [first] = engine.advance(T + MINUTE);
+  assert.deepEqual(
+    first.anomalies.map((signal) => signal.kind),
+    ['novelty'],
+    'the first window is one first sighting',
+  );
+
+  for (let i = 0; i < 5; i += 1) {
+    engine.push({ line: 'GET /health 200', timestamp: T + MINUTE + i, template: 'GET /<*> <*>' });
+  }
+  engine.push({ line: 'POST /refund 500', timestamp: T + MINUTE + 6, template: 'POST /<*> <*>' });
+  const [second] = engine.advance(T + 2 * MINUTE);
+  assert.deepEqual(
+    second.anomalies.map((signal) => signal.template),
+    ['POST /<*> <*>'],
+    'only the template that is new is news',
+  );
+  // No sigma: a first sighting has no expectation to deviate from.
+  assert.equal(second.anomalies[0].observed, 1, 'and it carries a count instead of a score');
+}
+
+// ── 8. The baseline outlives the process ─────────────────────────────────────
+{
+  const detector = new BaselineAnomalyDetector({ warmupWindows: 2, minCount: 1 });
+  const aggregator = new TimeWindowAggregator({ windowMs: MINUTE });
+
+  for (let minute = 0; minute < 3; minute += 1) {
+    for (let i = 0; i < 40; i += 1) {
+      aggregator.add({
+        line: 'GET /health 200',
+        timestamp: T + minute * MINUTE + i,
+        template: 'GET /<*> <*>',
+      });
+    }
+    for (const snapshot of aggregator.advance(T + (minute + 1) * MINUTE)) {
+      detector.observe(snapshot);
+    }
+  }
+
+  // A restart reads what the previous process knew, so the next quiet minute is
+  // still a drop instead of a warm-up that reports nothing.
+  const saved = JSON.parse(JSON.stringify(detector.toSnapshot()));
+  const restored = BaselineAnomalyDetector.fromSnapshot(saved, {
+    warmupWindows: 2,
+    minCount: 1,
+  });
+  assert.equal(restored.trackedSignatures, detector.trackedSignatures);
+
+  aggregator.add({ line: 'still alive', timestamp: T + 3 * MINUTE + 1, template: 'alive' });
+  const signals = aggregator
+    .advance(T + 4 * MINUTE)
+    .flatMap((snapshot) => restored.observe(snapshot));
+  assert.ok(
+    signals.some((signal) => signal.kind === 'drop'),
+    'the restarted detector reports the drop the old one would have reported',
+  );
 }
 
 console.log('aggregation and classification: every assertion held');

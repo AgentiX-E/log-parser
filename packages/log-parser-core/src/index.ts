@@ -329,11 +329,14 @@ export type {
 
 // ── Aggregation ──
 export {
+  DETECTOR_STATE_VERSION,
   OVERFLOW_BUCKET_SIGNATURE,
   TimeWindowAggregator,
   BaselineAnomalyDetector,
   LogAggregationEngine,
+  NoveltyDetector,
   buildSignature,
+  composeAnomalyHooks,
   deriveTemplate,
   mergeSnapshots,
   rollupSnapshots,
@@ -348,7 +351,17 @@ export type {
   AggregationStats,
   AnomalyDetectorOptions,
   AnomalyHook,
+  BaselineState,
+  BaselineStateRow,
+  DetectorName,
+  DeviationSignal,
   LineClassification,
   LogAggregationEngineOptions,
   LogAggregationStats,
+  NoveltyDetectorOptions,
+  NoveltyScope,
+  NoveltySignal,
+  NoveltyState,
+  NoveltyStateRow,
+  NoveltyStats,
 } from './aggregation/index.js';

@@ -1,7 +1,21 @@
 import { describe, expect, it } from 'vitest';
 
 import { BaselineAnomalyDetector } from '../../src/aggregation/AnomalyDetector';
-import type { AggregatedBucket, AggregationSnapshot } from '../../src/aggregation/types';
+import type {
+  AggregatedBucket,
+  AggregationSignal,
+  AggregationSnapshot,
+  DeviationSignal,
+} from '../../src/aggregation/types';
+
+/**
+ * This detector reports deviations only. Narrowing keeps `score` where it
+ * belongs: the union has an arm without one, and reaching for it would be a
+ * compile error rather than an `undefined` in a chart.
+ */
+function deviations(signals: readonly AggregationSignal[]): readonly DeviationSignal[] {
+  return signals.filter((signal): signal is DeviationSignal => signal.kind !== 'novelty');
+}
 
 function windowOf(counts: Readonly<Record<string, number>>): AggregationSnapshot {
   const buckets: AggregatedBucket[] = Object.entries(counts).map(([signature, count]) => ({
@@ -40,7 +54,7 @@ describe('BaselineAnomalyDetector', () => {
     const detector = new BaselineAnomalyDetector();
     for (let i = 0; i < 6; i += 1) detector.observe(windowOf({ A: 5 }));
 
-    const signals = detector.observe(windowOf({ A: 50 }));
+    const signals = deviations(detector.observe(windowOf({ A: 50 })));
     expect(signals).toHaveLength(1);
     expect(signals[0]).toMatchObject({ signature: 'A', kind: 'spike', observed: 50, expected: 5 });
     expect(signals[0]!.score).toBeGreaterThan(3);
@@ -50,7 +64,7 @@ describe('BaselineAnomalyDetector', () => {
     const detector = new BaselineAnomalyDetector();
     for (let i = 0; i < 7; i += 1) detector.observe(windowOf({ A: 100 }));
 
-    const signals = detector.observe(windowOf({ B: 1 }));
+    const signals = deviations(detector.observe(windowOf({ B: 1 })));
     expect(signals).toHaveLength(1);
     expect(signals[0]).toMatchObject({ signature: 'A', kind: 'drop', observed: 0, expected: 100 });
     expect(signals[0]!.score).toBeLessThan(-3);
@@ -72,7 +86,7 @@ describe('BaselineAnomalyDetector', () => {
     const detector = new BaselineAnomalyDetector({ warmupWindows: 3 });
     for (let i = 0; i < 4; i += 1) detector.observe(windowOf({ A: 5, B: 5 }));
 
-    const signals = detector.observe(windowOf({ A: 20, B: 60 }));
+    const signals = deviations(detector.observe(windowOf({ A: 20, B: 60 })));
     expect(signals.map((signal) => signal.signature)).toEqual(['B', 'A']);
     expect(Math.abs(signals[0]!.score)).toBeGreaterThan(Math.abs(signals[1]!.score));
   });

@@ -184,6 +184,132 @@ windows one `advance()` may mint is bounded by `maxEmptyWindowsPerAdvance` (defa
 the bound never drops a window that carried events, so a long pause costs a heap of empty
 snapshots rather than a lost count. Set `emptyWindows: 'skip'` if you only want busy windows.
 
+### Novelty: the other half of a baseline
+
+A baseline detector answers "is this event type louder or quieter than usual". It cannot
+answer "is this event type **new**", and the reason is structural rather than a missing
+threshold: the first sighting is what _creates_ the baseline, so the most interesting
+observation a detector ever gets is the one it files away as history. There is no earlier
+mean for it to deviate from, and a `score` of zero would rank a brand-new failure mode below
+a rounding difference.
+
+`NoveltyDetector` is that missing mechanism. It remembers which templates it has seen and
+reports the ones it has not:
+
+```ts
+import { NoveltyDetector, composeAnomalyHooks } from '@agentix-e/log-parser-core';
+
+const engine = new LogAggregationEngine({
+  aggregation: { windowMs: 60_000 },
+  anomalyDetector: composeAnomalyHooks(
+    new BaselineAnomalyDetector({ warmupWindows: 5 }),
+    new NoveltyDetector({ retentionWindows: 720 }),
+  ),
+});
+
+engine.push({ line: 'GET /health 200', timestamp: T, template: 'GET /<*> <*>' });
+const [first] = engine.advance(T + 60_000);
+// first.anomalies[0] === { kind: 'novelty', template: 'GET /<*> <*>', observed: 1, scope: 'template', signature: … }
+```
+
+| Option             | Default    | Meaning                                                                                           |
+| ------------------ | ---------- | ------------------------------------------------------------------------------------------------- |
+| `scope`            | `template` | `template` reports a new event type; `signature` also reports a known type from a new group value |
+| `retentionWindows` | `720`      | windows a sighting is remembered for (720 one-minute windows is twelve hours)                     |
+| `maxTracked`       | `10_000`   | most keys held at once; the least recently seen is dropped first                                  |
+| `bootstrapWindows` | `0`        | windows to remember without reporting, for attaching to an already-running system                 |
+| `minCount`         | `1`        | fewest events in the window that make a first sight worth reporting                               |
+
+The two scopes answer different questions and both are legitimate. With `groupBy: ['host']`,
+`scope: 'template'` says "a request path I have never seen" and `scope: 'signature'` says "a
+host I have never seen", which is why the scope is part of the state rather than a display
+detail.
+
+Three properties are worth knowing before you set `retentionWindows`:
+
+- **Ageing is measured in elapsed windows, not in calls.** The window index comes from the
+  snapshot's own geometry, so a caller using `emptyWindows: 'skip'` still ages its memory by
+  real time instead of by how often it happened to call `observe`.
+- **The memory is bounded, and forgetting is visible.** Past `maxTracked`, the least recently
+  seen key is dropped; past `retentionWindows`, a key simply expires. Both are counted
+  (`stats.evicted`, `stats.forgotten`), and neither is silent: a type unseen for longer than
+  the retention window reports as novel again, because with a bounded memory it is no longer
+  distinguishable from one never seen. Raise `retentionWindows` if that matters more than the
+  memory.
+- **A novelty carries a count, not a sigma.** `observed` is the window's volume for that type,
+  summed over its groups, and signals are ordered by it. Deviations stay ordered by
+  magnitude inside their own detector; the composition does not merge the two rankings,
+  because a first sighting and a spike are not comparable numbers.
+
+### Several mechanisms, one channel
+
+`composeAnomalyHooks` fans a window out to every hook and returns their signals in the order
+the hooks were given. The engine keeps a single `anomalies` array on purpose: a consumer
+should read one channel rather than poll three, and each arm of `AggregationSignal` says what
+it measured.
+
+```ts
+const hook = composeAnomalyHooks(new BaselineAnomalyDetector(), new NoveltyDetector());
+hook.observe(snapshot); // every hook advanced, both mechanisms reported
+```
+
+The union is discriminated on `kind`: `spike` and `drop` carry `score`, `expected` and
+`observed`; `novelty` carries `observed` and `scope`. Switching exhaustively is the point —
+the two arms are different questions, and a consumer that treats `score` as always present
+would rank a first sighting against a spike.
+
+### A baseline that survives a restart
+
+A detector state lives in memory, so a restarted process has no history: it reports nothing
+for the length of its warm-up, which is exactly the window in which a deploy is most likely to
+be followed by the incident. Both detectors serialize:
+
+```ts
+import { writeFileSync, readFileSync } from 'node:fs';
+
+// on shutdown, or on a timer you choose
+writeFileSync('baseline.json', JSON.stringify(detector.toSnapshot()));
+
+// on start
+const detector = BaselineAnomalyDetector.fromSnapshot(
+  JSON.parse(readFileSync('baseline.json', 'utf8')),
+  {
+    warmupWindows: 5,
+  },
+);
+```
+
+The body is versioned (`version: 1`) and self-describing (`detector: 'baseline'`), and the
+reader refuses a body it cannot trust — an unknown version, another detector's snapshot, a
+non-finite number, a duplicate signature, or more rows than the detector is configured to
+hold — with a message that names the field (`baselines[3].mean must be a finite number`). A
+half-restored baseline is worse than none: it would compare live traffic against rows nobody
+validated.
+
+What the snapshot deliberately does **not** contain is policy: `alpha`, the thresholds, the
+warm-up length, `retentionWindows`. Those belong to the process that starts, and a restart
+that changes them is a deliberate change. What it does contain is anything that changes the
+_meaning_ of a row, which is why the novelty snapshot writes its `scope` down — rows keyed by
+template and rows keyed by signature are not the same memory.
+
+Writing a snapshot is the caller's decision, so it is a plain object and not a file format:
+`JSON.stringify` is the intended path, the shape is stable within a version, and nothing in
+core touches the filesystem (it runs in browsers too).
+
+### Memory is bounded, on purpose
+
+Both detectors hold at most a configured number of rows (`maxTrackedSignatures`, default
+100,000; `maxTracked`, default 10,000) and drop the least recently observed one to stay inside
+it. Without a bound, a detector under `groupBy: ['host']` grows once per distinct value for
+the life of the process, and the "went silent" pass — which must look at every tracked
+signature on every window — pays that growth on each window.
+
+The eviction choice is not arbitrary: the least recently observed signature is also the one
+silent longest, and a baseline whose series has gone to zero can no longer report a drop
+(its expectation is below `minCount`), so the least useful row goes first. A signature that
+returns after being evicted is re-learned as a first sighting rather than compared against a
+baseline the detector no longer holds.
+
 ## Doing it without the facade
 
 The pieces are exported separately when you already have your own pipeline:
@@ -194,7 +320,9 @@ The pieces are exported separately when you already have your own pipeline:
 | `TimeWindowAggregator`                     | windowing only; `add`, `advance`, `flush`, `peek`, `stats` |
 | `deriveTemplate` / `buildSignature`        | coarse signature when you have no parser                   |
 | `mergeSnapshots`, `rollupSnapshots`        | combining shards or periods                                |
-| `BaselineAnomalyDetector`                  | anomaly hook only                                          |
+| `BaselineAnomalyDetector`                  | deviation hook only                                        |
+| `NoveltyDetector`                          | first-sight hook only                                      |
+| `composeAnomalyHooks`                      | run several hooks over one window                          |
 
 `deriveTemplate` is deliberately coarse (it collapses timestamps, UUIDs, IPs, numbers and
 quoted strings). Use it when you have no parsed template; prefer a real template when you

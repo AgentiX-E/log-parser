@@ -105,16 +105,49 @@ export interface AggregationSnapshot {
   readonly anomalies?: readonly AggregationSignal[];
 }
 
-/** An anomaly observed on one event type. */
-export interface AggregationSignal {
+/**
+ * A deviation from a learned baseline: the event type is known, and its volume
+ * in this window is far from what the baseline predicts.
+ */
+export interface DeviationSignal {
+  readonly kind: 'spike' | 'drop';
   readonly signature: string;
   readonly template: string;
   /** Standard deviations away from the baseline; negative for a drop. */
   readonly score: number;
   readonly observed: number;
   readonly expected: number;
-  readonly kind: 'spike' | 'drop';
 }
+
+/**
+ * First sight of an event type: the type was not in the detector's memory when
+ * this window arrived.
+ *
+ * This is a different question from a deviation, which is why it is a different
+ * arm of the union and not a `score` of zero: a novelty has no expectation to
+ * deviate from, so it carries a count instead of a sigma.
+ */
+export interface NoveltySignal {
+  readonly kind: 'novelty';
+  /** Signature of the heaviest bucket that contributed, for drill-down. */
+  readonly signature: string;
+  readonly template: string;
+  /** Events of this type in the window it first appeared in, summed over groups. */
+  readonly observed: number;
+  /** Which key the detector remembered: the template, or template plus groups. */
+  readonly scope: 'template' | 'signature';
+}
+
+/**
+ * An actionable signal about an event type.
+ *
+ * Discriminated on `kind`: `spike` and `drop` carry a `score` in standard
+ * deviations, `novelty` carries only a count. A consumer that switches
+ * exhaustively is forced to handle the arm it has not thought about, which is
+ * the point — the two mechanisms answer different questions and are not
+ * interchangeable numbers.
+ */
+export type AggregationSignal = DeviationSignal | NoveltySignal;
 
 /** Counters describing what the aggregator did. */
 export interface AggregationStats {

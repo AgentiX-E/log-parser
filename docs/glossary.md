@@ -169,6 +169,46 @@ completion tokens separated. The source of every cost number the project reports
 **Alias** — a mapping from a provisional cluster id to its canonical one, so an event never
 appears twice because two clusters converged on the same template.
 
+## Aggregation
+
+**Window** — an epoch-aligned interval. `windowStart` is a multiple of `windowMs`, which is
+what makes two processes' windows comparable.
+
+**Silent window** — a window that carried no events. It is still emitted (like a histogram bin
+with `min_doc_count: 0`), because a series that omits it cannot distinguish "nothing happened"
+from "nothing was reported".
+
+**Signature** — the identity of an event type across windows: the template plus the group-by
+values, joined by `\u0000`. Opaque; treat it as a key, not as a display string.
+
+**Baseline** — the learned expectation for one signature: an exponentially weighted mean and
+variance over previous windows. Deliberately _not_ updated with the window it is judging.
+
+**Warm-up** — the number of observations a signature needs before it can be judged. Before it
+ends, the baseline exists but reports nothing, because a variance estimated from one window is
+not a variance.
+
+**Deviation score** — the signed distance between an observation and its baseline, in units of
+the standard deviation (with a Poisson-style floor, so a perfectly flat series can still
+register a spike). Negative for a drop.
+
+**Novelty** — the first sighting of a type the detector does not remember. A different
+question from a deviation, and a different arm of `AggregationSignal`: a first sighting has no
+expectation to deviate from, so it carries a count rather than a sigma.
+
+**Retention** — how long a sighting is remembered, measured in **elapsed windows** taken from
+the snapshot's geometry rather than in calls. Past it, a type reports as novel again, because
+a bounded memory cannot tell "never seen" from "forgotten".
+
+**Seen-set** — the bounded memory behind novelty detection. Bounded in two directions: by
+`retentionWindows` (time) and by `maxTracked` (size), where the least recently seen key is the
+one dropped.
+
+**Detector snapshot** — the versioned, validated serialization of a detector's state
+(`toSnapshot` / `fromSnapshot`). It carries state, not policy: `alpha` and the thresholds stay
+with the process that starts, while anything that changes the meaning of a row — such as the
+novelty scope — is written down.
+
 ## Metrics
 
 Definitions follow the Loghub-2.0 / TA-Eval-Rep evaluator; see
