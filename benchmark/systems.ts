@@ -258,7 +258,7 @@ function usageOf(pipeline: LogParserPipeline): RunUsage {
 }
 
 /** Abstract form of a parse result, falling back to the typed template. */
-function abstractOf(result: LogParseResult): string {
+export function abstractOf(result: LogParseResult): string {
   return result.abstractTemplate ?? toAbstractTemplate(result.template);
 }
 
