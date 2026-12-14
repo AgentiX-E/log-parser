@@ -105,6 +105,13 @@ Any OpenAI-compatible endpoint works through `provider: 'custom'` plus `baseURL`
 how gateways, vLLM, LM Studio and corporate proxies are supported without a new provider
 class.
 
+Every request is bounded by `requestTimeoutMs` (default **120,000 ms**). A stalled socket
+fails the call instead of hanging the pipeline forever, and the batch parser degrades that
+pack to the deterministic templates it already held; raise it for a reasoning model or a
+large batch, lower it for a gateway with a strict budget. A timed-out call is not
+remembered as an unsupported structured-output endpoint, so the next call still uses the
+cheaper schema path.
+
 ## Batching: the largest cost lever
 
 Without batching, N clusters cost N copies of the system prompt, the rules and the JSON

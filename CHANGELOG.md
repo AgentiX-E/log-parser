@@ -30,6 +30,24 @@
 
 ### Fixed
 
+- **An octal escape was read as a path and blocked the wildcard fold.** HPC writes a
+  component name as `\042alt0\042`; a model answer of `\042<*>\042` was turned by
+  `typePaths` into `<PATH><*>\042` because `\042` carries word characters. DG then skipped
+  the token and the template no longer matched the annotation. `typePaths` now leaves a
+  backslash-led match with no letter alone, so the escaped wrapper reaches DG and folds to
+  `<*>`; the 12 HPC lines it cost are restored in a real-model run.
+
+- **A stalled provider response hung a whole run.** A repeat-protocol dispatch reached
+  Android on its first run and then produced no log line for **two hours and forty-eight
+  minutes** until the job was cancelled at its three-hour limit: the request was accepted,
+  the HTTP response never arrived, and the AI SDK waited forever because no timeout was
+  configured. `OpenAICompatibleProvider` now bounds every request by `requestTimeoutMs`
+  (default 120,000 ms) with an AbortController passed to the SDK; a timeout is re-raised
+  rather than misread as an unsupported endpoint or retried through the text fallback, so
+  the batch parser's existing degradation — keep the deterministic template — actually runs.
+  A wire-level contract test stands up a real socket that never replies and asserts the
+  provider gives up in well under the budget after one request.
+
 - **The last nine answers a repair rewrote are now left alone.** Handed a perfect
   answer, `PostProcessor.correct` still changed nine distinct annotations across the sixteen
   corpora (556 before the first narrowing): a URL split into `<HOSTNAME><PATH>` (of 117 raw-line

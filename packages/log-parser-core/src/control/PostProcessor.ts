@@ -32,7 +32,6 @@ import {
 } from '../templating/PlaceholderLexicon.js';
 import { TemplateRegex } from '../templating/TemplateRegex.js';
 
-/** Options for {@link PostProcessor.correct}. */
 /** The whitespace-delimited token that contains `[offset, offset + length)`. */
 function tokenAt(template: string, offset: number, length: number): string {
   let start = offset;
@@ -47,6 +46,7 @@ function insideUrlToken(template: string, offset: number, length: number): boole
   return tokenAt(template, offset, length).includes('://');
 }
 
+/** Options for {@link PostProcessor.correct}. */
 export interface PostProcessorOptions {
   /** Placeholder vocabulary; unknown upper-case names are normalised to `<*>`. */
   readonly lexicon?: PlaceholderLexicon;
@@ -189,11 +189,15 @@ export class PostProcessor {
   private static applyDigitExclusion(template: string): string {
     return template.replace(/\S+/g, (token) => {
       if (token === '<*>' || token.startsWith('<')) return token;
-      // A bare numeric token is the only thing this rule can speak about. A token
-      // that starts with punctuation is a bracketed or keyed spelling — `(0/0),`,
-      // `(v001`, `=12345` — where the digits are part of the event's structure and
-      // the annotation keeps them (all 17 gold tokens DG fired on began with `(`).
-      if (!/^\d/.test(token)) return token;
+      // A bare numeric token is DG's business, and so is a token that already
+      // carries a placeholder wrapped in punctuation: HPC writes a component name
+      // as `\042alt0\042` and a model that answers `\042<*>\042` is carrying the
+      // representation noise around the value, which collapses to the bare `<*>`
+      // the annotation writes. A token that starts with punctuation and carries no
+      // placeholder is bracketed structure — `(0/0),`, `(v001`, `=12345` — where
+      // the digits are part of the event and the annotation keeps them (all 17 gold
+      // tokens DG fired on began with `(`).
+      if (!/^\d/.test(token) && !/[<>]/.test(token)) return token;
       return PostProcessor.excludeDigits(token) ? '<*>' : token;
     });
   }
@@ -308,6 +312,11 @@ export class PostProcessor {
       /(?<![\w>])[/\\][\w.\-/\\]*/g,
       (match, offset: number, whole: string) => {
         if (insideUrlToken(whole, offset, match.length)) return match;
+        // A backslash followed by digits is an octal escape (`\042`, the escaped
+        // quote HPC writes around component names), not a path. Reading it as
+        // `<PATH>` turned `\042<*>\042` into `<PATH><*>\042` and stopped DG from
+        // folding the wrapped wildcard.
+        if (match.startsWith('\\') && !/[A-Za-z]/.test(match)) return match;
         return match.length > 1 && /\w/.test(match) ? '<PATH>' : match;
       },
     );

@@ -579,6 +579,24 @@ describe('PostProcessor — a repair may not rewrite the shape the annotation ke
     expect(result.template).toBe(template);
   });
 
+  it('folds a placeholder wrapped in escaped punctuation into the bare wildcard', () => {
+    // HPC writes a component name as `\042alt0\042` (octal-escaped quotes) and the
+    // annotation keeps one wildcard for the whole component. A model that answers
+    // `\042<*>\042` carries the representation noise around the value; leaving it
+    // turns a correct template into a literal that matches nothing in the oracle
+    // (and costs HPC 12 lines, which the template-level PA/FTA amplify).
+    const template =
+      'Component State Change: Component \\042<*>\\042 is in the unavailable state (HWID=<*>)';
+    const samples = [
+      'Component State Change: Component \\042alt0\\042 is in the unavailable state (HWID=3180)',
+      'Component State Change: Component \\042SCSI-WWID:0100\\042 is in the unavailable state (HWID=1973)',
+    ];
+    const result = PostProcessor.correct(template, samples);
+    expect(result.template).toBe(
+      'Component State Change: Component <*> is in the unavailable state (HWID=<*>)',
+    );
+  });
+
   it('still excludes a bare digit-dominant token', () => {
     expect(PostProcessor.correct('port 8080 processed', []).template).toBe('port <*> processed');
     expect(PostProcessor.correct('code 123abc result', []).template).toBe('code <*> result');
