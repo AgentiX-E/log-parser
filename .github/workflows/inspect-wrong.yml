@@ -1,0 +1,57 @@
+name: Inspect Wrong Lines
+
+# Diagnostic dispatch, not a gate: runs one corpus through the chosen systems and
+# records every mismatching line plus the provider's raw answers, so a surprising
+# benchmark number can be traced to the model or the control plane.
+
+on:
+  workflow_dispatch:
+    inputs:
+      datasets:
+        description: 'Dataset selector (default HPC)'
+        default: 'HPC'
+        required: false
+      systems:
+        description: 'Comma-separated system ids'
+        default: 'engine+llm'
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: inspect-wrong-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  inspect:
+    name: Inspect mismatching lines
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+      - run: pnpm config set approve-builds true 2>/dev/null || true
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Run inspection
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
+        run: |
+          npx tsx benchmark/inspect-wrong.ts \
+            --datasets "${{ inputs.datasets || 'HPC' }}" \
+            --systems "${{ inputs.systems || 'engine+llm' }}" \
+            --out benchmark/results/inspect.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: inspect-wrong
+          path: benchmark/results/inspect.json
+          retention-days: 30
