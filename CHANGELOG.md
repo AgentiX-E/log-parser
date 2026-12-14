@@ -30,6 +30,23 @@
 
 ### Fixed
 
+- **An answer that was not asked about may not erase a name.** Three writes in the adoption
+  gate replaced a template with a broader one. HPC asks two questions about two events that
+  differ in one fan position — one writes `****`, one a number — and the numeric answer, which
+  was correct, also *matched* the `****` cluster; adoption widened that cluster onto it and 79
+  lines became the neighbour's event. Android is the same shape: `getTasks:` and
+  `getRunningAppProcesses:` are 5/6 identical, `decide` reads them as one event, and the merge
+  manufactured `<*>` out of two different literals, costing 118 lines the method name their
+  annotation keeps. A fourth write typed `java.net.NoRouteToHostException` as a host, because
+  `net` and `io` are real suffixes. Adoption now knows which clusters contributed a sample to
+  the answer, a cluster outside that set may only be adopted as a duplicate, a sibling's answer
+  may not open a token the masker refused to call a value, a merge may not invent a wildcard out
+  of two spellings, and a dotted name that continues with a capitalised segment is an identifier
+  chain. Ceiling 89.04% → **89.56% FTA**, 90.61% → **91.30% PA**, 96.36% → **97.07% GA**, with no
+  corpus below the engine on any of the five metrics. `verify-ceiling` compares all five now;
+  FTA alone passed every one of these defects.
+
+
 - **The control plane rewrote correct answers.** `PostProcessor.correct` runs eleven repair
   rules over every model answer before the per-cluster adoption gate; the rules were ported from
   LogBatcher, where they exist to fix an answer that does not describe its own lines. Applied to

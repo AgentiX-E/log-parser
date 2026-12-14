@@ -285,22 +285,25 @@ pnpm verify:ceiling        # fails when a perfect answer scores below no answer
 | System                    |   GA |  PA  |  PTA |  FTA | tokens |
 | ------------------------- | ---: | ---: | ---: | ---: | -----: |
 | log-parser (Drain only)   | 96.4 | 90.2 | 81.5 | 81.4 |      0 |
-| log-parser (hybrid, oracle) | 96.4 | 90.6 | 90.1 | **89.0** |  0 |
+| log-parser (hybrid, oracle) | 97.1 | 91.3 | 90.5 | **89.6** |  0 |
 
 The rows are zero-token, so the measurement runs on every push and costs nothing. What it
-buys is a bound no real run can give you: **89.0% is what this control plane can reach, and
+buys is a bound no real run can give you: **89.6% is what this control plane can reach, and
 81.4% is what it reaches with no model at all.** A model-driven run that lands between them
 is limited by its model; a run that lands *below* the engine is limited by the pipeline, and
 that is a defect no prompt can fix.
 
 That distinction earned its place here. The first measurement of this row read **64.6%**, not
-89.0%: the repair stage turned `<*>:<*>` into `<*>`, `uid=<*>` into `<*>`, and
+89.6%: the repair stage turned `<*>:<*>` into `<*>`, `uid=<*>` into `<*>`, and
 `NameSystem.addStoredBlock:` into `<HOSTNAME>`, so a perfect answer arrived at the adoption
 gate unrecognisable — 13,558 gold token positions across the corpora are written in the
 shapes it erased. With the repairs narrowed to what the evidence licenses, the ceiling moved
 **+24.4pp**, and `pnpm verify:ceiling` is now the check that keeps it there: it compares the
 ceiling against the engine per corpus as well as in the macro average, because HDFS fell from
-100% to 43% while the average stayed respectable.
+100% to 43% while the average stayed respectable. It compares all five metrics for the same
+reason, one round later: three writes in the adoption gate kept FTA *above* the engine while
+taking parsing accuracy *below* it on two corpora (see the next section), and an FTA-only gate
+called both of them a pass.
 
 > The row is not a system anyone can run — it consumes the answer key. It is a bound, and it
 > is published for the same reason an ablation is: a claim about what a mechanism is worth
@@ -352,20 +355,43 @@ system to about ±1.5pp of macro FTA, and per corpus to about ±7pp. Two consequ
 - every delta smaller than 3pp in this file needs a repeat before it is called a regression,
   including the ones in the ablation table below.
 
-### Two corpora where the answer key parses worse than the engine
+### When the ceiling lost on parsing accuracy, the gate was too narrow
 
-The ceiling is a bound, so it may only equal or exceed the engine — except on parsing accuracy
-it does not, on two corpora:
+The ceiling is a bound, so it may only equal or exceed the engine. On FTA it did, on all
+sixteen corpora. On parsing accuracy it did not, on two:
 
-| Corpus | engine PA | oracle PA | Δ | Reading |
-| ------ | --------: | --------: | ---: | ------- |
-| HPC    | 94.5 | 90.8 | −3.7 | a perfect answer scores lower |
-| Android| 85.1 | 81.7 | −3.4 | same, with grouping down 4.8pp |
+| Corpus | engine PA | oracle PA | Δ | engine GA | oracle GA | Δ |
+| ------ | --------: | --------: | ---: | --------: | --------: | ---: |
+| HPC    | 94.5 | 90.8 | −3.7 | 95.0 | 90.5 | −4.5 |
+| Android| 85.1 | 81.7 | −3.4 | 90.1 | 85.3 | −4.8 |
 
-Handing this pipeline the corpus's own annotation and getting a *worse* parse is a control-plane
-defect by construction: the model cannot be blamed for an answer that is correct by definition.
-It is also invisible in the macro average (+4.5pp) and in FTA (both corpora still gain), which
-is why it is recorded here as the next thing to fix rather than folded into a headline.
+Handing the pipeline the corpus's own annotation and getting a *worse* parse is a control-plane
+defect by construction — the answer is correct by definition — and the macro average hid it
+because both corpora still gained FTA. Three writes were responsible, all of them reachable
+only through the model path:
+
+- **An answer was applied to a cluster it was not asked about.** HPC's two fan-speed events
+  differ in one position (`****` against a number). Each was asked its own question and each
+  answer was correct; the numeric answer then *matched* the `****` cluster, and per-cluster
+  adoption widened that cluster onto it. Adoption now carries the set of clusters that
+  contributed a sample, and a cluster outside that set may only be adopted as a duplicate.
+- **A sibling's answer could open a token the masker refused to call a value.** `****` carries
+  no word character, so widening it is not a refinement but an erasure of the only literal that
+  separates the two events. A literal that *could* be a value (`ready`, `blk_7`) is still
+  widened by a sibling's answer — that is what refinement means.
+- **A merge manufactured a wildcard out of two different literals.** `getTasks:` and
+  `getRunningAppProcesses:` are 5/6 identical, so `decide` reads them as one event and the union
+  flattened both to `<*>`: 118 Android lines lost the method name their annotation keeps. A merge
+  may reconcile a value with a placeholder; two spellings are two events.
+
+A fourth defect was narrower and older: `java.net.NoRouteToHostException` and
+`java.io.IOException` were typed as hosts because `net` and `io` are real suffixes, so the repair
+erased a class name in 15 gold positions. A dotted name that continues with a capitalised segment
+is an identifier chain — no host is written that way.
+
+With the four narrowed, the ceiling reads **89.6% FTA / 91.3% PA / 97.1% GA**, no corpus below
+the engine on any of the five metrics, and `pnpm verify:ceiling` now compares all five: FTA alone
+passed every one of these defects.
 
 ## Ablation
 
