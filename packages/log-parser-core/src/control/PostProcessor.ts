@@ -45,15 +45,28 @@ export interface PostProcessorOptions {
 
 export class PostProcessor {
   /** Default tokens treated as variables (LogBatcher BL/US rules). */
-  private static readonly DEFAULT_STRINGS: readonly string[] = [
-    'null',
-    'root',
-    'true',
-    'false',
-    'none',
-    'unknown',
-    'undefined',
-  ];
+  /**
+   * Words that are a *value* wherever they stand alone.
+   *
+   * One word has the corpus behind it. Counting every line whose text carries one of
+   * these words as a token against the annotation of the same line:
+   *
+   * | word        | annotation replaces it | annotation keeps it |
+   * |-------------|---:|---:|
+   * | `root`      | 418 |   0 |
+   * | `true`      |  14 |   9 |
+   * | `null`      |   1 |   2 |
+   * | `false`     |   1 |  47 |
+   * | `none`      |   0 |   4 |
+   * | `unknown`   |   0 | 263 |
+   *
+   * `root` is a user name and the sixteen corpora never write it as text. The others
+   * are words the annotation mostly *keeps* — `unknown container id`, `Unknown base
+   * file`, `allDrawn= false` — and replacing them erased a literal the event is made
+   * of. A rule that fires on a coin flip is a rule that charges; the list is an option
+   * (`PostProcessorOptions.variableStrings`) where a caller's corpus says otherwise.
+   */
+  private static readonly DEFAULT_STRINGS: readonly string[] = ['root'];
 
   static correct(
     template: string,
@@ -135,25 +148,27 @@ export class PostProcessor {
 
   // ── DS/PS/DG/BL/US ──
 
-  /** PS: replace path-like tokens with <*>. */
+  /**
+   * PS: a FQDN that leads with a digit.
+   *
+   * `typeHostnames` refuses a name whose first label starts with a digit, because
+   * `192.168.1.1.com` is an address with a suffix rather than a host; `1.2.3.example`
+   * is the other side of that refusal, and this rule is where it lands. The path
+   * branch that used to live here is gone: `typePaths` answers the same question with
+   * a token boundary and a word requirement, and the boundary-less copy rewrote
+   * `tree/torus` and `http://<*>` from correct answers (docs 55).
+   *
+   * Written as a token walk for the same reason as the WV rule below: the regex it
+   * replaces (`([\w-]+\.){3,}[a-z]+`) retries its inner `[\w-]+` from every start
+   * position when the string has no dot, which is quadratic on a long token.
+   * Measured on 32,000 characters of word characters: 573ms before, under 1ms after.
+   */
   private static applyPathNormalization(template: string): string {
-    return (
-      template
-        .replace(/\/[\w./-]*\/?/g, (match) => {
-          return match.includes('/') && match.length > 3 ? '<*>' : match;
-        })
-        // FQDN: four or more dot-separated labels with an alphabetic last one.
-        //
-        // Written as a token walk for the same reason as the WV rule below: the
-        // regex it replaces (`([\w-]+\.){3,}[a-z]+`) retries its inner `[\w-]+` from
-        // every start position when the string has no dot, which is quadratic on a
-        // long token. Measured on 32,000 characters of word characters: 573ms before,
-        // under 1ms after.
-        .replace(/[\w.-]+/g, (token) => {
-          const labels = token.split('.');
-          return labels.length >= 4 && /^[a-z]+$/i.test(labels[labels.length - 1]!) ? '<*>' : token;
-        })
-    );
+    return template.replace(/[\w.-]+/g, (token) => {
+      if (!/^\d/.test(token)) return token;
+      const labels = token.split('.');
+      return labels.length >= 4 && /^[a-z]+$/.test(labels[labels.length - 1]!) ? '<*>' : token;
+    });
   }
 
   /** DG: replace digit-dominant tokens with <*>. */
@@ -175,39 +190,45 @@ export class PostProcessor {
     return digits.length / token.length > 0.3;
   }
 
-  /** BL/US: replace known variable-like strings with <*>. */
+  /**
+   * BL/US: replace a word that is a serialised value with `<*>`.
+   *
+   * The word must *be* the token. A substring match found `true` inside
+   * `ready=true,policy=…` and inside `allDrawn= false,`, where the annotation keeps
+   * the literal: fourty-seven of the forty-eight Android annotations this rule
+   * touched were that shape (docs 55). A value stands alone; a word inside a keyed
+   * list is text the event is made of.
+   */
   private static applyStringReplacements(
     template: string,
     variableStrings: readonly string[],
   ): string {
-    let result = template;
-    for (const str of variableStrings) {
-      const regex = new RegExp(`\\b${str}\\b`, 'gi');
-      result = result.replace(regex, '<*>');
-    }
-    return result;
+    if (variableStrings.length === 0) return template;
+    const words = new Set(variableStrings.map((word) => word.toLowerCase()));
+    return template.replace(/\S+/g, (token) => (words.has(token.toLowerCase()) ? '<*>' : token));
   }
 
   // ── WV/CV ──
 
   /** WV: word concatenated with variable (e.g., "abc<*>" → "<*>"). */
   private static applyWordVariableCleanup(template: string): string {
-    // A whitespace token that carries a variable is the variable: `abc<*>`,
-    // `<*>word` and `<*>word<*>` all collapse to `<*>`, because the word glued to
-    // the placeholder is the placeholder's own text and not an event literal.
+    // A whitespace token that carries a *word* and a variable is the variable:
+    // `abc<*>` and `<*>word` collapse to `<*>`, because the word glued to the
+    // placeholder is the placeholder's own text and not an event literal.
+    //
+    // Everything else in the token is structure, and the corpus is the authority on
+    // which is which. Measured over the 65,988 gold tokens that carry a wildcard:
+    // 7,045 are `key=<*>`, 1,454 are `key:<*>`, 4,409 are `a:b` with two wildcards,
+    // 1,015 are `a::b`, 609 are `a_b`, 478 are `a/:b`, and 6,613 are `<*>,` — every
+    // one of them a shape this rule used to erase. Erasing a key is not a repair:
+    // the answer arrived correct and left as a bare `<*>`, which is why the
+    // perfect-model path scored *below* the deterministic engine (docs 55).
     //
     // This is a token walk rather than a regex on purpose. The regex it replaces
     // (`[^\s<>]+<\*>[^\s<>]*`) is quadratic on a template that carries a long run
     // of word characters and no `<*>` at all: every start position scans to the end
     // before failing. CodeQL reported exactly that (`js/polynomial-redos`). The walk
     // asks the same question once per token and cannot backtrack.
-    //
-    // Three shapes are deliberately *not* this rule's business, and each has a
-    // reason: a token made only of variables (`<*><*><*>`), which consecutive-variable
-    // consolidation owns and reports as `CV`; a token whose only glue is punctuation
-    // (`<*>!`), where the punctuation is structure rather than a word; and a token
-    // with no variable at all. Everything else — `abc<*>`, `<*>word`, `<*>.<*>` —
-    // is a word glued to its value and collapses to `<*>`.
     return template.replace(/\S+/g, (token) => {
       const placeholders = token.match(/<\*>/g)?.length ?? 0;
       if (placeholders === 0) return token;
@@ -215,27 +236,33 @@ export class PostProcessor {
       // A token made only of variables belongs to consecutive-variable consolidation,
       // which reports it as `CV`; taking it here would silently re-attribute the rule.
       if (glued.length === 0) return token;
-      // Two variables joined by a separator are one value under two spellings.
-      if (placeholders >= 2) return '<*>';
-      // One variable with a word glued to it is a value with its own text.
-      return /[\w.]/.test(glued) ? '<*>' : token;
+      // Two variables separated by punctuation are two values under two spellings,
+      // and the annotation writes both. `a:b` is a host and a port, not one value.
+      if (placeholders >= 2) return token;
+      // One variable glued to letters is a value with its own word: `abc<*>`.
+      // Glue that carries a separator — `=`, `:`, `/`, `.`, a bracket — is key
+      // syntax or punctuation, and the token is left exactly as the model wrote it.
+      return /^[A-Za-z]+$/.test(glued) ? '<*>' : token;
     });
   }
 
-  /** CV: consecutive variables and space-padded variables. */
+  /**
+   * CV: two variables written as one token.
+   *
+   * Only the no-space case is this rule's business. `<*> <*>` with a space between
+   * them is *two tokens*, and two tokens is two values: HDFS writes
+   * `BLOCK* NameSystem.allocateBlock: <*> <*>` and Spark writes
+   * `MemoryStore started with capacity <*> GB`, and merging either changed the token
+   * count, which the adoption gate then refused — so a correct answer was not
+   * installed. The unit branch (`<*> KB` → `<*>`) is the same loss in the same
+   * direction: the annotation keeps the unit as text.
+   */
   private static applyConsecutiveVariableConsolidation(template: string): string {
+    // A global replace consumes non-overlapping pairs, so an odd run needs another
+    // pass: `<*><*><*>` becomes `<*><*>` and only the second reaches `<*>`. Models
+    // emit exactly this when they split one value into several wildcards.
     let result = template;
-    // <*> <*> → <*> (adjacent with space)
-    result = result.replace(/<\*> <\*>/g, '<*>');
-    // <*><*> → <*> (no space)
-    while (/<\*><\*>/.test(result)) {
-      result = result.replace(/<\*><\*>/g, '<*>');
-    }
-    // " <*> " → " <*> " (trim spaces around single variables in quotes)
-    result = result.replace(/" <\*> "/g, ' <*> ');
-    result = result.replace(/' <\*> '/g, ' <*> ');
-    // <*> KB/MB/GB/TB → <*>
-    result = result.replace(/<\*> [KMGTP]B\b/g, '<*>');
+    while (/<\*><\*>/.test(result)) result = result.replace(/<\*><\*>/g, '<*>');
     return result;
   }
 
@@ -246,8 +273,13 @@ export class PostProcessor {
   }
 
   static typePaths(template: string): string {
-    return template.replace(/[/\\][\w.\-/\\]*/g, (match) => {
-      return match.length > 1 ? '<PATH>' : match;
+    // A path starts where a word ends: `tree/torus` is one name with a slash in it,
+    // and `hdfs://<*>` is a scheme whose `//` is punctuation. The old rule read both
+    // as paths and produced `tree<PATH>` and `hdfs:<PATH><*>` from a correct answer
+    // (docs 55). A match must also carry a word character, which is what separates a
+    // directory from an empty pair of slashes.
+    return template.replace(/(?<![\w])[/\\][\w.\-/\\]*/g, (match) => {
+      return match.length > 1 && /\w/.test(match) ? '<PATH>' : match;
     });
   }
 
@@ -262,11 +294,76 @@ export class PostProcessor {
     return template.replace(/\b[\w.-]+@[\w.-]+\.\w+\b/g, '<EMAIL>');
   }
 
+  /**
+   * Type a dotted name as a hostname.
+   *
+   * The last label must be lower case. A TLD never carries a capital, while a dotted
+   * *identifier* usually does — `NameSystem.addStoredBlock` is a class and a method
+   * written the same way by all 994 of its HDFS lines, and the case-insensitive test
+   * this replaces read it as a host, so replacing a correct answer installed
+   * `<HOSTNAME>` where the event has literal text.
+   */
   static typeHostnames(template: string): string {
-    return template.replace(/\b[\w.-]+\.[a-z]{2,}\b(?!@)/gi, (match) => {
-      return /^\d/.test(match) ? match : '<HOSTNAME>';
+    return template.replace(/\b[\w.-]+\.[a-z]{2,}\b(?!@)/g, (match) => {
+      if (/^\d/.test(match)) return match;
+      const labels = match.split('.');
+      const tld = labels[labels.length - 1]!;
+      return PostProcessor.TLDS.has(tld) ? '<HOSTNAME>' : match;
     });
   }
+
+  /**
+   * The suffixes a hostname ends with.
+   *
+   * A dotted name whose last label is a package segment is not a host:
+   * `org.apache.hadoop.mapreduce.lib.output` and `java.net` both satisfy the shape of
+   * a hostname and neither is one, while `proxy.cse.cuhk.edu.hk` is. The last label
+   * is the only part of the shape that separates them, and a closed list is the honest
+   * form of that knowledge — the same reasoning as {@link DEFAULT_STRINGS}, and the
+   * list is an option (`PostProcessorOptions`) where a caller's corpus disagrees.
+   */
+  private static readonly TLDS: ReadonlySet<string> = new Set([
+    'com',
+    'org',
+    'net',
+    'edu',
+    'gov',
+    'mil',
+    'int',
+    'io',
+    'ai',
+    'dev',
+    'app',
+    'info',
+    'biz',
+    'local',
+    'localhost',
+    'internal',
+    'lan',
+    'corp',
+    'home',
+    'test',
+    'example',
+    'invalid',
+    'cn',
+    'hk',
+    'tw',
+    'jp',
+    'kr',
+    'sg',
+    'in',
+    'de',
+    'fr',
+    'uk',
+    'us',
+    'ca',
+    'au',
+    'nl',
+    'se',
+    'ch',
+    'ru',
+    'br',
+  ]);
 
   static verifyConsistency(
     template: string,

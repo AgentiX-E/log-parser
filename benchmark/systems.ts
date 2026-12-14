@@ -41,6 +41,7 @@ import {
   type ControlSwitches,
   type ControlTuning,
 } from '@agentix-e/log-parser-core';
+import { OracleProvider } from './oracle.js';
 import {
   DEFAULT_MASKING_INSTRUCTIONS,
   TemplateMiner,
@@ -150,6 +151,14 @@ export function ablate(
 export interface SystemOptions {
   /** Provider used by the hybrid systems; without one they degrade to `engine`. */
   readonly provider?: ILLMProvider;
+  /**
+   * Provider built per corpus, for a system whose answers depend on the corpus.
+   *
+   * Only the oracle uses it, and it is an option rather than a second system
+   * constructor so that the oracle run and the hybrid run differ in the words the
+   * model says and in nothing else.
+   */
+  readonly providerFor?: (corpus: BenchmarkCorpus) => ILLMProvider;
   /** Hard spend ceiling per dataset, applied to the control plane. */
   readonly budget?: PipelineBudget;
   /**
@@ -315,10 +324,11 @@ export function engineSystem(
     id,
     label,
     family,
-    model: options.provider?.modelId,
+    model: options.provider?.modelId ?? (options.providerFor ? 'oracle' : undefined),
     async run(corpus: BenchmarkCorpus): Promise<ParseRunResult> {
+      const provider = options.providerFor?.(corpus) ?? options.provider;
       const pipeline = new LogParserPipeline({
-        llmProvider: options.provider,
+        llmProvider: provider,
         drain: {
           ...drainConfigFor(corpus.name),
           absorbClosingBracket: options.absorbClosingBracket ?? true,
@@ -379,7 +389,7 @@ export function engineSystem(
       });
 
       pipeline.parseBatch(corpus.lines);
-      if (options.provider) await pipeline.flush();
+      if (provider) await pipeline.flush();
 
       return { templates: rematch(pipeline, corpus), usage: usageOf(pipeline) };
     },
@@ -406,6 +416,7 @@ export const SYSTEM_IDS = [
   'engine-no-word-vocabulary',
   'engine+literal-variance',
   'engine+llm',
+  'engine+oracle',
 ] as const;
 
 /** An ablation definition: the switch turned off and how to name it. */
@@ -709,6 +720,17 @@ export function buildSystems(
               eventSeparation: { ...options.eventSeparation, alternativeText: false },
             },
           ),
+        );
+        break;
+      case 'engine+oracle':
+        // The ceiling of any model-driven path through the shipped control plane:
+        // the same pipeline, answered by the corpus's own annotation. See
+        // `benchmark/oracle.ts` for what the number can and cannot mean.
+        systems.push(
+          engineSystem('engine+oracle', 'log-parser (hybrid, oracle)', 'hybrid', FULL_SWITCHES, {
+            ...options,
+            providerFor: (corpus) => new OracleProvider(corpus),
+          }),
         );
         break;
       case 'engine+llm':

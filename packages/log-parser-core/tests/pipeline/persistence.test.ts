@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { LogParserPipeline } from '../../src/pipeline/LogParserPipeline.js';
+import { BatchEchoProvider } from '../support/referenceProvider.js';
 
 describe('LogParserPipeline Persistence', () => {
   const LOGS = [
@@ -92,6 +93,29 @@ describe('LogParserPipeline Persistence', () => {
     ] as const) {
       expect(after[key], key).toBe(before[key]);
     }
+  });
+
+  it('round-trips the cost it reports', async () => {
+    // `costPerThousandLinesUsd` is read from the ledger, and the ledger persists
+    // aggregates while dropping per-call records. Restoring therefore has to price
+    // from aggregates alone — and the only mix an aggregate knows is the global one.
+    // Reading a model's share of the global total as its completion share priced a
+    // restored ledger's tokens entirely at the input rate, so a service that
+    // restarted reported roughly half the spend it had actually incurred.
+    const pricing = { 'reference/unison': { inputPerMillion: 1, outputPerMillion: 4 } };
+    const pipeline = new LogParserPipeline({ llmProvider: new BatchEchoProvider(), pricing });
+    pipeline.parseBatch(LOGS);
+    await pipeline.flush();
+    await pipeline.flush();
+
+    const before = pipeline.stats.costPerThousandLinesUsd;
+    expect(before).toBeGreaterThan(0);
+
+    const restored = LogParserPipeline.deserialize(pipeline.serializeState(), {
+      llmProvider: new BatchEchoProvider(),
+      pricing,
+    });
+    expect(restored.stats.costPerThousandLinesUsd).toBeCloseTo(before!, 9);
   });
 
   it('deserialize with empty JSON creates fresh pipeline', () => {

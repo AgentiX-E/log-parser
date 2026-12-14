@@ -163,14 +163,13 @@ export class TokenLedger {
   /** Cost in USD, or `null` when any used model has no price entry. */
   estimatedCostUsd(): number | null {
     let cost = 0;
-    for (const [modelId, usage] of this.byModel) {
+    for (const modelId of this.byModel.keys()) {
       const price = this.pricing[modelId];
       if (!price) return null;
       const records = this.aggregateForModel(modelId);
       cost +=
         (records.promptTokens / 1_000_000) * price.inputPerMillion +
         (records.completionTokens / 1_000_000) * price.outputPerMillion;
-      void usage;
     }
     return cost;
   }
@@ -196,11 +195,15 @@ export class TokenLedger {
     const totals = this.byModel.get(modelId)!;
     const observed = promptTokens + completionTokens;
     if (observed === 0) {
+      // No record survives for this model — which is the state of *every* model in a
+      // ledger restored from a snapshot, because aggregates are what persists. The
+      // global prompt/completion split is still known, and it is the only defensible
+      // estimate of one model's split: the model's share of the global total is how
+      // busy it was, not how much it wrote. Reading it as a mix prices every
+      // restored token at the input rate, which under-reports `deepseek-chat` by
+      // roughly half on a mixed workload (0.27/M input against 1.1/M output).
       const global = this.prompts + this.completions;
-      // Nothing about the mix is known when the global totals are absent (a state
-      // file written before they were tracked), so assume an even split instead
-      // of attributing every token to the cheaper or dearer side.
-      const share = global === 0 ? 0.5 : totals.tokens / global;
+      const share = global === 0 ? 0.5 : this.prompts / global;
       return { promptTokens: totals.tokens * share, completionTokens: totals.tokens * (1 - share) };
     }
     if (observed >= totals.tokens) return { promptTokens, completionTokens };

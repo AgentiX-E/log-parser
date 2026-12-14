@@ -4,6 +4,22 @@
 
 ### Fixed
 
+- **The control plane rewrote correct answers.** `PostProcessor.correct` runs eleven repair
+  rules over every model answer before the per-cluster adoption gate; the rules were ported from
+  LogBatcher, where they exist to fix an answer that does not describe its own lines. Applied to
+  one that does, a repair can only make it different, and the difference was measured: `<*>:<*>`
+  became `<*>` (4,409 gold token positions write the pair), `uid=<*>` became `<*>` (7,045 write the
+  keyed form), `NameSystem.addStoredBlock:` became `<HOSTNAME>`, `tree/torus` became
+  `tree<PATH>`, and `allDrawn= false` became `allDrawn= <*>`. The perfect-model ceiling — the
+  shipped pipeline answered with the corpus's own annotation — read **64.6% FTA against the
+  engine's 81.4%**, so no model could beat no model. Each rule is now narrowed to what the
+  evidence licenses: a word-glue only when the glue is letters (`abc<*>`), never two variables in
+  one token, a hostname only when its last label is a lower-case TLD, a path only at a token
+  boundary, two tokens are never merged into one, and the variable vocabulary is the one word the
+  sixteen corpora agree on (`root`, replaced 418 times and kept none). The ceiling reads **89.0%
+  FTA / 90.6% PA / 96.4% GA**, +24.4pp, and `benchmark/verify-ceiling.ts` now fails CI whenever a
+  perfect answer scores below no answer on any corpus.
+
 - **A value rule took the line's own bracket with it.** `URI` claims everything after a scheme,
   and its span ran to the end of the token, so Hadoop's `Default file system [hdfs://host:9000]`
   became `[hdfs://<URI>` — a template *shorter* than every line it stands for. A template that

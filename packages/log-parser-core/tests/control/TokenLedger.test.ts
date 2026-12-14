@@ -216,6 +216,47 @@ describe('TokenLedger — eviction and restore', () => {
     expect(ledger.estimatedCostUsd()).toBeCloseTo(0.00015, 10);
   });
 
+  it('keeps the prompt/completion split across a round-trip', () => {
+    // The ledger is persisted by the pipeline snapshot, so a restarted process
+    // reports a cost from aggregates alone. Reading the model's *share of the global
+    // total* as its completion share prices every restored token as input: for
+    // `deepseek-chat` that is 0.27/M against 1.1/M, i.e. a cost under-reported by
+    // roughly half on a mixed workload.
+    const ledger = new TokenLedger(1000, { 'test/model': PRICE });
+    ledger.record({
+      modelId: 'test/model',
+      tier: 'batch',
+      promptTokens: 10,
+      completionTokens: 5,
+    });
+    const before = ledger.estimatedCostUsd();
+
+    const restored = new TokenLedger(1000, { 'test/model': PRICE });
+    restored.restore(ledger.toJSON());
+
+    expect(restored.totals.promptTokens).toBe(10);
+    expect(restored.totals.completionTokens).toBe(5);
+    // 10 at 1/M plus 5 at 2/M = 0.00001 + 0.00001.
+    expect(restored.estimatedCostUsd()).toBeCloseTo(0.00002, 12);
+    expect(restored.estimatedCostUsd()).toBeCloseTo(before!, 12);
+  });
+
+  it('prices a model whose records were evicted from the aggregate mix', () => {
+    // Two models and a buffer that only holds the newest record. The evicted model's
+    // own mix is gone, but the *global* mix is not, and it is the only defensible
+    // estimate: the model's share of the global total is a popularity figure, not a
+    // prompt/completion ratio. Both models are 50/50 here, so prorating by the global
+    // mix reproduces the true cost exactly while prorating by share does not.
+    const ledger = new TokenLedger(1, { small: PRICE, large: PRICE });
+    ledger.record({ modelId: 'small', tier: 'batch', promptTokens: 50, completionTokens: 50 });
+    for (let i = 0; i < 3; i++) {
+      ledger.record({ modelId: 'large', tier: 'batch', promptTokens: 50, completionTokens: 50 });
+    }
+
+    // 200 prompt at 1/M plus 200 completion at 2/M = 0.0002 + 0.0004.
+    expect(ledger.estimatedCostUsd()).toBeCloseTo(0.0006, 12);
+  });
+
   it('reports null cost when a used model has no price', () => {
     const ledger = new TokenLedger();
     ledger.record({

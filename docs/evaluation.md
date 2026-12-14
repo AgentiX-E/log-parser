@@ -269,6 +269,43 @@ Token counts come from the provider's own usage report, normalised across SDK ve
 total-only report is split rather than treated as output-only). A model without a price
 entry reports `null` instead of a guess.
 
+## The ceiling of the model-driven path
+
+A hybrid score is the product of two things a single number cannot separate: *what the model
+said*, and *what the pipeline did with it*. `engine+oracle` measures the second alone. The
+system runs the shipped control plane — partitioning, sampling, packing, post-processing,
+per-cluster adoption, review — and answers every extraction question with the corpus's own
+annotation, so the model is perfect by construction:
+
+```bash
+pnpm benchmark:ceiling     # writes benchmark/results/ceiling.json
+pnpm verify:ceiling        # fails when a perfect answer scores below no answer
+```
+
+| System                    |   GA |  PA  |  PTA |  FTA | tokens |
+| ------------------------- | ---: | ---: | ---: | ---: | -----: |
+| log-parser (Drain only)   | 96.4 | 90.2 | 81.5 | 81.4 |      0 |
+| log-parser (hybrid, oracle) | 96.4 | 90.6 | 90.1 | **89.0** |  0 |
+
+The rows are zero-token, so the measurement runs on every push and costs nothing. What it
+buys is a bound no real run can give you: **89.0% is what this control plane can reach, and
+81.4% is what it reaches with no model at all.** A model-driven run that lands between them
+is limited by its model; a run that lands *below* the engine is limited by the pipeline, and
+that is a defect no prompt can fix.
+
+That distinction earned its place here. The first measurement of this row read **64.6%**, not
+89.0%: the repair stage turned `<*>:<*>` into `<*>`, `uid=<*>` into `<*>`, and
+`NameSystem.addStoredBlock:` into `<HOSTNAME>`, so a perfect answer arrived at the adoption
+gate unrecognisable — 13,558 gold token positions across the corpora are written in the
+shapes it erased. With the repairs narrowed to what the evidence licenses, the ceiling moved
+**+24.4pp**, and `pnpm verify:ceiling` is now the check that keeps it there: it compares the
+ceiling against the engine per corpus as well as in the macro average, because HDFS fell from
+100% to 43% while the average stayed respectable.
+
+> The row is not a system anyone can run — it consumes the answer key. It is a bound, and it
+> is published for the same reason an ablation is: a claim about what a mechanism is worth
+> needs a measurement that would have failed if the mechanism were broken.
+
 ## Ablation
 
 `benchmark/systems.ts` defines one system per mechanism state, and `benchmark/ablation.ts`

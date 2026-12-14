@@ -108,6 +108,21 @@ jobs:
       - name: Published figures match the run
         run: pnpm verify:numbers
 
+      # The ceiling of the model-driven path, for zero tokens: the same pipeline
+      # answered by the corpus's own annotation. If a perfect answer scores below the
+      # engine, the install path is rewriting or refusing answers it should have taken,
+      # and no model can help — which is exactly what it did before docs 55.
+      - name: Control-plane ceiling
+        run: |
+          npx tsx benchmark/loghub-benchmark.ts \
+            --datasets all \
+            --systems engine,engine+oracle \
+            --out benchmark/results/ceiling.json \
+            --md benchmark/results/ceiling.md
+
+      - name: A perfect answer must not score below no answer
+        run: npx tsx benchmark/verify-ceiling.ts --json benchmark/results/ceiling.json
+
       # Zero-token, six seconds, sixteen corpora: every masking rule is justified
       # by measurement, so the measurement runs before merge rather than after a
       # regression is reported by a user.
