@@ -229,10 +229,10 @@ other two tiers had already missed.
 of clusters whose template reads one position differently — `storage.BlockManagerMasterEndpoint:`
 against `BlockManagerMasterEndpoint:`, `MB` against `GB` — so the line was accepted at insert time by
 similarity and then refused by the template it joined. The honest repair is to stop claiming that
-position, and it was built and measured: `engine-no-literal-variance` is the engine with the repair
-on, and it takes Spark's first 300,000 lines from 7,244 unmatched to **0** — while costing the
-benchmark **GA 96.36 → 91.0, PA 89.90 → 85.7, FTA 81.29 → 80.2**, because rewriting a cluster's
-template resegments the corpus through the data plane's prefix tree. A truth gain that buys a
+position, and it was built and measured: `engine+literal-variance` is the engine with the repair on,
+and it takes Spark's first 300,000 lines from 7,244 unmatched to **0** — while costing the benchmark
+**GA 96.36 → 90.96, PA 89.90 → 85.36, FTA 81.29 → 80.13**, because rewriting a cluster's template
+resegments the corpus through the data plane's prefix tree. A truth gain that buys a
 grouping loss is not a trade this engine makes, so the stage ships off and the defect is recorded as
 one that belongs at insert time — in the merge decision that let the line in — rather than as a
 post-hoc rewrite.

@@ -389,7 +389,7 @@ export const SYSTEM_IDS = [
   'engine-no-witness',
   'engine-no-bracket-frame',
   'engine-no-word-vocabulary',
-  'engine-no-literal-variance',
+  'engine+literal-variance',
   'engine+llm',
 ] as const;
 
@@ -508,17 +508,19 @@ export function buildSystems(
           ),
         );
         break;
-      case 'engine-no-literal-variance':
-        // The variance ablation: the engine minus the reading that a position its own
-        // members spell differently is a value. Without it a cluster keeps a literal its
-        // members contradict, and `match()` answers `null` for lines the pipeline parsed.
+      case 'engine+literal-variance':
+        // The one ablation that *adds* a mechanism: the engine read a position its own
+        // members spell differently as a value. Without it a cluster keeps a literal its
+        // members contradict and `match()` answers `null` for lines the pipeline parsed —
+        // 33,947 of Spark's 16 million. It is priced rather than shipped because the
+        // repair rewrites a cluster's template, and the rewrite resegments the corpus.
         systems.push(
           engineSystem(
-            'engine-no-literal-variance',
-            'log-parser (literal claimed)',
+            'engine+literal-variance',
+            'log-parser (+ literal variance)',
             'deterministic',
             FULL_SWITCHES,
-            { ...options, widenLiterals: false },
+            { ...options, widenLiterals: true },
           ),
         );
         break;

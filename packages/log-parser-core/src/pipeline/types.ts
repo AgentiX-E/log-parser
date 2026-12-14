@@ -251,9 +251,10 @@ export interface PipelineLayerConfig {
      * stage already uses.
      *
      * Shipped **off**: the repairs are honest and they cost the benchmark 5.4pp of GA,
-     * 4.2pp of PA and 1.1pp of FTA, because rewriting a cluster's template resegments the
-     * corpus through the data plane's prefix tree. `engine-no-literal-variance` keeps the
-     * measurement running in CI, and doc 47 records why the fix belongs upstream.
+     * 4.5pp of PA and 1.2pp of FTA, because rewriting a cluster's template resegments the
+     * corpus through the data plane's prefix tree. `engine+literal-variance` is the one
+     * ablation that adds a mechanism rather than removing one, and it keeps the price a
+     * measurement in CI; doc 47 records why the fix belongs upstream.
      *
      * `quorum` is how many members must dissent before a position stops being literal:
      * one sighting is a line that may be corrupt, two are a field.
@@ -425,7 +426,7 @@ export function defaultPipelineConfig(): PipelineLayerConfig {
       // OFF by default, and the reason is measured rather than assumed: reading the
       // divergent position as a value repairs every line the template denied (Spark's
       // 7,244 unmatched lines in the first 300,000 read 0), and costs the benchmark
-      // 5.4pp of GA, 4.2pp of PA and 1.1pp of FTA — the stage rewrites a cluster's
+      // 5.4pp of GA, 4.5pp of PA and 1.2pp of FTA — the stage rewrites a cluster's
       // template, and the rewrites resegment the corpus. A truth gain that buys a
       // grouping loss is not a trade this engine makes; the repair belongs at insert
       // time, where the line is placed in the first place (doc 47).

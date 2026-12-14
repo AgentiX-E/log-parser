@@ -28,10 +28,11 @@
   against `BlockManagerMasterEndpoint:`, `MB` against `GB` — and that line is then refused by the
   template it belongs to. On the full Spark log that is **33,947 lines of 16,075,117**. Reading the
   divergent position as a value repairs every one of them (Spark's first 300,000 lines go from 7,244
-  unmatched to 0) and costs the benchmark **GA 96.36 → 91.0, PA 89.90 → 85.7, FTA 81.29 → 80.2**,
+  unmatched to 0) and costs the benchmark **GA 96.36 → 90.96, PA 89.90 → 85.36, FTA 81.29 → 80.13**,
   because rewriting a cluster's template resegments the corpus through the data plane's prefix tree.
-  The stage ships off; `engine-no-literal-variance` keeps the measurement in CI; the repair belongs
-  at insert time — in the merge decision that admitted the line — not in a post-hoc rewrite.
+  The stage ships off, and `engine+literal-variance` is the one ablation here that *adds* a mechanism
+  rather than removing one: it keeps the price a measurement in CI instead of a paragraph. The repair
+  belongs at insert time — in the merge decision that admitted the line — not in a post-hoc rewrite.
 
 ### Added
 
