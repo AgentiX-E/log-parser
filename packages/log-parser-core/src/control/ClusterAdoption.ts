@@ -125,6 +125,43 @@ export function isWidening(
 }
 
 /**
+ * Would this proposal open a token the data plane refused to treat as a value?
+ *
+ * Narrower than {@link isWidening} in exactly one place, and the place is measured.
+ * HPC carries two events that differ in the fourth fan position: one writes `****`,
+ * the other a number. Each was asked its own question and each was answered
+ * correctly; then the numeric answer — `(<*> <*> <*> <*> <*> <*>)` — matched the
+ * `****` cluster too, and widening it there turned 79 correctly parsed lines into
+ * the neighbour's event.
+ *
+ * What separates `****` from a value is the pipeline's own judgement, not a new
+ * heuristic: the masking chain looks at `****` and declines, because a token with no
+ * word character in it carries no value. An answer about a *different* cluster has
+ * no standing to overrule that. A literal that could be a value (`ready`, `blk_7`)
+ * is still widened by a sibling's answer, which is what refinement means.
+ */
+export function opensSymbolicToken(
+  proposed: string,
+  current: string,
+  lexicon: PlaceholderLexicon = DEFAULT_PLACEHOLDER_LEXICON,
+): boolean {
+  const next = proposed.trim().split(/\s+/).filter(Boolean);
+  const before = current.trim().split(/\s+/).filter(Boolean);
+  if (next.length !== before.length) return false;
+  for (let index = 0; index < next.length; index++) {
+    const token = before[index]!;
+    if (
+      !isPlaceholder(token, lexicon) &&
+      !/[\p{L}\p{N}]/u.test(token) &&
+      isPlaceholder(next[index]!, lexicon)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Clusters a template may be adopted into.
  *
  * A cluster qualifies only when **every** member the pipeline recorded is
@@ -144,26 +181,37 @@ export function isWidening(
  *   members. A chain that emits its own names (`<BLOCK_ID>`) must be compiled
  *   with the matching lexicon, otherwise its placeholders read as literal text
  *   and every answer is refused.
+ * @param askedClusters - Clusters that contributed a sample to this answer. When
+ *   omitted, every cluster is treated as askable (the pre-provenance rule); when
+ *   given, a cluster outside it may only be adopted as a duplicate — see
+ *   {@link opensSymbolicToken}.
  * @returns Cluster ids the template may be written into, in input order.
  */
 export function selectAdoptionTargets(
   template: string,
   evidence: readonly ClusterEvidence[],
   lexicon?: PlaceholderLexicon,
+  askedClusters?: readonly number[],
 ): number[] {
   const trimmed = template.trim();
   if (trimmed.length === 0) return [];
 
   const matches = PostProcessor.compile(trimmed, lexicon);
   const targets: number[] = [];
+  const asked = askedClusters === undefined ? undefined : new Set(askedClusters);
 
   for (const cluster of evidence) {
     if (cluster.members.length === 0) continue;
-    if (
-      cluster.currentTemplate !== undefined &&
-      !isWidening(trimmed, cluster.currentTemplate, lexicon)
-    ) {
-      continue;
+    if (cluster.currentTemplate !== undefined) {
+      // A cluster whose own samples produced this answer may be widened: the model
+      // saw a line from it, so "this literal is a value" is evidence it can give.
+      // A cluster that only *matched* the answer has given no such evidence, and the
+      // one thing that must not happen to it is losing a literal it already holds.
+      const sampled = asked === undefined || asked.has(cluster.clusterId);
+      const allowed = sampled
+        ? isWidening(trimmed, cluster.currentTemplate, lexicon)
+        : !opensSymbolicToken(trimmed, cluster.currentTemplate, lexicon);
+      if (!allowed) continue;
     }
     if (cluster.members.every((member) => matches(member))) targets.push(cluster.clusterId);
   }

@@ -304,7 +304,7 @@ export class PostProcessor {
    * `<HOSTNAME>` where the event has literal text.
    */
   static typeHostnames(template: string): string {
-    return template.replace(/\b[\w.-]+\.[a-z]{2,}\b(?!@)/g, (match) => {
+    return template.replace(/\b[\w.-]+\.[a-z]{2,}\b(?!@)(?!\.[A-Z])/g, (match) => {
       if (/^\d/.test(match)) return match;
       const labels = match.split('.');
       const tld = labels[labels.length - 1]!;

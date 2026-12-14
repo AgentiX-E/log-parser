@@ -16,6 +16,7 @@ import {
   collidesWithEvent,
   isPlaceholder,
   selectAdoptionTargets,
+  opensSymbolicToken,
   type ClusterEvidence,
   type EventShape,
 } from '../control/ClusterAdoption.js';
@@ -966,6 +967,15 @@ export class LogParserPipeline {
     // that can answer the question: does the answer account for this cluster's
     // lines?
     const evidence = this.adoptionEvidence(partition);
+    // Which clusters this answer was actually asked about. The samples are the
+    // question: a cluster that contributed one may have its template widened, and a
+    // cluster that merely matched the answer may not lose a literal to it.
+    const sampleSet = new Set(samples);
+    const asked: number[] = [];
+    for (const event of partition) {
+      if (event.clusterId !== undefined && sampleSet.has(event.logMessage))
+        asked.push(event.clusterId);
+    }
 
     // An answer can be installed two ways: it describes clusters it can prove it
     // covers (insert), or it belongs to an event the registry already holds
@@ -976,7 +986,9 @@ export class LogParserPipeline {
     const decision = this.registry.decide(corrected.template);
     const merge = decision.action === 'merge' ? decision.target : undefined;
     const widening =
-      merge === undefined ? undefined : this.widenOntoEvent(merge, corrected.template, evidence);
+      merge === undefined
+        ? undefined
+        : this.widenOntoEvent(merge, corrected.template, evidence, asked);
     // A merge the evidence does not license is not a merge. Leaving the partition
     // exactly as Drain built it is the measured baseline; installing a template
     // that does not describe these lines is worse than installing nothing.
@@ -1064,6 +1076,7 @@ export class LogParserPipeline {
     target: RegisteredTemplate,
     candidate: string,
     evidence: readonly ClusterEvidence[],
+    asked: readonly number[] = [],
   ): { template: string; targets: number[] } | undefined {
     const targetTokens = this.drain.tokenize(target.typedTemplate);
     const candidateTokens = this.drain.tokenize(candidate);
@@ -1072,19 +1085,37 @@ export class LogParserPipeline {
     // Keep the more specific placeholder: `<NUM>` and `85` reconcile to `<NUM>`,
     // which covers the literal without matching the text `<NUM>` cannot. Only a
     // literal meeting a placeholder genuinely widens the match set.
+    //
+    // Two *different* literals are not a widening, they are two events. The union
+    // used to manufacture a wildcard there, and Android paid for it: `getTasks:` and
+    // `getRunningAppProcesses:` differ only in their first token, so every merge
+    // between them flattened both to `<*>` and 118 lines lost the method name their
+    // annotation keeps. A merge may reconcile a value with a placeholder; it may not
+    // invent one out of two spellings.
+    let conflictingLiterals = false;
     const mergedTokens = targetTokens.map((token, index) => {
       const other = candidateTokens[index]!;
       if (token === other) return token;
       if (isPlaceholder(token, this.lexicon)) return token;
       if (isPlaceholder(other, this.lexicon)) return other;
+      conflictingLiterals = true;
       return '<*>';
     });
+    if (conflictingLiterals) return undefined;
     // No early return when the union equals the registered template. "Nothing
     // widened" reads like a no-op, but the write still happens: the candidate's
     // clusters are re-pointed at this template, so a sibling event that the
     // template happens to match is swallowed exactly as if the text had widened.
     const template = mergedTokens.join(' ');
-    const targets = selectAdoptionTargets(template, evidence, this.lexicon);
+    // The merge target is written whether or not it is among the targets, so the
+    // literal rule applies to it first. HPC: the `****` event and its numeric
+    // neighbour differ in one position and are 5/6 identical, which `decide` reads as
+    // one event; merging the neighbour's answer here erased `****` and cost 79 lines.
+    const targetAsked = asked.includes(target.clusterId);
+    if (!targetAsked && opensSymbolicToken(template, target.typedTemplate, this.lexicon)) {
+      return undefined;
+    }
+    const targets = selectAdoptionTargets(template, evidence, this.lexicon, asked);
     if (evidence.length > 0 && targets.length === 0) return undefined;
 
     const inside = new Set<number>([target.clusterId, ...targets]);

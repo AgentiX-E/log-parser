@@ -67,7 +67,71 @@ describe('compareCeiling', () => {
     );
     expect(verdict.deltaPp).toBeGreaterThan(0);
     expect(verdict.failures).toHaveLength(1);
-    expect(verdict.failures[0]).toMatch(/A: ceiling 40\.00% is below the engine's 43\.00%/);
+    expect(verdict.failures[0]).toMatch(/A: FTA ceiling 40\.00% is below the engine's 43\.00%/);
+  });
+
+  it('fails when a perfect answer parses worse than the engine on one corpus', () => {
+    // HPC and Android, before the adoption gate was narrowed: FTA rose while PA fell,
+    // because a broad answer replaced a narrower event. An FTA-only gate passed both.
+    const verdict = compareCeiling({
+      systems: [
+        {
+          system: 'engine',
+          macro: { fta: 0.81, ga: 0.96, pa: 0.9 },
+          datasets: [{ dataset: 'HPC', metrics: { fta: 0.787, ga: 0.95, pa: 0.945 } }],
+        },
+        {
+          system: 'engine+oracle',
+          macro: { fta: 0.894, ga: 0.97, pa: 0.913 },
+          datasets: [{ dataset: 'HPC', metrics: { fta: 0.817, ga: 0.95, pa: 0.908 } }],
+        },
+      ],
+    });
+    expect(verdict.failures).toHaveLength(1);
+    expect(verdict.failures[0]).toBe("HPC: PA ceiling 90.80% is below the engine's 94.50%");
+  });
+
+  it('fails when another metric is below in the macro average', () => {
+    const verdict = compareCeiling({
+      systems: [
+        {
+          system: 'engine',
+          macro: { fta: 0.81, ga: 0.963, pa: 0.902 },
+          datasets: [{ dataset: 'A', metrics: { fta: 0.81, ga: 0.963, pa: 0.902 } }],
+        },
+        {
+          system: 'engine+oracle',
+          macro: { fta: 0.89, ga: 0.96, pa: 0.93 },
+          datasets: [{ dataset: 'A', metrics: { fta: 0.89, ga: 0.96, pa: 0.93 } }],
+        },
+      ],
+    });
+    // Both levels are named: the average says "the path lost grouping", the row says
+    // which corpus to open.
+    expect(verdict.failures).toEqual([
+      "macro GA ceiling 96.00% is below the engine's 96.30%",
+      "A: GA ceiling 96.00% is below the engine's 96.30%",
+    ]);
+  });
+
+  it('compares a metric only when both rows carry it', () => {
+    // Fixtures written before the gate read five metrics carry FTA alone; the gate
+    // must not invent a failure out of a missing number.
+    const verdict = compareCeiling({
+      systems: [
+        {
+          system: 'engine',
+          macro: { fta: 0.8 },
+          datasets: [{ dataset: 'A', metrics: { fta: 0.8 } }],
+        },
+        {
+          system: 'engine+oracle',
+          macro: { fta: 0.9 },
+          datasets: [{ dataset: 'A', metrics: { fta: 0.9 } }],
+        },
+      ],
+    });
+    expect(verdict.failures).toEqual([]);
   });
 
   it('names a corpus the engine row does not carry', () => {

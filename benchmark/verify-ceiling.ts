@@ -24,16 +24,34 @@
 
 import { readFile } from 'node:fs/promises';
 
+/** The metrics the gate compares. A perfect answer may not lose on any of them. */
+export const CEILING_METRICS = ['ga', 'pa', 'pta', 'rta', 'fta'] as const;
+
+/** One metric the gate compares. */
+export type CeilingMetric = (typeof CEILING_METRICS)[number];
+
+/** Display name per metric, so a failure names what it measured. */
+const METRIC_LABEL: Readonly<Record<CeilingMetric, string>> = {
+  ga: 'GA',
+  pa: 'PA',
+  pta: 'PTA',
+  rta: 'RTA',
+  fta: 'FTA',
+};
+
+/** Metrics, all optional but FTA: a fixture that predates this may carry only FTA. */
+type MetricRow = { readonly fta: number } & Partial<Record<Exclude<CeilingMetric, 'fta'>, number>>;
+
 /** One corpus's row, as much of it as the ceiling needs. */
 export interface CeilingCorpusRow {
   readonly dataset: string;
-  readonly metrics: { readonly fta: number };
+  readonly metrics: MetricRow;
 }
 
 /** One system's row, as much of it as the ceiling needs. */
 export interface CeilingSystemRow {
   readonly system: string;
-  readonly macro: { readonly fta: number; readonly ga: number; readonly pa: number };
+  readonly macro: MetricRow;
   readonly datasets: readonly CeilingCorpusRow[];
 }
 
@@ -59,6 +77,12 @@ const TOLERANCE = 1e-9;
  * Both are reported because they fail differently: a macro average hides one corpus,
  * and the defect this exists for took HDFS from 100% to 43% while the average stayed
  * above Proxifier's. A gate that only read the average would have missed it.
+ *
+ * All five metrics are compared, not FTA alone. The two defects this gate found were
+ * invisible in FTA — on HPC and Android a perfect answer scored *higher* FTA while
+ * parsing and grouping came out worse than the engine, because a broad answer was
+ * adopted over a narrower event (docs 56). A gate is only as wide as the question it
+ * asks.
  */
 export function compareCeiling(artefact: CeilingArtefact): CeilingVerdict {
   const engine = artefact.systems.find((row) => row.system === 'engine');
@@ -71,25 +95,37 @@ export function compareCeiling(artefact: CeilingArtefact): CeilingVerdict {
   }
 
   const failures: string[] = [];
-  if (ceiling.macro.fta + TOLERANCE < engine.macro.fta) {
-    failures.push(
-      `macro FTA ceiling ${(ceiling.macro.fta * 100).toFixed(2)}% is below the engine's ` +
-        `${(engine.macro.fta * 100).toFixed(2)}%`,
-    );
+  const percent = (value: number): string => (value * 100).toFixed(2);
+
+  for (const metric of CEILING_METRICS) {
+    const before = engine.macro[metric];
+    const after = ceiling.macro[metric];
+    if (before === undefined || after === undefined) continue;
+    if (after + TOLERANCE < before) {
+      failures.push(
+        `macro ${METRIC_LABEL[metric]} ceiling ${percent(after)}% is below the engine's ` +
+          `${percent(before)}%`,
+      );
+    }
   }
 
-  const byDataset = new Map(engine.datasets.map((row) => [row.dataset, row.metrics.fta]));
+  const byDataset = new Map(engine.datasets.map((row) => [row.dataset, row.metrics]));
   for (const row of ceiling.datasets) {
     const baseline = byDataset.get(row.dataset);
     if (baseline === undefined) {
       failures.push(`${row.dataset}: engine row is missing, so the ceiling cannot be compared`);
       continue;
     }
-    if (row.metrics.fta + TOLERANCE < baseline) {
-      failures.push(
-        `${row.dataset}: ceiling ${(row.metrics.fta * 100).toFixed(2)}% is below the engine's ` +
-          `${(baseline * 100).toFixed(2)}%`,
-      );
+    for (const metric of CEILING_METRICS) {
+      const before = baseline[metric];
+      const after = row.metrics[metric];
+      if (before === undefined || after === undefined) continue;
+      if (after + TOLERANCE < before) {
+        failures.push(
+          `${row.dataset}: ${METRIC_LABEL[metric]} ceiling ${percent(after)}% is below the ` +
+            `engine's ${percent(before)}%`,
+        );
+      }
     }
   }
 
@@ -103,7 +139,8 @@ export function compareCeiling(artefact: CeilingArtefact): CeilingVerdict {
 
 /** One line a human can read: the three macro metrics, ceiling against engine. */
 export function describeCeiling(verdict: CeilingVerdict): string {
-  const percent = (value: number): string => (value * 100).toFixed(2);
+  const percent = (value: number | undefined): string =>
+    value === undefined ? 'n/a' : (value * 100).toFixed(2);
   const sign = verdict.deltaPp >= 0 ? '+' : '';
   return (
     `ceiling: oracle FTA ${percent(verdict.ceiling.macro.fta)}% vs engine ` +

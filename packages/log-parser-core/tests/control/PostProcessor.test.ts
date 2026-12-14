@@ -266,6 +266,47 @@ describe('PostProcessor', () => {
       );
     });
 
+    /**
+     * A package prefix is not a host, even when a package segment is spelled like a
+     * top-level domain.
+     *
+     * `java.net.NoRouteToHostException` and `java.io.IOException` are the two shapes
+     * that survived the `name.tld` test: `net` and `io` are real TLDs, so the prefix
+     * `java.net` — a name ending in a lower-case label — read as a host and the answer
+     * lost its class name (15 gold positions across Hadoop and Zookeeper). A dotted
+     * name that continues with a capitalised segment is an identifier chain, and the
+     * capital is the evidence: no host is written that way.
+     */
+    it('leaves a package prefix alone when a class name continues it', () => {
+      const ex =
+        'Task: <*> - exited : java.net.NoRouteToHostException: No Route to Host from MININT-<*>/<*> to <*>:<*> failed';
+      const samples = [
+        'Task: 1 - exited : java.net.NoRouteToHostException: No Route to Host from MININT-1/10.0.0.1 to 10.0.0.2:50010 failed',
+        'Task: 2 - exited : java.net.NoRouteToHostException: No Route to Host from MININT-2/10.0.0.3 to 10.0.0.4:50010 failed',
+      ];
+      const result = PostProcessor.correct(ex, samples);
+      expect(result.template).toBe(ex);
+      expect(result.template).not.toContain('<HOSTNAME>.NoRouteToHostException');
+    });
+
+    it('leaves a dotted name alone when its last label is not a suffix', () => {
+      // The closed TLD list is the other half of the rule: `org.apache.hadoop...`
+      // ends in a package segment, and `foo.zz` is not a host either.
+      const samples = ['mode foo.zz selected', 'mode foo.zz reselected'];
+      const result = PostProcessor.correct('mode foo.zz selected', samples);
+      expect(result.template).toBe('mode foo.zz selected');
+      expect(result.template).not.toContain('<HOSTNAME>');
+    });
+
+    it('still types a host that ends the token', () => {
+      const samples = [
+        'connecting to proxy.cse.cuhk.edu.hk now',
+        'connecting to proxy.cse.cuhk.edu.hk again',
+      ];
+      const result = PostProcessor.correct('connecting to proxy.cse.cuhk.edu.hk now', samples);
+      expect(result.template).toBe('connecting to <HOSTNAME> now');
+    });
+
     it('should collapse a word glued to a variable through WV', () => {
       // The rule the WV stage exists for, kept: a word and a value written without a
       // separator are one value under two spellings.

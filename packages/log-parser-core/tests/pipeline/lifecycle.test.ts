@@ -26,11 +26,14 @@ async function settle(pipeline: LogParserPipeline): Promise<void> {
 }
 
 describe('template refinement across batches', () => {
-  it('widens a known event instead of creating a second one', async () => {
-    // One line per batch, so each batch yields its own template and the second
-    // has to be reconciled against the first. `simTh` is raised above the
-    // similarity of the two events so that Drain hands the second one to the
-    // control plane instead of absorbing it silently.
+  it('keeps two spellings of one position apart instead of merging them', async () => {
+    // `simTh` is raised above the similarity of the two lines so Drain hands the
+    // second one to the control plane instead of absorbing it silently. Each line is
+    // its own cluster, so each answer is a sample of one and keeps its last token
+    // literal — and two different literals in one position are two events. The merge
+    // that used to run here manufactured a wildcard out of them, which is what cost
+    // Android 118 lines: `getTasks:` and `getRunningAppProcesses:` were flattened to
+    // `<*>` and the method name their annotation keeps disappeared (docs 56).
     const pipeline = new LogParserPipeline({
       llmProvider: new LongestCommonPrefixProvider(),
       layers: {
@@ -41,36 +44,16 @@ describe('template refinement across batches', () => {
 
     pipeline.parse(EVENT_A);
     await settle(pipeline);
-    const afterFirst = pipeline.registry.size;
-    expect(afterFirst).toBe(1);
-
-    pipeline.parse(EVENT_B);
-    await settle(pipeline);
-
-    // Same event: the registry must hold one template, widened to a wildcard.
     expect(pipeline.registry.size).toBe(1);
-    const [entry] = pipeline.registry.templates;
-    expect(entry!.abstractTemplate).toBe('alpha node beta gamma delta epsilon zeta <*>');
-  });
 
-  it('converges later parses of the widened event onto one event id', async () => {
-    const pipeline = new LogParserPipeline({
-      llmProvider: new LongestCommonPrefixProvider(),
-      layers: {
-        dataPlane: { drain: { simTh: 0.95 } },
-        controlPlane: { batch: { maxSize: 1 } },
-      },
-    });
-
-    const first = pipeline.parse(EVENT_A);
-    await settle(pipeline);
-    // The result for this parse is issued before the control plane runs, so it
-    // still carries the provisional cluster; the alias applies from then on.
     pipeline.parse(EVENT_B);
     await settle(pipeline);
 
-    expect(pipeline.parse(EVENT_B).templateId).toBe(first.templateId);
-    expect(pipeline.parse(EVENT_A).templateId).toBe(first.templateId);
+    const templates = pipeline.registry.templates.map((entry) => entry.abstractTemplate);
+    expect(templates).toContain(EVENT_A);
+    expect(templates).not.toContain('alpha node beta gamma delta epsilon zeta <*>');
+    // The second event keeps its own text, so its id is its own as well.
+    expect(pipeline.match(EVENT_B)?.template).toBe(EVENT_B);
   });
 });
 

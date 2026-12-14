@@ -244,3 +244,53 @@ describe('collidesWithEvent', () => {
     });
   });
 });
+
+describe('selectAdoptionTargets — provenance', () => {
+  // HPC asks two questions about two events that differ in one position: one writes
+  // `****` there and one writes a number. Both answers were correct, and both were
+  // adopted — but the second answer (`<*> <*> <*> <*> <*> <*>`) also *matched* the
+  // first cluster, whose own answer had just kept `****` literal, and widening it
+  // erased the distinction: 79 lines read as one event. The partition was a
+  // similarity guess; the samples were not.
+  const fans = [
+    {
+      clusterId: 18,
+      members: ['Fan speeds ( 3552 3534 3375 **** 3515 3479 )'],
+      currentTemplate: 'Fan speeds ( <NUM> <NUM> <NUM> **** <NUM> <NUM> )',
+    },
+    {
+      clusterId: 19,
+      members: ['Fan speeds ( 3552 3534 3375 4245 3515 3479 )'],
+      currentTemplate: 'Fan speeds ( <NUM> <NUM> <NUM> <NUM> <NUM> <NUM> )',
+    },
+  ];
+
+  it('never widens a literal of a cluster the answer was not asked about', () => {
+    expect(
+      selectAdoptionTargets('Fan speeds ( <*> <*> <*> <*> <*> <*> )', fans, undefined, [19]),
+    ).toEqual([19]);
+  });
+
+  it('still widens the cluster the answer was asked about', () => {
+    expect(
+      selectAdoptionTargets('Fan speeds ( <*> <*> <*> <*> <*> <*> )', fans, undefined, [19]),
+    ).toContain(19);
+  });
+
+  it('adopts an unsampled duplicate whose placeholders already cover the position', () => {
+    // A sibling event spelled with a typed placeholder is the same event; refusing it
+    // would cost grouping accuracy for nothing.
+    const duplicates = [
+      { clusterId: 1, members: ['disk read 10 bytes'], currentTemplate: 'disk read <NUM> bytes' },
+      { clusterId: 2, members: ['disk read 20 bytes'], currentTemplate: 'disk read <*> bytes' },
+    ];
+    // Input order, like every other case here: the list is evidence-ordered, not a ranking.
+    expect(selectAdoptionTargets('disk read <*> bytes', duplicates, undefined, [2])).toEqual([
+      1, 2,
+    ]);
+  });
+
+  it('keeps the pre-provenance rule when no sample is named', () => {
+    expect(selectAdoptionTargets('Fan speeds ( <*> <*> <*> <*> <*> <*> )', fans)).toEqual([18, 19]);
+  });
+});
