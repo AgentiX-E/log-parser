@@ -4,6 +4,18 @@
 
 ### Added
 
+- **A published contract for mining text that is not a log, with an executable proof.** The
+  engine's data plane has never known what a log line is — it tokenises, masks values and
+  clusters the rest — but nothing user-facing said so, and nothing ran on non-log input. The
+  new guide (`docs/generic-text.md`) states the six promises that make it a *general* repeated-
+  line miner (one template per shape, no template without shared text, the shape keeps its
+  words, every line answered, idempotent memory, zero tokens), says what is *not* promised,
+  and works through a CSV export, a stack frame and an HTTP request line. Its assertions are
+  executed by CI (`examples/generic-text.mjs`, wired into `pnpm example`), so the page cannot
+  drift from the engine. `MaskingInstruction` and `AbstractMaskingInstruction` are re-exported
+  from the core package: a caller who writes a chain for their own syntax should not have to
+  add `@agentix-e/drain-ts` to their manifest to name its element type.
+
 - **A `Qualifier::name` pair is two tokens, and the qualifier is a value when it carries a digit.**
   `::` is a separator the masking chain did not know, so `AirPort_Brcm43xx::syncPowerState` arrived
   at every value rule as one token, matched none of them, and kept a class name that Mac's

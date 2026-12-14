@@ -64,8 +64,10 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 | [Classification and aggregation](./docs/classification-and-aggregation.md) | severity, categories, windowing, anomaly hooks                      |
 | [Evaluation](./docs/evaluation.md)                                         | metric definitions, corpora, ablation, cost arithmetic              |
 | [Architecture](./docs/architecture.md)                                     | how the planes fit together, invariants, extension points           |
+| [Any repeated line](./docs/generic-text.md)                                | mining non-log text: records, stack frames, request lines, chains   |
 | [Glossary](./docs/glossary.md)                                             | the vocabulary                                                      |
 | [`examples/end-to-end.mjs`](./examples/end-to-end.mjs)                     | parse → classify → aggregate in one runnable file, asserted in CI   |
+| [`examples/generic-text.mjs`](./examples/generic-text.mjs)                 | four text corpora and a custom chain, asserted in CI                |
 
 ## Packages
 

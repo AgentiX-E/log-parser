@@ -61,6 +61,15 @@ export {
   DECIMAL_MASK,
   NUM_MASK,
 } from './masking/EnhancedMasking.js';
+/**
+ * The element a custom masking chain is written from.
+ *
+ * Re-exported because a caller who needs a chain for their own syntax must not have to add
+ * `@agentix-e/drain-ts` to their manifest to name its type: the package that reads the chain
+ * is the package that owns the contract. See `docs/generic-text.md`.
+ */
+export { MaskingInstruction } from '@agentix-e/drain-ts';
+export type { AbstractMaskingInstruction } from '@agentix-e/drain-ts';
 
 // ── Classifier ──
 export {

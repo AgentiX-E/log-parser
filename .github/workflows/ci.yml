@@ -38,7 +38,8 @@ jobs:
       - run: pnpm test:benchmark
       - run: pnpm lint
       - run: pnpm format:check
-      # The published API is the one the example uses, so an example that stops running
-      # is a breaking change whether or not the types still compile.
+      # The published API is the one the examples use, so an example that stops running
+      # is a breaking change whether or not the types still compile. `generic-text` is also
+      # the contract that this engine mines *any* repeated line, not only log lines.
       - run: pnpm example
       - run: pnpm test:coverage

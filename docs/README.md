@@ -11,6 +11,7 @@ windowed counts, with a measured accuracy and a known cost".
 | Understand what a template is and why grouping and parsing are different problems | [Concepts](./concepts.md)                                             | [Architecture](./architecture.md)   |
 | Add an LLM without losing control of spend                                        | [LLM integration](./llm-integration.md)                               | [Configuration](./configuration.md) |
 | Classify severity/category and aggregate counts per window                        | [Classification and aggregation](./classification-and-aggregation.md) | [Concepts](./concepts.md)           |
+| Mine text that is not a log (records, stack frames, request lines)                | [Any repeated line](./generic-text.md)                                | [Configuration](./configuration.md) |
 | Reproduce or challenge the accuracy numbers                                       | [Evaluation](./evaluation.md)                                         | [Concepts](./concepts.md)           |
 | Look up a term                                                                    | [Glossary](./glossary.md)                                             | —                                   |
 
