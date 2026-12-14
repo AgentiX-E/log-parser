@@ -306,6 +306,14 @@ ceiling against the engine per corpus as well as in the macro average, because H
 > is published for the same reason an ablation is: a claim about what a mechanism is worth
 > needs a measurement that would have failed if the mechanism were broken.
 
+The bound is not only an artefact of a perfect model. On the four corpora that carry the
+hardest annotation conventions (HDFS, Hadoop, Spark, Proxifier), a real run with
+`deepseek-chat` reads **80.9% FTA / 85.3% PA at 6,504 tokens per 1,000 lines**, against the
+engine's 82.6% / 87.2% at zero tokens — and against **71.9% / 77.0%** for the same run
+before the repairs were narrowed. Narrowing them moved the real model **+9.0pp of FTA** for
+0.4% fewer tokens, which is what the ceiling row predicts and what the control plane is now
+held to.
+
 ## Ablation
 
 `benchmark/systems.ts` defines one system per mechanism state, and `benchmark/ablation.ts`
