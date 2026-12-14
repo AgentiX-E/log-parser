@@ -355,6 +355,18 @@ system to about ±1.5pp of macro FTA, and per corpus to about ±7pp. Two consequ
 - every delta smaller than 3pp in this file needs a repeat before it is called a regression,
   including the ones in the ablation table below.
 
+### The repeat protocol
+
+`pnpm benchmark:repeat` runs one commit N times and reports the median with the observed
+half-range `(max − min) / 2`. On `34516f4` with `deepseek-chat`, three runs read macro FTA
+half-range **0.50pp** (PA 0.20, PTA 0.50, RTA 0.50), per-corpus worst **3.6pp (HDFS)** and
+**3.1pp (Windows)**, and 9 of 16 corpora bit-identical across all three. The hybrid reads
+**79.0% [78.2–79.2]** against the engine's 81.4% [81.4–81.4] at 13,179 tokens/1k and about
+$0.20 per run — 2.4pp behind, beyond the 0.50pp noise band, and 2.0pp behind LILAC. A later
+post-processor fix keeps the closing punctuation of a digit token (`boot (command <*>)`);
+the same HPC corpus moves 62.4 → 75.3, and a full run on `2c8dc68` reads **79.2% FTA /
+87.1% PA / 96.2% GA** at 13,360 tokens per 1k lines, within 0.2pp of the three-run median.
+
 ### When the ceiling lost on parsing accuracy, the gate was too narrow
 
 The ceiling is a bound, so it may only equal or exceed the engine. On FTA it did, on all
