@@ -88,22 +88,25 @@ function score(pipeline: LogParserPipeline, lines: readonly string[], oracle: re
 }
 
 describe('template review', () => {
-  it('repairs a constant that the miss pass could not see', async () => {
+  it('refuses to widen a constant word the masking chain does not read as a value', async () => {
     const provider = new LexiconProvider();
     const pipeline = new LogParserPipeline({ llmProvider: provider });
 
     pipeline.parseBatch(LINES);
     await pipeline.flush();
 
-    // The miss pass produced `user root logged in`: every sample agrees, so unison
-    // keeps `root`. The review pass sees the same template as a hint and knows the
-    // word is a user name.
+    // Every sample agrees on `checkout`, and the masking chain leaves the word
+    // alone. The review pass still asks its question — the hint travels — but the
+    // adopted answer may not trade that literal for a wildcard: on the four corpora
+    // where the hybrid used to lose, review answers of this shape widened boolean
+    // words and event names and cost 6.9pp FTA on Mac and 10.8pp on Android.
+    expect(provider.hints.some((hint) => hint !== undefined)).toBe(true);
     expect(pipeline.match('request routed to checkout service')?.template).toBe(
-      'request routed to <*> service',
+      'request routed to checkout service',
     );
-    expect(pipeline.stats.reviewAccepted).toBe(1);
+    expect(pipeline.stats.reviewAccepted).toBe(0);
     expect(pipeline.stats.reviewedTemplates).toBeGreaterThanOrEqual(1);
-    expect(score(pipeline, LINES, ORACLE).pa).toBe(1);
+    expect(score(pipeline, LINES, ORACLE).pa).toBeLessThan(1);
   });
 
   it('sends the current template with each reviewed group', async () => {

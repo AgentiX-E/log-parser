@@ -85,7 +85,45 @@ export function isAtLeastAsGeneralToken(
   lexicon: PlaceholderLexicon = DEFAULT_PLACEHOLDER_LEXICON,
 ): boolean {
   if (proposed === current) return true;
-  return tokenPattern(proposed, lexicon).test(current);
+  return tokenPattern(proposed, lexicon).test(concreteWitness(current, lexicon));
+}
+
+/**
+ * A concrete token that stands for every token the template token matches.
+ *
+ * Testing the proposed pattern against the *template* text let `\S+` consume the
+ * placeholder's own angle brackets: `<*>>.` matched `<*>.` by reading `<*` as the
+ * value and the closing `>` as the literal, so a narrower proposal passed as a
+ * widening (`<ISBindingImageDescriptor: <*>>.` over `<*>.`, 20 Mac lines). One
+ * private-use character per placeholder cannot be mistaken for literal syntax, so
+ * the test asks whether the proposal still covers the skeleton of the token in
+ * force instead of whether it happens to match the placeholder's spelling.
+ */
+function concreteWitness(token: string, lexicon: PlaceholderLexicon): string {
+  if (!token.includes('<')) return token;
+  let result = '';
+  let index = 0;
+  while (index < token.length) {
+    const open = token.indexOf('<', index);
+    if (open < 0) {
+      result += token.slice(index);
+      break;
+    }
+    const close = token.indexOf('>', open);
+    if (close < 0) {
+      result += token.slice(index);
+      break;
+    }
+    const candidate = token.slice(open, close + 1);
+    if (!lexicon.isPlaceholderToken(candidate)) {
+      result += token.slice(index, open + 1);
+      index = open + 1;
+      continue;
+    }
+    result += token.slice(index, open) + '\uE000';
+    index = close + 1;
+  }
+  return result;
 }
 
 /**
@@ -114,14 +152,52 @@ export function isWidening(
   proposed: string,
   current: string,
   lexicon: PlaceholderLexicon = DEFAULT_PLACEHOLDER_LEXICON,
+  isValueLiteral?: (literal: string) => boolean,
 ): boolean {
   const next = proposed.trim().split(/\s+/).filter(Boolean);
   const before = current.trim().split(/\s+/).filter(Boolean);
   if (next.length !== before.length) return false;
   for (let index = 0; index < next.length; index++) {
-    if (!isAtLeastAsGeneralToken(next[index]!, before[index]!, lexicon)) return false;
+    const token = next[index]!;
+    const previous = before[index]!;
+    if (!isAtLeastAsGeneralToken(token, previous, lexicon)) return false;
+    if (token === previous || isValueLiteral === undefined) continue;
+    for (const literal of erasedLiterals(previous, token, lexicon)) {
+      if (!isValueLiteral(literal)) return false;
+    }
   }
   return true;
+}
+
+/**
+ * Literal text a widening proposal erases from one token.
+ *
+ * A token is a mix of literal segments and placeholders. Splitting the token in
+ * force at its placeholders yields the segments that carry text; any segment the
+ * proposed token no longer writes literally is being traded for a placeholder, and
+ * the replacement is only as good as the evidence that the segment is a value.
+ */
+function erasedLiterals(token: string, proposed: string, lexicon: PlaceholderLexicon): string[] {
+  const literals: string[] = [];
+  let start = 0;
+  let index = 0;
+  while (index < token.length) {
+    const open = token.indexOf('<', index);
+    if (open < 0) break;
+    const close = token.indexOf('>', open);
+    if (close < 0) break;
+    const candidate = token.slice(open, close + 1);
+    if (!lexicon.isPlaceholderToken(candidate)) {
+      // A literal angle run is text, not a placeholder; keep scanning past its `<`.
+      index = open + 1;
+      continue;
+    }
+    if (open > start) literals.push(token.slice(start, open));
+    start = close + 1;
+    index = close + 1;
+  }
+  if (start < token.length) literals.push(token.slice(start));
+  return literals.filter((literal) => literal.length > 0 && !proposed.includes(literal));
 }
 
 /**
@@ -192,6 +268,7 @@ export function selectAdoptionTargets(
   evidence: readonly ClusterEvidence[],
   lexicon?: PlaceholderLexicon,
   askedClusters?: readonly number[],
+  isValueLiteral?: (literal: string) => boolean,
 ): number[] {
   const trimmed = template.trim();
   if (trimmed.length === 0) return [];
@@ -209,7 +286,7 @@ export function selectAdoptionTargets(
       // one thing that must not happen to it is losing a literal it already holds.
       const sampled = asked === undefined || asked.has(cluster.clusterId);
       const allowed = sampled
-        ? isWidening(trimmed, cluster.currentTemplate, lexicon)
+        ? isWidening(trimmed, cluster.currentTemplate, lexicon, isValueLiteral)
         : !opensSymbolicToken(trimmed, cluster.currentTemplate, lexicon);
       if (!allowed) continue;
     }

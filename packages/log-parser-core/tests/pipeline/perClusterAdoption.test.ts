@@ -109,17 +109,20 @@ describe('LogParserPipeline — per-cluster adoption', () => {
     );
   });
 
-  it('unifies both clusters when the answer covers both', async () => {
+  it('refuses to unify two clusters by erasing a literal word the masker leaves alone', async () => {
+    // The answer covers both clusters — every member matches it — but the only
+    // thing it changes is `sda`/`sdb`, which the masking chain does not read as a
+    // value. Measured on the four corpora where the hybrid used to lose, this is
+    // the shape that cost the most: boolean words and event names were widened
+    // into `<*>` and the annotation keeps them literal.
     const pipeline = buildPipeline('disk read <*> bytes from <*>');
     pipeline.parseBatch([...A_LINES, ...B_LINES]);
     await pipeline.flush();
 
-    expect(pipeline.stats.adoptedClusters).toBe(2);
-    expect(pipeline.stats.refusedClusters).toBe(0);
-    // A template adopted by both clusters unifies them into one event on purpose:
-    // that is the LILAC refinement case, and it is what makes FTA rise.
+    expect(pipeline.stats.adoptedClusters).toBe(0);
+    expect(pipeline.stats.refusedClusters).toBe(2);
     expect(pipeline.match('disk read 3 bytes from sdb')?.abstractTemplate).toBe(
-      'disk read <*> bytes from <*>',
+      'disk read <*> bytes from sdb',
     );
   });
 
@@ -136,6 +139,44 @@ describe('LogParserPipeline — per-cluster adoption', () => {
     expect(pipeline.match('disk read 3 bytes from sdb')?.abstractTemplate).toBe(
       'disk read <*> bytes from sdb',
     );
+  });
+
+  it('refuses to widen a literal word the masking chain leaves alone', async () => {
+    const lines = Array.from(
+      { length: 6 },
+      (_unused, index) => `updateDimmedActivatedHideSensitive overlap:false seq ${index}`,
+    );
+    // The model answers with the boolean widened to a wildcard. The masking
+    // chain does not read `false` as a value, so the adoption gate refuses it and
+    // the cluster keeps the literal its annotation carries.
+    const pipeline = buildPipeline('updateDimmedActivatedHideSensitive overlap:<*> seq <*>', 0.9);
+    pipeline.parseBatch(lines);
+    await pipeline.flush();
+
+    expect(pipeline.stats.adoptedClusters).toBe(0);
+    expect(pipeline.match(lines[0]!)?.abstractTemplate).toBe(
+      'updateDimmedActivatedHideSensitive overlap:false seq <*>',
+    );
+  });
+
+  it('accepts a widening of a literal the masking chain reads as a value', async () => {
+    const lines = Array.from({ length: 6 }, () => 'worker listening on port 12345');
+    const pipeline = buildPipeline('worker listening on port <*>', 0.9);
+    pipeline.parseBatch(lines);
+    await pipeline.flush();
+
+    expect(pipeline.stats.adoptedClusters).toBe(1);
+    expect(pipeline.match(lines[0]!)?.abstractTemplate).toBe('worker listening on port <*>');
+  });
+
+  it('accepts widening a digit-bearing literal the masker declines', async () => {
+    const lines = Array.from({ length: 6 }, () => 'release v2. ready');
+    const pipeline = buildPipeline('release <*> ready', 0.9);
+    pipeline.parseBatch(lines);
+    await pipeline.flush();
+
+    expect(pipeline.stats.adoptedClusters).toBe(1);
+    expect(pipeline.match(lines[0]!)?.abstractTemplate).toBe('release <*> ready');
   });
 
   it('counts nothing when there is no provider', () => {

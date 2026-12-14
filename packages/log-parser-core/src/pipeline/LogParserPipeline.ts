@@ -967,6 +967,7 @@ export class LogParserPipeline {
     // that can answer the question: does the answer account for this cluster's
     // lines?
     const evidence = this.adoptionEvidence(partition);
+    const literalGate = this.maskerTreatsAsValue;
     // Which clusters this answer was actually asked about. The samples are the
     // question: a cluster that contributed one may have its template widened, and a
     // cluster that merely matched the answer may not lose a literal to it.
@@ -988,7 +989,7 @@ export class LogParserPipeline {
     const widening =
       merge === undefined
         ? undefined
-        : this.widenOntoEvent(merge, corrected.template, evidence, asked);
+        : this.widenOntoEvent(merge, corrected.template, evidence, asked, literalGate);
     // A merge the evidence does not license is not a merge. Leaving the partition
     // exactly as Drain built it is the measured baseline; installing a template
     // that does not describe these lines is worse than installing nothing.
@@ -1003,7 +1004,7 @@ export class LogParserPipeline {
         ? widening.targets
         : evidence.length === 0
           ? []
-          : selectAdoptionTargets(template, evidence, this.lexicon);
+          : selectAdoptionTargets(template, evidence, this.lexicon, asked, literalGate);
     const adopted = evidence.length === 0 ? 1 : targets.length;
     this.refusedClusters += evidence.length === 0 ? 0 : evidence.length - targets.length;
     // Nothing here can receive this template. For a merge that is the honest
@@ -1077,6 +1078,7 @@ export class LogParserPipeline {
     candidate: string,
     evidence: readonly ClusterEvidence[],
     asked: readonly number[] = [],
+    isValueLiteral?: (literal: string) => boolean,
   ): { template: string; targets: number[] } | undefined {
     const targetTokens = this.drain.tokenize(target.typedTemplate);
     const candidateTokens = this.drain.tokenize(candidate);
@@ -1115,7 +1117,7 @@ export class LogParserPipeline {
     if (!targetAsked && opensSymbolicToken(template, target.typedTemplate, this.lexicon)) {
       return undefined;
     }
-    const targets = selectAdoptionTargets(template, evidence, this.lexicon, asked);
+    const targets = selectAdoptionTargets(template, evidence, this.lexicon, asked, isValueLiteral);
     if (evidence.length > 0 && targets.length === 0) return undefined;
 
     const inside = new Set<number>([target.clusterId, ...targets]);
@@ -1130,6 +1132,26 @@ export class LogParserPipeline {
 
     return { template, targets };
   }
+
+  /**
+   * May a model answer widen this literal into a placeholder?
+   *
+   * Two deterministic licences: the masking chain reads the literal as a value
+   * (`12345` -> `<NUM>`, `10.0.0.1` -> `<IP>`), or the literal carries a digit
+   * (`v2.`, `16K`, `0x7f...`), which annotations also treat as values.
+   *
+   * Without this bound, recorded model answers widened boolean words and event
+   * names on the four corpora where the hybrid loses — `overlap:false` became
+   * `overlap:<*>` on 52 lines, `com.apple.<*>` lost its prefix, and `Ending
+   * TrustedInstaller initialization.` became `<*> TrustedInstaller <*>.`. The
+   * digit licence keeps the rare numeric spelling the masker declines, and the
+   * ceiling with the gate reads 85.5% FTA against 82.6% for the masker-only bound.
+   */
+  private readonly maskerTreatsAsValue = (literal: string): boolean => {
+    const masked = this.drain.maskedTokens(literal);
+    if (masked.length > 0 && masked.join(' ') !== literal) return true;
+    return /\d/.test(literal);
+  };
 
   /**
    * Recorded members per cluster in a partition.
@@ -2231,6 +2253,8 @@ export class LogParserPipeline {
           },
         ],
         this.lexicon,
+        undefined,
+        this.maskerTreatsAsValue,
       );
       if (!supported.includes(candidate.clusterId)) {
         this.reviewUnsupported++;

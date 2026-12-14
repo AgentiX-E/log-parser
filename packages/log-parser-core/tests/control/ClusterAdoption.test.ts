@@ -12,6 +12,7 @@ import { DEFAULT_PLACEHOLDER_LEXICON } from '../../src/templating/PlaceholderLex
 import {
   collidesWithEvent,
   isWidening,
+  opensSymbolicToken,
   selectAdoptionTargets,
 } from '../../src/control/ClusterAdoption.js';
 
@@ -104,6 +105,36 @@ describe('widening-only adoption', () => {
     expect(isWidening('a 7 c', 'a <*> c')).toBe(false);
     expect(isWidening('a <*> 7', 'a <*> c')).toBe(false);
     expect(isWidening('a <*> c', 'a 7 c')).toBe(true);
+  });
+
+  it('refuses a token that adds literal text after a placeholder', () => {
+    // The generality test matched the proposal's pattern against the current
+    // template token as if it were concrete text: `<\S+>` consumed the `<` of
+    // `<*>` so `<*>>.` appeared to cover `<*>.`, though it is narrower.
+    expect(
+      isWidening(
+        'descriptor <ISBindingImageDescriptor: <*>>.',
+        'descriptor <ISBindingImageDescriptor: <*>.',
+      ),
+    ).toBe(false);
+  });
+
+  it('refuses to widen a literal the masking chain does not read as a value', () => {
+    const isValue = (literal: string): boolean => literal === '12345';
+    expect(isWidening('overlap:<*>', 'overlap:false', undefined, isValue)).toBe(false);
+    expect(isWidening('port <*>', 'port 12345', undefined, isValue)).toBe(true);
+    expect(isWidening('a <*> c', 'a <*> c', undefined, isValue)).toBe(true);
+    expect(isWidening('a <IP> c', 'a <*> c', undefined, isValue)).toBe(true);
+  });
+
+  it('keeps a literal angle run and an unbalanced bracket as text', () => {
+    // `<init>` is not a placeholder: widening the value inside it must compare the
+    // remaining text literally, and an unclosed `<` stays part of the token.
+    expect(isWidening('Thread.run(<*>)', 'Thread.run(<init>)', undefined, () => true)).toBe(true);
+    expect(isWidening('<*>', '<foo')).toBe(true);
+    expect(isWidening('<*>', '<foo', undefined, () => true)).toBe(true);
+    expect(isWidening('<init>', 'x')).toBe(false);
+    expect(opensSymbolicToken('a <*>', 'a')).toBe(false);
   });
 
   it('refuses to write a narrower answer into a cluster', () => {

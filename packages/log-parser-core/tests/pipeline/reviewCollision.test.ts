@@ -19,8 +19,9 @@ import type {
   LlmTemplateResult,
 } from '../../src/llm/ILLMProvider.js';
 
-const A_LINES = Array.from({ length: 6 }, (_unused, index) => `disk read ${index} bytes from sda`);
-const B_LINES = Array.from({ length: 6 }, (_unused, index) => `disk read ${index} bytes from sdb`);
+const A_LINES = Array.from({ length: 6 }, () => 'disk read 123 bytes from sda');
+const B_LINES = Array.from({ length: 6 }, () => 'disk read 10.0.0.1 bytes from sdb');
+const B_SAME_SUFFIX = Array.from({ length: 6 }, () => 'disk read 10.0.0.1 bytes from sda');
 
 /**
  * A provider that fails its first call and answers every later one with a fixed
@@ -97,17 +98,19 @@ function buildPipeline(answer: string, minCoverage = 0.9, simTh = 0.9): LogParse
 
 describe('LogParserPipeline — review collisions', () => {
   it('refuses a widening that would swallow a sibling cluster', async () => {
-    const pipeline = buildPipeline('disk read <*> bytes from <*>');
-    pipeline.parseBatch([...A_LINES, ...B_LINES]);
+    // Both clusters share every literal and differ only in how the value at the
+    // third position is typed (`<NUM>` vs `<IP>`). The review answer widens that
+    // placeholder to `<*>`; it erases no literal, so the value gate passes and the
+    // collision guard is what refuses it — the widened shape is compatible with the
+    // sibling's `<IP>` at that position.
+    const pipeline = buildPipeline('disk read <*> bytes from sda');
+    pipeline.parseBatch([...A_LINES, ...B_SAME_SUFFIX]);
     await pipeline.flush();
 
     expect(pipeline.stats.reviewCollisions).toBeGreaterThan(0);
     expect(pipeline.stats.reviewAccepted).toBe(0);
     expect(pipeline.match('disk read 3 bytes from sda')?.abstractTemplate).toBe(
       'disk read <*> bytes from sda',
-    );
-    expect(pipeline.match('disk read 3 bytes from sdb')?.abstractTemplate).toBe(
-      'disk read <*> bytes from sdb',
     );
   });
 
@@ -128,14 +131,14 @@ describe('LogParserPipeline — review collisions', () => {
   });
 
   it('installs a widening that leaves the sibling untouched', async () => {
-    const pipeline = buildPipeline('disk read <*> <*> from sda');
+    const pipeline = buildPipeline('disk read <*> bytes from sda');
     pipeline.parseBatch([...A_LINES, ...B_LINES]);
     await pipeline.flush();
 
     expect(pipeline.stats.reviewCollisions).toBe(0);
     expect(pipeline.stats.reviewAccepted).toBeGreaterThan(0);
     expect(pipeline.match('disk read 3 bytes from sda')?.abstractTemplate).toBe(
-      'disk read <*> <*> from sda',
+      'disk read <*> bytes from sda',
     );
   });
 });

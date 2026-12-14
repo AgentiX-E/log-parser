@@ -230,17 +230,16 @@ describe('events covered while they waited', () => {
         // instead of being absorbed by a partially matching cluster.
         dataPlane: { drain: { simTh: 0.95 } },
         controlPlane: {
-          batch: { maxSize: 3 },
-          // One partition keeps the three variants together, so the learned
-          // template is the general one (`job <*> done`) rather than a literal.
+          batch: { maxSize: 2 },
+          // One partition keeps the variants together, so the learned template is
+          // the general one (`job <*> done`) rather than a literal.
           partitioning: { method: 'single' },
         },
       },
     });
 
-    pipeline.parse('job alpha done');
-    pipeline.parse('job beta done');
-    pipeline.parse('job gamma done'); // reaches maxSize and starts a batch
+    pipeline.parse('job 123 done');
+    pipeline.parse('job 10.0.0.1 done'); // reaches maxSize and starts a batch
     // Let the batch start before queueing the next line: the point of the test
     // is that the line is queued while the learning call is in flight.
     await new Promise((resolve) => setTimeout(resolve, 0));
