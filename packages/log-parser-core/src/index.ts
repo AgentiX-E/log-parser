@@ -60,6 +60,16 @@ export {
   HEX_MASK,
   DECIMAL_MASK,
   NUM_MASK,
+  /** The URI span rule, exported with the decision it makes about framing punctuation. */
+  URI_MASK,
+  /**
+   * Split a candidate span into the value and the closers it did not open.
+   *
+   * A rule that claims a whole token (a URI, a path, an address) has to leave the line's own
+   * brackets behind: a template that omits a character its members carry admits lines it has
+   * never seen. Exported because a caller writing such a rule faces the same decision.
+   */
+  splitFramingClosers,
 } from './masking/EnhancedMasking.js';
 /**
  * The element a custom masking chain is written from.

@@ -4,6 +4,19 @@
 
 ### Fixed
 
+- **A value rule took the line's own bracket with it.** `URI` claims everything after a scheme,
+  and its span ran to the end of the token, so Hadoop's `Default file system [hdfs://host:9000]`
+  became `[hdfs://<URI>` — a template *shorter* than every line it stands for. A template that
+  drops a character its members carry also admits lines it has never seen, which is the one
+  direction a template may not move. The rule is now a subclass of drain-ts's abstract instruction
+  (`UriMaskingInstruction`) because "is this `)` mine?" is a counting question: a closer belongs to
+  the value when the value opened it (`x(y)` keeps its parenthesis, `(x)` does not, `a(b)c)` leaves
+  the last one to the line). `splitFramingClosers` is exported for chains that claim a whole token
+  of their own, and the test suite asserts the invariant for **every rule in the chain** — masking a
+  probe line may replace text with a placeholder, never change its balanced brackets. Published
+  figures unchanged (the corpora that carry a bracketed URL are annotated with a token-level span
+  this engine cannot write anyway), sixteen corpora bit-identical.
+
 - **A baseline detector that never forgot was a leak with a slow sweep.**
   `BaselineAnomalyDetector` kept a `Map` that grew once per distinct signature for the life of the
   process, and its "went silent" pass iterates every tracked signature on every window, so the

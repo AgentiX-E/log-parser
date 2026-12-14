@@ -50,7 +50,11 @@
  * callers that compose their own list.
  */
 
-import { MaskingInstruction, DEFAULT_MASKING_INSTRUCTIONS } from '@agentix-e/drain-ts';
+import {
+  AbstractMaskingInstruction,
+  MaskingInstruction,
+  DEFAULT_MASKING_INSTRUCTIONS,
+} from '@agentix-e/drain-ts';
 
 /**
  * A quoted request target with its protocol, kept as one value: `"GET /v2/x HTTP/1.1"`.
@@ -100,11 +104,70 @@ export const HTTP_TARGET_MASK = new MaskingInstruction(
  *
  * Runs before every other rule because nothing that follows can put a span this wide
  * back together: `PATH` would keep the `/…` half and leave the host literal.
+ *
+ * The span stops before framing punctuation whose opener is *outside* it. Hadoop writes
+ * `Default file system [hdfs://host:9000]` and annotates `[hdfs://<*>:<*>]`: the `]` is
+ * the line's text, not part of the address, and a `\S+` span deleted it — a template that
+ * omits a character its own members carry also admits lines it has never seen. The
+ * comparison is what decides the two directions: `x(y)` keeps its parenthesis because the
+ * span opened it, `(x)` does not because the line did.
  */
-export const URI_MASK = new MaskingInstruction(
-  String.raw`(?<=\b[a-zA-Z][a-zA-Z0-9+.\-]*://)\S+`,
-  'URI',
-);
+const URI_SPAN = String.raw`(?<=\b[a-zA-Z][a-zA-Z0-9+.\-]*://)\S+`;
+
+/** The opener that balances each closer a span may end against. */
+const CLOSER_OPENER: Readonly<Record<string, string>> = { ')': '(', ']': '[', '}': '{' };
+
+/** How many times a one-character `needle` occurs in `text`. */
+function occurrences(text: string, needle: string): number {
+  let total = 0;
+  for (const character of text) if (character === needle) total += 1;
+  return total;
+}
+
+/**
+ * Split a candidate span into the value and the framing punctuation after it.
+ *
+ * A closer belongs to the value only when the value opened it. Counting is the whole
+ * test: `a(b)c` ends with a closer no opener inside the span accounts for, so it frames
+ * the value; `a(b)` ends with one that is accounted for, so it is part of it.
+ */
+export function splitFramingClosers(span: string): readonly [value: string, tail: string] {
+  let end = span.length;
+  while (end > 0) {
+    const closer = span[end - 1]!;
+    const opener = CLOSER_OPENER[closer];
+    if (opener === undefined) break;
+    const body = span.slice(0, end - 1);
+    if (occurrences(body, opener) > occurrences(body, closer)) break;
+    end -= 1;
+  }
+  return [span.slice(0, end), span.slice(end)];
+}
+
+/**
+ * A URI span that does not take the line's framing punctuation with it.
+ *
+ * Subclassed rather than written as a second regex because "is this `)` mine?" is a
+ * counting question, and a regular expression counts by expanding: the pattern that
+ * leaves `]` alone also leaves the `)` of `((a))` alone, one level too deep.
+ */
+export class UriMaskingInstruction extends AbstractMaskingInstruction {
+  private readonly pattern = new RegExp(URI_SPAN, 'g');
+
+  constructor() {
+    super('URI');
+  }
+
+  mask(content: string, maskPrefix: string, maskSuffix: string): string {
+    const placeholder = `${maskPrefix}${this.maskName}${maskSuffix}`;
+    return content.replace(this.pattern, (span: string) => {
+      const [, tail] = splitFramingClosers(span);
+      return `${placeholder}${tail}`;
+    });
+  }
+}
+
+export const URI_MASK = new UriMaskingInstruction();
 
 /**
  * An address, or a comma-joined run of addresses, as one value.
@@ -676,7 +739,7 @@ export const ALPHA_DATE_MASK = new MaskingInstruction(
  * about them, and removing a PII guard to chase a metric measured on corpora
  * without PII is the wrong trade.
  */
-export const ENHANCED_MASKING_INSTRUCTIONS: readonly MaskingInstruction[] = Object.freeze([
+export const ENHANCED_MASKING_INSTRUCTIONS: readonly AbstractMaskingInstruction[] = Object.freeze([
   // A field's span, claimed before any rule can split it: `NUM` would leave
   // `…=1514…##7007##…` as six values and five literals, and no later rule can put a
   // span back together once it has been cut.
@@ -736,7 +799,7 @@ const LEGACY_HOSTNAME_MASK = new MaskingInstruction(
   'HOSTNAME',
 );
 
-export const PRE_NAMESPACE_INSTRUCTIONS: readonly MaskingInstruction[] = Object.freeze(
+export const PRE_NAMESPACE_INSTRUCTIONS: readonly AbstractMaskingInstruction[] = Object.freeze(
   ENHANCED_MASKING_INSTRUCTIONS.filter(
     (instruction) => instruction !== BUNDLE_CALL_MASK && instruction !== GENERIC_CALL_MASK,
   ).map((instruction) => {

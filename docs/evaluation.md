@@ -536,6 +536,34 @@ work splits:
   `AirPort_Brcm43xx::`) and the sandbox subsystem (`com.apple.Addres(…)`), all of which the
   annotation masks as `<*>` and none of which varies inside the 2,000-line sample.
 
+### Where the unreachable lines go
+
+`benchmark/reachability.ts` sorts the lost lines into the two questions a reader actually has:
+*which of these could another reading win*, and *which of these no reading can win*.
+
+A wrong line is **reachable** when its oracle template can be laid over the line's own tokens with one
+wildcard per token. On this release that is **1,149 of 3,130 wrong lines (36.7%)** — an upper bound on
+what one more masking rule could recover. The other 1,978 are outside the class, and the reason is not
+one thing:
+
+| Mechanism | Lines | Example |
+| --- | ---: | --- |
+| several wildcards inside one token | 944 | `at <*>:<*>:<*>` for `at Fri Jun 17 07:07:00 2005` — a date and a time written as one token |
+| one wildcard over several tokens | 1,034 | `lifetime <*>` for `lifetime 00:01`, `<*> <*>,` for `bytes sent,` |
+| an annotation that invents tokens | **0** | none in the sixteen corpora |
+
+The first two are the two directions of the same disagreement, and neither is a defect: the annotation
+writes its values *finer* than a token in one case and *wider* than a token in the other, while a
+one-wildcard-per-token reading can only do neither. The third row is measured rather than assumed, and
+it is zero — which is worth knowing, because "the annotation is wrong" is the easiest explanation to
+reach for and the corpora do not support it.
+
+The reachable remainder is small families, not one mechanism: the largest is 45 lines and the median
+family is under ten (HPC's `via interface ee0` against `alt0`, Linux's `user=guest`, Android's
+`Intent { … }` lines). Each is a position where the annotation keeps a literal the engine wildcards
+because the same position varies elsewhere in the corpus — a judgement about *meaning* rather than
+about shape, which is why the deterministic plan stops here instead of adding one rule per family.
+
 ### What closing the run gap left
 
 The collapse mechanism is built (`SpanCollapse`, `<+>`). It is measured the way every other

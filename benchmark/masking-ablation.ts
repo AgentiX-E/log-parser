@@ -33,7 +33,7 @@ import {
   toAbstractTemplate,
   type TemplateMetrics,
 } from '@agentix-e/log-parser-core';
-import type { MaskingInstruction } from '@agentix-e/drain-ts';
+import type { AbstractMaskingInstruction } from '@agentix-e/drain-ts';
 import { loadCorpora, selectSpecs, type LoadedCorpus } from './corpora.js';
 import { drainConfigFor } from './systems.js';
 
@@ -41,7 +41,7 @@ interface Variant {
   /** `full`, `none`, `-RULE`, or `order:…`. */
   readonly id: string;
   /** Instruction list to install, `undefined` meaning "leave the default chain". */
-  readonly instructions: readonly MaskingInstruction[] | undefined;
+  readonly instructions: readonly AbstractMaskingInstruction[] | undefined;
 }
 
 interface VariantResult {
@@ -58,8 +58,8 @@ interface VariantResult {
  * policy that shipped before the fix, so the 4.2pp of macro FTA the reorder is
  * worth stays measurable instead of becoming folklore.
  */
-function orderVariants(chain: readonly MaskingInstruction[]): Variant[] {
-  const without = (name: string): MaskingInstruction[] =>
+function orderVariants(chain: readonly AbstractMaskingInstruction[]): Variant[] {
+  const without = (name: string): AbstractMaskingInstruction[] =>
     chain.filter((rule) => rule.maskName !== name);
   const path = chain.find((rule) => rule.maskName === 'PATH');
   if (path === undefined) return [];

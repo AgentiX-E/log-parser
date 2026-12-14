@@ -397,6 +397,25 @@ wildcard covers whatever the invented name covered.
 > vocabulary and one compiler fixed 12.8pp of them; the rest are templates that keep a literal
 > from their first line, which is a clustering property, not a grammar one.
 
+#### What a rule may not take
+
+A masking rule replaces text with a placeholder. It may not **remove** the punctuation that frames
+that text, because a template that omits a character its own lines carry also admits lines it has
+never seen. The `URI` rule is the one place this needed saying: its span runs to the end of the
+token, and Hadoop writes its default filesystem inside brackets —
+
+```text
+observed   Default file system [hdfs://host-1:9000]
+before     Default file system [hdfs://<URI>            ← the `]` was taken with the address
+now        Default file system [hdfs://<URI>]           ← the frame stays, the address is a value
+```
+
+The test is counting rather than shape: a closing bracket belongs to the value when the value opened
+it, and to the line when it did not. `x(y)` keeps its parenthesis, `(x)` does not, and
+`a(b)c)` keeps `(` … `)` and leaves the last one to the line. `splitFramingClosers` is exported if
+your own chain needs the same decision, and the test suite asserts the invariant for **every rule in
+the chain**: masking a probe line never changes its balanced brackets.
+
 ## Pricing and cost
 
 `TokenLedger` turns measured tokens into money. Provide `pricing` to price models the

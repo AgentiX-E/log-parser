@@ -29,6 +29,7 @@ import {
   classifyDivergence,
   computeTemplateMetrics,
   emptyKindCounts,
+  tokensOf,
   type DivergenceKind,
 } from '@agentix-e/log-parser-core';
 import { loadCorpora, selectSpecs } from './corpora.js';
@@ -55,6 +56,28 @@ interface CorpusLedger {
   readonly kinds: Readonly<
     Record<DivergenceKind, { readonly wrong: number; readonly reachable: number }>
   >;
+  /**
+   * The `shape` kind, split by *why* no token-level parser can produce the annotation.
+   *
+   * `shape` says the two templates disagree about how many tokens the event has, which is
+   * all the ceiling needs and less than a reader needs. Three mechanisms produce it, and
+   * they are different findings:
+   *
+   * - `packedToken` — an oracle token carries two or more wildcards (`at <*>:<*>:<*>` for
+   *   a date and a time). The annotation writes several values inside one token, which no
+   *   one-wildcard-per-token reading can imitate. The largest class by far.
+   * - `widerWildcard` — the annotation has fewer tokens than the line because one wildcard
+   *   covers several of the line's tokens (`lifetime <*>` over `lifetime 00:01`). The text
+   *   is not lost, it is *grouped*: a reading with one wildcard per token cannot reproduce
+   *   the grouping, which is why this class is also outside the ceiling.
+   * - `inventedText` — the annotation has more tokens than the line. Counted so that the
+   *   claim "the annotation never invents" is measured rather than assumed.
+   */
+  readonly shape: {
+    readonly packedToken: number;
+    readonly widerWildcard: number;
+    readonly inventedText: number;
+  };
   readonly families: readonly Family[];
 }
 
@@ -94,6 +117,7 @@ async function main(): Promise<void> {
       'under-mask': { wrong: 0, reachable: 0 },
       literal: { wrong: 0, reachable: 0 },
     };
+    const shape = { packedToken: 0, widerWildcard: 0, inventedText: 0 };
     let wrongLines = 0;
     let reachableLines = 0;
 
@@ -105,6 +129,14 @@ async function main(): Promise<void> {
       const reachable = boundOfLine(corpus.lines[index]!, oracle, 'token') === null;
       if (reachable) reachableLines += 1;
       const kind = classifyDivergence(produced, oracle).kind;
+      if (kind === 'shape') {
+        const lineTokens = tokensOf(corpus.lines[index]!).length;
+        const oracleTokens = tokensOf(oracle);
+        const packed = oracleTokens.some((token) => (token.match(/<\*>/g)?.length ?? 0) >= 2);
+        if (packed) shape.packedToken += 1;
+        else if (oracleTokens.length < lineTokens) shape.widerWildcard += 1;
+        else if (oracleTokens.length > lineTokens) shape.inventedText += 1;
+      }
       kinds[kind].wrong += 1;
       if (reachable) kinds[kind].reachable += 1;
       const key = `${oracle}\u0000${produced}`;
@@ -135,6 +167,7 @@ async function main(): Promise<void> {
       wrongLines,
       reachableLines,
       kinds,
+      shape,
       families: top,
     });
     process.stderr.write(
@@ -148,11 +181,15 @@ async function main(): Promise<void> {
   const totalReachable = ledgers.reduce((sum, entry) => sum + entry.reachableLines, 0);
   const kinds = emptyKindCounts();
   const reachableKinds = emptyKindCounts();
+  const shape = { packedToken: 0, widerWildcard: 0, inventedText: 0 };
   for (const entry of ledgers) {
     for (const kind of Object.keys(kinds) as DivergenceKind[]) {
       kinds[kind] += entry.kinds[kind].wrong;
       reachableKinds[kind] += entry.kinds[kind].reachable;
     }
+    shape.packedToken += entry.shape.packedToken;
+    shape.widerWildcard += entry.shape.widerWildcard;
+    shape.inventedText += entry.shape.inventedText;
   }
   const report = {
     system: system.id,
@@ -161,6 +198,7 @@ async function main(): Promise<void> {
     totalReachable,
     kinds,
     reachableKinds,
+    shape,
     corpora: ledgers,
   };
 
@@ -198,7 +236,25 @@ async function main(): Promise<void> {
   for (const kind of Object.keys(kinds) as DivergenceKind[]) {
     lines.push(`| \`${kind}\` | ${kinds[kind]} | ${reachableKinds[kind]} |`);
   }
-  lines.push('', '## The largest reachable families', '');
+  lines.push(
+    '',
+    '### Why `shape` is out of reach',
+    '',
+    'A `shape` line is one where the two templates disagree about how many tokens the event',
+    'has. Which mechanism produced that is the difference between an annotation writing its',
+    'values *finer* than a token and one writing them *wider* than a token. Both are outside',
+    'the ceiling, and neither is a defect in the engine — but only the first can be mimicked',
+    'by a rule, and knowing which is which is what makes the remaining plan honest:',
+    '',
+    '| Mechanism | Lines | What it means |',
+    '|---|---:|---|',
+    `| several wildcards in one token | ${shape.packedToken} | \`at <*>:<*>:<*>\` is a date and a time written as one token — imitable only by breaking the token model |`,
+    `| one wildcard over several tokens | ${shape.widerWildcard} | \`lifetime <*>\` over \`lifetime 00:01\`: the annotation groups tokens a one-wildcard-per-token reading keeps apart |`,
+    `| text the annotation invented | ${shape.inventedText} | the template has tokens no member line writes |`,
+    '',
+    '## The largest reachable families',
+    '',
+  );
   const reachableFamilies = ledgers
     .flatMap((entry) =>
       entry.families

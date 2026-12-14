@@ -41,6 +41,7 @@ import {
   SYSLOG_NUM_MASK,
   SEQUENCE_RUN_MASK,
   URI_MASK,
+  splitFramingClosers,
   USER_FIELD_MASK,
   UUID_MASK,
   UUID_NODASH_MASK,
@@ -587,11 +588,74 @@ describe('URI', () => {
     );
   });
 
+  it('leaves a closer whose opener is outside the span', () => {
+    // Hadoop writes `Default file system [hdfs://host:9000]` and its oracle keeps the
+    // bracket: `[hdfs://<*>:<*>]`. A `\S+` span took the `]` with it, so the template
+    // *dropped* a character its own lines carry — the one thing a template may not do,
+    // because a template that omits text also admits lines it never saw.
+    expect(mask('Default file system [hdfs://host-1:9000]')).toBe(
+      'Default file system [hdfs://<URI>]',
+    );
+    expect(URI_MASK.mask('relay=(http://a.example.com/x)', '<', '>')).toBe('relay=(http://<URI>)');
+    // The other direction is a value: the closer's opener is inside the span, so the
+    // parenthesis belongs to the address, not to the sentence around it.
+    expect(URI_MASK.mask('see http://a.example.com/x(y)', '<', '>')).toBe('see http://<URI>');
+  });
+
   it('leaves a bare address to PATH and IP', () => {
     // Without a scheme the pieces keep their own reading: this is HDFS writing a path,
     // and `src: <PATH>:<NUM>` is the annotated shape.
     expect(mask('src: /10.251.31.132:50010')).toBe('src: <PATH>:<NUM>');
     expect(mask('from 10.0.0.1:5070')).toBe('from <IP>:<NUM>');
+  });
+});
+
+describe('framing punctuation', () => {
+  /** Every bracket the line carried, so a rule that deletes one is visible. */
+  const framing = (line: string): string => line.replace(/[^()[\]{}]/g, '');
+
+  /** Span rules that may claim a whole token, on inputs shaped like the corpora. */
+  const SPAN_PROBES: readonly string[] = [
+    'x=[hdfs://host-1:9000]',
+    'x=(http://host-1:9000/p)',
+    'x={http://host-1:9000/p}',
+    'x=[10.0.0.1]',
+    'x=(10.0.0.1,10.0.0.2)',
+    'x=[user@example.com]',
+    'x=(/var/log/app.log)',
+    'x{blk_38865049064139660}',
+    'x=[aa1 aa2 aa3 aa4 aa5 aa6 aa7 aa8 aa9]',
+    'x=[com.apple.Safari.SafeBrowsing.Update]',
+    'x=(00:1c:42:e3:ba:c3)',
+  ];
+
+  it('is never deleted by a rule that claims a value', () => {
+    // The defect this guards: URI's `\S+` span took the `]` of `[hdfs://…]` with it, so
+    // the template dropped a character its own lines carry. A rule may replace text with
+    // a placeholder; it may not remove the frame that text sits in.
+    for (const instruction of ENHANCED_MASKING_INSTRUCTIONS) {
+      for (const probe of SPAN_PROBES) {
+        expect(
+          framing(instruction.mask(probe, '<', '>')),
+          `${instruction.maskName} on ${probe}`,
+        ).toBe(framing(probe));
+      }
+    }
+  });
+
+  it('is never deleted by the chain', () => {
+    for (const probe of SPAN_PROBES) {
+      expect(framing(mask(probe)), probe).toBe(framing(probe));
+    }
+  });
+
+  it('splits a span at the closers it did not open', () => {
+    expect(splitFramingClosers('hdfs://h:1]')).toEqual(['hdfs://h:1', ']']);
+    expect(splitFramingClosers('hdfs://h:1)]}')).toEqual(['hdfs://h:1', ')]}']);
+    expect(splitFramingClosers('a(b)')).toEqual(['a(b)', '']);
+    expect(splitFramingClosers('a(b)c)')).toEqual(['a(b)c', ')']);
+    expect(splitFramingClosers('a]b')).toEqual(['a]b', '']);
+    expect(splitFramingClosers('')).toEqual(['', '']);
   });
 });
 
