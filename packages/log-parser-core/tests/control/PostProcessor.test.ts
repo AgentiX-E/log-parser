@@ -528,3 +528,125 @@ describe('PostProcessor — vocabulary and language are configurable', () => {
     expect(withoutDefaults.template).toBe(line);
   });
 });
+
+describe('PostProcessor — a repair may not rewrite the shape the annotation keeps', () => {
+  /**
+   * A URL is one token. Typing its host and path splits it into
+   * `<HOSTNAME><PATH>`, which is a segmentation the template grammar does not have
+   * and the annotation never writes: across the sixteen corpora, of the 117 URL
+   * tokens the annotation leaves literal (6) or masks as one value (111), none is
+   * split. The three gold annotations this rule rewrote (`wiki.apache.org` twice,
+   * `www.google.com` once) are constant documentation URLs.
+   */
+  it('does not split a literal URL into host and path', () => {
+    const line = 'see http://wiki.apache.org/hadoop/NoRouteToHost for details';
+    const result = PostProcessor.correct(
+      'see http://wiki.apache.org/hadoop/NoRouteToHost for details',
+      [line],
+    );
+    expect(result.template).toBe(line);
+    expect(result.template).not.toContain('<HOSTNAME>');
+    expect(result.template).not.toContain('<PATH>');
+  });
+
+  it('does not split a URL whose query carries placeholders', () => {
+    const template =
+      'after trim url = https://www.google.com/_/chrome/newtab?rlz=<*>&espv=<*>&ie=UTF-<*>';
+    const result = PostProcessor.correct(template, [
+      'after trim url = https://www.google.com/_/chrome/newtab?rlz=1&espv=2&ie=UTF-8',
+    ]);
+    expect(result.template).toBe(template);
+  });
+
+  /**
+   * Digit exclusion is for a bare numeric token. Every one of the seventeen gold
+   * tokens DG fires on starts with an opening bracket — `(0/0),` ten times and
+   * `(v001` seven times — because the bracket is structure the event carries and
+   * the digits inside it are not an unattached value.
+   */
+  it('leaves a bracketed token alone even when it is digit-dominant', () => {
+    const template =
+      '<*>: to=<*>, ctladdr=<*> (0/0), delay=<*>:<*>:<*>, xdelay=<*>:<*>:<*>, mailer=relay';
+    const result = PostProcessor.correct(template, [
+      '<*> : to=<*>, ctladdr=<*> (0/0), delay=<*>:<*>:<*>, xdelay=<*>:<*>:<*>, mailer=relay',
+    ]);
+    expect(result.template).toBe(template);
+  });
+
+  it('leaves a word-prefixed bracketed token alone', () => {
+    const template = '<*> (v001 DELL PE BKC <*> MSFT <*>) @ <*>';
+    const result = PostProcessor.correct(template, [template]);
+    expect(result.template).toBe(template);
+  });
+
+  it('still excludes a bare digit-dominant token', () => {
+    expect(PostProcessor.correct('port 8080 processed', []).template).toBe('port <*> processed');
+    expect(PostProcessor.correct('code 123abc result', []).template).toBe('code <*> result');
+  });
+
+  it('keeps a digit-leading token whose digits are a minority or mixed-case', () => {
+    expect(PostProcessor.correct('token 1abcdefghij kept', []).template).toBe(
+      'token 1abcdefghij kept',
+    );
+    expect(PostProcessor.correct('id 1A2345 kept', []).template).toBe('id 1A2345 kept');
+  });
+
+  /**
+   * A run of placeholders with nothing else in the token is one value split into
+   * several; a run glued to punctuation is keyed syntax where the annotation keeps
+   * every position. Across the sixteen corpora, all fifteen gold tokens containing
+   * `<*><*>` are mixed (`ComponentInfo{<*><*>.<*>}` and `<*>:<*><*>` on Android).
+   */
+  it('keeps adjacent placeholders inside a token that carries syntax', () => {
+    const template = 'getRecentTasks: topActivity=ComponentInfo{<*><*>.<*>}';
+    const result = PostProcessor.correct(template, [
+      'getRecentTasks: topActivity=ComponentInfo{1 2.com}',
+    ]);
+    expect(result.template).toBe(template);
+  });
+
+  it('keeps a colon-keyed pair of adjacent placeholders', () => {
+    const template = 'Killing <*>:<*><*> (adj <*>): empty for <*>';
+    const result = PostProcessor.correct(template, ['Killing 1:2 (adj 3): empty for 4']);
+    expect(result.template).toBe(template);
+  });
+
+  it('still collapses a token that holds nothing but placeholders', () => {
+    expect(PostProcessor.correct('read <*><*><*> done', []).template).toBe('read <*> done');
+  });
+
+  /**
+   * A separator glued to the end of a placeholder belongs to that placeholder's
+   * value: Windows writes `Core: <*>\cbscore.dll` where the path prefix is the
+   * masked value and the file name is the literal. Reading the backslash as the
+   * start of a path turned the literal into `<*><PATH>`.
+   */
+  it('does not start a path immediately after a placeholder', () => {
+    const template = 'Loaded Servicing Stack <*> with Core: <*>\\cbscore.dll';
+    const result = PostProcessor.correct(template, [
+      'Loaded Servicing Stack 10.0 with Core: C:\\Windows\\WinSxS\\cbscore.dll',
+    ]);
+    expect(result.template).toBe(template);
+  });
+
+  it('still types a path that follows whitespace', () => {
+    expect(PostProcessor.typePaths('open /var/log/syslog file')).toBe('open <PATH> file');
+  });
+
+  /**
+   * An email written inside a parenthesised attribution is part of that
+   * description, not a value the event varies: the only raw-line email the sixteen
+   * corpora keep literal is `(bhcompile@bugs.build.redhat.com)`.
+   */
+  it('leaves a parenthesised email literal', () => {
+    const template = 'Linux version <*> (bhcompile@bugs.build.redhat.com) (gcc version <*>)';
+    const result = PostProcessor.correct(template, [
+      'Linux version 2.6.9 (bhcompile@bugs.build.redhat.com) (gcc version 3.3.3)',
+    ]);
+    expect(result.template).toBe(template);
+  });
+
+  it('still types an email that stands as its own token', () => {
+    expect(PostProcessor.typeEmails('mail bob@example.com now')).toBe('mail <EMAIL> now');
+  });
+});

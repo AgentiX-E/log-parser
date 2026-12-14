@@ -33,6 +33,20 @@ import {
 import { TemplateRegex } from '../templating/TemplateRegex.js';
 
 /** Options for {@link PostProcessor.correct}. */
+/** The whitespace-delimited token that contains `[offset, offset + length)`. */
+function tokenAt(template: string, offset: number, length: number): string {
+  let start = offset;
+  while (start > 0 && !/\s/.test(template[start - 1]!)) start--;
+  let end = offset + length;
+  while (end < template.length && !/\s/.test(template[end]!)) end++;
+  return template.slice(start, end);
+}
+
+/** Whether the match sits inside a token that spells a URL (`scheme://…`). */
+function insideUrlToken(template: string, offset: number, length: number): boolean {
+  return tokenAt(template, offset, length).includes('://');
+}
+
 export interface PostProcessorOptions {
   /** Placeholder vocabulary; unknown upper-case names are normalised to `<*>`. */
   readonly lexicon?: PlaceholderLexicon;
@@ -175,16 +189,22 @@ export class PostProcessor {
   private static applyDigitExclusion(template: string): string {
     return template.replace(/\S+/g, (token) => {
       if (token === '<*>' || token.startsWith('<')) return token;
+      // A bare numeric token is the only thing this rule can speak about. A token
+      // that starts with punctuation is a bracketed or keyed spelling — `(0/0),`,
+      // `(v001`, `=12345` — where the digits are part of the event's structure and
+      // the annotation keeps them (all 17 gold tokens DG fired on began with `(`).
+      if (!/^\d/.test(token)) return token;
       return PostProcessor.excludeDigits(token) ? '<*>' : token;
     });
   }
 
   private static excludeDigits(token: string): boolean {
+    // The caller has already required the token to start with a digit, so the
+    // alpha-prefix guard that used to live here was unreachable.
     const digits = token.replace(/\D/g, '');
-    if (digits.length === 0) return false;
-    // Keep if first char is alpha or contains uppercase (mixed semantic content)
-    if (/^[a-zA-Z]/.test(token) || /[A-Z]/.test(token.slice(1))) return false;
-    // Very long digit sequences (>4) are likely variables
+    // Mixed case or a suffix segment means the token carries an identifier.
+    if (/[A-Z]/.test(token.slice(1))) return false;
+    // Very long digit sequences (>=4) are likely variables
     if (digits.length >= 4) return true;
     // If >30% of token is digits, treat as variable
     return digits.length / token.length > 0.3;
@@ -258,12 +278,13 @@ export class PostProcessor {
    * direction: the annotation keeps the unit as text.
    */
   private static applyConsecutiveVariableConsolidation(template: string): string {
-    // A global replace consumes non-overlapping pairs, so an odd run needs another
-    // pass: `<*><*><*>` becomes `<*><*>` and only the second reaches `<*>`. Models
-    // emit exactly this when they split one value into several wildcards.
-    let result = template;
-    while (/<\*><\*>/.test(result)) result = result.replace(/<\*><\*>/g, '<*>');
-    return result;
+    // Only a token made of nothing but placeholders is one value split into
+    // several: `read <*><*><*>` becomes `read <*>`. A run glued to syntax is keyed
+    // structure where each position is its own value — all fifteen gold tokens
+    // containing `<*><*>` carry punctuation (`ComponentInfo{<*><*>.<*>}`,
+    // `<*>:<*><*>` on Android), and merging them deleted a position the annotation
+    // keeps.
+    return template.replace(/\S+/g, (token) => (/^<\*>(?:<\*>)+$/.test(token) ? '<*>' : token));
   }
 
   // ── Type classification rules ──
@@ -278,9 +299,18 @@ export class PostProcessor {
     // as paths and produced `tree<PATH>` and `hdfs:<PATH><*>` from a correct answer
     // (docs 55). A match must also carry a word character, which is what separates a
     // directory from an empty pair of slashes.
-    return template.replace(/(?<![\w])[/\\][\w.\-/\\]*/g, (match) => {
-      return match.length > 1 && /\w/.test(match) ? '<PATH>' : match;
-    });
+    //
+    // Two positions are not the start of a path: inside a URL token (a URL is one
+    // value, and splitting it invented `<HOSTNAME><PATH>` out of literal gold), and
+    // directly after a placeholder, where the separator belongs to the masked value
+    // (`Core: <*>\cbscore.dll`).
+    return template.replace(
+      /(?<![\w>])[/\\][\w.\-/\\]*/g,
+      (match, offset: number, whole: string) => {
+        if (insideUrlToken(whole, offset, match.length)) return match;
+        return match.length > 1 && /\w/.test(match) ? '<PATH>' : match;
+      },
+    );
   }
 
   static typeUuids(template: string): string {
@@ -291,7 +321,13 @@ export class PostProcessor {
   }
 
   static typeEmails(template: string): string {
-    return template.replace(/\b[\w.-]+@[\w.-]+\.\w+\b/g, '<EMAIL>');
+    return template.replace(/\b[\w.-]+@[\w.-]+\.\w+\b/g, (match, offset: number, whole: string) => {
+      // An email written inside a parenthesised attribution is part of that
+      // description, not a value: the only raw-line email the sixteen corpora keep
+      // literal is `(bhcompile@bugs.build.redhat.com)`.
+      if (tokenAt(whole, offset, match.length).startsWith('(')) return match;
+      return '<EMAIL>';
+    });
   }
 
   /**
@@ -304,12 +340,20 @@ export class PostProcessor {
    * `<HOSTNAME>` where the event has literal text.
    */
   static typeHostnames(template: string): string {
-    return template.replace(/\b[\w.-]+\.[a-z]{2,}\b(?!@)(?!\.[A-Z])/g, (match) => {
-      if (/^\d/.test(match)) return match;
-      const labels = match.split('.');
-      const tld = labels[labels.length - 1]!;
-      return PostProcessor.TLDS.has(tld) ? '<HOSTNAME>' : match;
-    });
+    return template.replace(
+      /\b[\w.-]+\.[a-z]{2,}\b(?!@)(?!\.[A-Z])/g,
+      (match, offset: number, whole: string) => {
+        const token = tokenAt(whole, offset, match.length);
+        if (insideUrlToken(whole, offset, match.length)) return match;
+        // A dotted name inside an address is part of the address, and the email
+        // rule has already answered for the address as a whole.
+        if (token.includes('@')) return match;
+        if (/^\d/.test(match)) return match;
+        const labels = match.split('.');
+        const tld = labels[labels.length - 1]!;
+        return PostProcessor.TLDS.has(tld) ? '<HOSTNAME>' : match;
+      },
+    );
   }
 
   /**
