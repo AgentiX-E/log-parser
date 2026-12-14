@@ -83,6 +83,15 @@ Lookup happens in a fixed order, cheapest and most certain first:
 The loose tier is configurable: `looseMatchPolicy: 'adopt'` (default) accepts the known
 template, `'llm'` queues the line for the model instead.
 
+`parse()` and `match()` read the same tiers. That is a contract rather than a detail: a consumer
+that parses in one process and classifies in another must get the same event, so a line admitted by
+the loose tier in `parse()` is admitted by `match()` too — through the registry when the template was
+registered, and through structural recall when it was not. Behind both sits a final structural tier
+that answers whenever the data plane's own matcher declines: it reads the template the way the
+template is written (same token count, same literals, a placeholder accepting what its own type
+accepts), which is what keeps `match()` from contradicting `parse()` on a line the pipeline has
+already templated.
+
 ## Cost model
 
 In order of impact:

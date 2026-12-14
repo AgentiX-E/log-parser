@@ -34,6 +34,7 @@ import { TemplateRegistry, type RegisteredTemplate } from '../cache/TemplateRegi
 import { GranularityCalibrator } from '../granularity/GranularityCalibrator.js';
 import type { GranularityConfig } from '../granularity/GranularityDistance.js';
 import { ShapeMemory } from './ShapeMemory.js';
+import { VarianceLedger, widened as widenPositions } from './literalVariance.js';
 import { findCollapseGroups, type ClusterShape } from '../templating/SpanCollapse.js';
 import { RUN_TOKEN, hasRunToken } from '../templating/RunTemplate.js';
 import { toAbstractTemplate } from '../templating/TemplateCanonicalizer.js';
@@ -403,6 +404,10 @@ export class LogParserPipeline {
   private spanFamilies = 0;
   private siblingFamilies = 0;
   private siblingTemplatesMerged = 0;
+  /** Clusters whose template stopped denying its own members. */
+  private literalWidened = 0;
+  /** Per-cluster divergence evidence, accumulated over the whole run. */
+  private readonly varianceLedgers = new Map<number, VarianceLedger>();
   /** What a cluster's members proved about it: a discriminator, and measured fields. */
   private evidence = new Map<number, ClusterClaims>();
   /** Clusters that gained a discriminator in the last consolidation. */
@@ -745,6 +750,9 @@ export class LogParserPipeline {
     // After collapse, on purpose: a family collapsed by rendered width is already one
     // cluster, and the sibling stage reads literal positions that collapse may rewrite.
     this.generalizeSiblings();
+    // Last, on purpose: anything a split or a merge could repair has been repaired, and
+    // only a cluster that still denies its own members reaches this stage.
+    this.widenDivergedLiterals(logs, results);
 
     // The stages above rewrite templates, and the answers captured in `results`
     // were taken before any of them ran. Reading them back is not a stale cache that
@@ -819,6 +827,27 @@ export class LogParserPipeline {
 
     const match = this.drain.match(text);
     if (!match) {
+      // The loose tier `parse()` already uses: identical structure, different
+      // placeholder *type*. `match()` answered `null` where `parse()` answered an event,
+      // which is the same contract contradiction this file's structural tier exists for —
+      // and it is what made the full-scale gate read 33,947 "unmatched" lines, a share of
+      // which are loose hits rather than misses.
+      if (this.config.controlPlane.looseMatchPolicy === 'adopt') {
+        const loose = this.registry.matchLoose(text);
+        if (loose !== null) {
+          this.looseMatches += 1;
+          return {
+            logId: String(this.nextLogId++),
+            template: loose.typedTemplate,
+            abstractTemplate: loose.abstractTemplate,
+            templateId: loose.clusterId,
+            parameters: [],
+            source: 'template-loose',
+            confidence: 0.8,
+          };
+        }
+      }
+
       // Memory declined and the data plane's matcher missed — and that matcher misses
       // more than memory does, because it requires a wildcard position to hold a *mask
       // token*: a template token that carries a placeholder inside it (`<*>,`,
@@ -1790,6 +1819,101 @@ export class LogParserPipeline {
   }
 
   /**
+   * Stop a template from denying the members that made it.
+   *
+   * A cluster is a similarity decision taken by the data plane, and similarity tolerates
+   * a differing token: a line joins a cluster whose literal at one position is a
+   * different spelling. From that moment the line is a member and the template refuses
+   * it — `match()` answers `null` for a line the pipeline itself parsed. On the full
+   * Spark log that is **33,947 lines of 16,075,117**, and every one of them differs from
+   * the nearest same-width template at exactly one literal position:
+   *
+   * ```text
+   * template   … INFO BlockManagerMasterEndpoint: Registering block manager …
+   * member     … INFO storage.BlockManagerMasterEndpoint: Registering block manager …
+   * ```
+   *
+   * The repair is not a new cluster. The member is *already* in this one, so the claim
+   * the template makes about its own members is what is wrong: a literal two members
+   * spell differently is not text the event keeps, it is a value the event carries. The
+   * position is read as `<*>` and *claimed*, so `specialize` renders each line's own
+   * spelling — the same licence {@link consolidate} uses for a discriminator. Every
+   * member that spelled the literal differently was already reporting a wrong template
+   * before this stage ran; nothing that was right becomes wrong.
+   *
+   * The evidence is the batch, not {@link clusterLogs}: the spelling that contradicts a
+   * template is typically the one that arrives *late*, and a pool of the first
+   * thirty-two members is exactly the sample that cannot contain it. That blindness is
+   * what let the defect survive every stage above.
+   */
+  private widenDivergedLiterals(logs: readonly string[], results: readonly LogParseResult[]): void {
+    if (!this.config.dataPlane.enabled) return;
+    const config = this.config.dataPlane.literalVariance;
+    if (!config.enabled) return;
+
+    for (let index = 0; index < results.length; index += 1) {
+      const result = results[index];
+      if (result === undefined || result.templateId < 0) continue;
+      if (hasRunToken(result.template)) continue;
+
+      let ledger = this.varianceLedgers.get(result.templateId);
+      if (ledger === undefined) {
+        const base = this.drain.templateOf(result.templateId);
+        if (base === null || base.length === 0) continue;
+        ledger = new VarianceLedger(base, { quorum: config.quorum });
+        this.varianceLedgers.set(result.templateId, ledger);
+      }
+      if (!ledger.observe(this.drain.maskedTokens(logs[index]!))) continue;
+
+      const found = ledger.settled();
+      if (found.length === 0) continue;
+
+      const positions = found.map((entry) => entry.position);
+      const replacements = new Map(found.map((entry) => [entry.position, entry.token]));
+      const tokens = widenPositions(ledger.template, positions, replacements);
+      if (!this.drain.retemplate(result.templateId, tokens)) continue;
+      ledger.adopt(tokens, positions);
+
+      // A literal is *claimed*, so the line's own spelling survives classification —
+      // without that the widening would report every spelling as `<*>`, which is further
+      // from the line than the wrong literal was. A name disagreement is not claimed: the
+      // line's own rendering is a mask token, and writing one into an answer is the
+      // chain's spelling, not the line's.
+      // Frame completion reads its base from this map, and a stale base would let the
+      // next batch write the literal back: the widening would hold for one batch and
+      // vanish in the next, which is exactly how the first version of this stage behaved.
+      this.frameBase.set(result.templateId, tokens);
+      const claimed = found.filter((entry) => entry.literal);
+      if (claimed.length > 0) {
+        const previous = this.evidence.get(result.templateId);
+        const values = new Set<string>(previous?.values ?? []);
+        for (const entry of claimed) for (const value of entry.values) values.add(value);
+        this.evidence.set(result.templateId, {
+          tokens: tokens,
+          units: previous?.units ?? [],
+          positions: [
+            ...new Set([...(previous?.positions ?? []), ...claimed.map((entry) => entry.position)]),
+          ].sort((a, b) => a - b),
+          values,
+        });
+      }
+
+      const proposal = tokens.join(' ');
+      this.registry.register({ clusterId: result.templateId, typedTemplate: proposal });
+      this.cache.put({
+        id: `variance-${result.templateId}`,
+        template: toAbstractTemplate(proposal, { lexicon: this.lexicon }),
+        tokens,
+      });
+      this.literalWidened += 1;
+      this.stageWrites += 1;
+      // The structural tier files templates, so a rewrite it has not seen is a rewrite it
+      // cannot answer with. Every other stage that writes bumps the same counter.
+      this.shapeRevision += 1;
+    }
+  }
+
+  /**
    * Read the spellings of one sentence as one event.
    *
    * A cluster is a similarity decision, and similarity is measured over a fixed-width
@@ -2209,6 +2333,7 @@ export class LogParserPipeline {
       spanFamilies: this.spanFamilies,
       siblingFamilies: this.siblingFamilies,
       siblingTemplatesMerged: this.siblingTemplatesMerged,
+      literalWidened: this.literalWidened,
       modelStats: totals.byModel.size > 0 ? new Map(totals.byModel) : undefined,
     };
   }
@@ -2249,6 +2374,7 @@ export class LogParserPipeline {
         spanFamilies: this.spanFamilies,
         siblingFamilies: this.siblingFamilies,
         siblingTemplatesMerged: this.siblingTemplatesMerged,
+        literalWidened: this.literalWidened,
       },
       clusterAlias: [...this.clusterAlias.entries()],
       nextLogId: this.nextLogId,

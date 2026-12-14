@@ -182,15 +182,27 @@ export class ShapeMemory {
     const keys = [...exact, ...exact.map((key) => bucketKey(widthOf(key), WILDCARD))];
 
     let best: Indexed | null = null;
+    let loose: Indexed | null = null;
     for (const key of keys) {
       const bucket = this.buckets.get(key);
       if (bucket === undefined) continue;
       for (const candidate of bucket.slice(0, this.maxCandidates)) {
-        if (!candidate.regex.matchStrict(text)) continue;
-        if (best === null || beats(candidate, best)) best = candidate;
+        if (candidate.regex.matchStrict(text)) {
+          if (best === null || beats(candidate, best)) best = candidate;
+          continue;
+        }
+        // The tier `parse()` already has and `match()` did not: identical structure, one
+        // placeholder whose *type* the value does not satisfy. Answering `null` there is
+        // the contract contradiction this memory exists for — `parse()` said this line is
+        // the event, `match()` said there is no event — and on the full Spark log it was
+        // part of what the gate read as 33,947 lines with no template at all.
+        if (candidate.regex.matchLoose(text) && (loose === null || beats(candidate, loose))) {
+          loose = candidate;
+        }
       }
     }
-    return best === null ? null : { clusterId: best.clusterId, template: best.template };
+    const answer = best ?? loose;
+    return answer === null ? null : { clusterId: answer.clusterId, template: answer.template };
   }
 }
 

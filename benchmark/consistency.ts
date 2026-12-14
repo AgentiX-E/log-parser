@@ -17,6 +17,7 @@ import {
   TemplateRegex,
   hasRunToken,
   type LogParserPipeline,
+  type PlaceholderLexicon,
 } from '@agentix-e/log-parser-core';
 
 /** What one line's verdict is made of. */
@@ -42,17 +43,47 @@ export function admitLine(
   const matched = pipeline.match(line);
   if (matched === null) return { kind: 'unmatched' };
 
-  const matcher = new TemplateRegex(matched.template, { lexicon: pipeline.placeholderLexicon });
-  // A run template validates each placeholder *type* against the token it covers, so
-  // it has to be read against the line itself: the masked text substitutes `<NUM>`
-  // for the value, and `<NUM>` is not a number. Every other template is asked through
-  // the loose tier, where a placeholder stands for any token, and there the masked
-  // text is the right witness — it is the text the cluster was built from.
-  const text = hasRunToken(matched.template)
-    ? plane.normalize(line)
-    : plane.maskedTokens(line).join(' ');
-
-  return matcher.matchLoose(text)
+  const witnesses = {
+    masked: plane.maskedTokens(line).join(' '),
+    raw: plane.normalize(line),
+  };
+  return admits(matched.template, witnesses, pipeline.placeholderLexicon)
     ? { kind: 'admitted', template: matched.template }
     : { kind: 'denied', template: matched.template };
+}
+
+/** The two renderings of one line a template may be read against. */
+export interface Witnesses {
+  /** The line after the masking chain ran: what the cluster was built from. */
+  readonly masked: string;
+  /** The line's own text, tokenised the way the data plane tokenises it. */
+  readonly raw: string;
+}
+
+/**
+ * Whether a template admits a line, read against either rendering.
+ *
+ * The masked text is the chain's *rendering* of the line, and a rendering can be coarser
+ * than the template mined from it. `ALPHA_DATE` claims a whole bracketed run and
+ * `HOSTNAME` claims a whole dotted token, so either can swallow a literal the template's
+ * own token keeps: the template says `com.apple.<*>`, the member's masked token is
+ * `<HOSTNAME>`, and the two cannot meet — while the text the line actually wrote,
+ * `com.apple.bsd.dirhelper`, satisfies the template exactly. Reading only the mask
+ * therefore reports a template that admits its member as denying it: 56 Mac lines,
+ * published as a defect of the engine, were a defect of this gate.
+ *
+ * The raw text is a second witness, and it is read **strictly**. A loose reading of raw
+ * text would forgive every placeholder type (`<HOSTNAME>` accepting `foo-bar`, `<NUM>`
+ * accepting `abc`) and the gate would stop seeing the defect it exists for. A run
+ * template is a claim about a *span* of the line, so it is read against the raw text
+ * alone — its placeholders validate the tokens they cover.
+ */
+export function admits(
+  template: string,
+  witnesses: Witnesses,
+  lexicon?: PlaceholderLexicon,
+): boolean {
+  const matcher = new TemplateRegex(template, lexicon === undefined ? {} : { lexicon });
+  if (hasRunToken(template)) return matcher.matchStrict(witnesses.raw);
+  return matcher.matchLoose(witnesses.masked) || matcher.matchStrict(witnesses.raw);
 }

@@ -161,6 +161,14 @@ export interface SystemOptions {
    */
   readonly spanCollapse?: boolean;
   /**
+   * Whether a position a cluster's own members spell differently is read as a value.
+   *
+   * Only the ablation sets this to `false`. The stage repairs templates that deny their
+   * own members, which is invisible on a 2,000-line slice and 33,947 lines on the full
+   * Spark log, so the switch is what prices the mechanism at both scales.
+   */
+  readonly widenLiterals?: boolean;
+  /**
    * Whether a `>` with no opener inside its token is absorbed by the value it follows.
    *
    * Only the ablation sets this to `false`; see `benchmark/results/annotation-conventions.md`.
@@ -347,6 +355,11 @@ export function engineSystem(
             },
             measuredUnits: { enabled: options.measuredUnits ?? true },
             siblingVocabulary: { enabled: options.siblingVocabulary ?? true },
+            // Only the ablation names this switch: a benchmark that spells a default out
+            // inline drifts from the product the moment the default moves.
+            ...(options.widenLiterals === undefined
+              ? {}
+              : { literalVariance: { enabled: options.widenLiterals, quorum: 2 } }),
           },
         },
       });
@@ -376,6 +389,7 @@ export const SYSTEM_IDS = [
   'engine-no-witness',
   'engine-no-bracket-frame',
   'engine-no-word-vocabulary',
+  'engine-no-literal-variance',
   'engine+llm',
 ] as const;
 
@@ -491,6 +505,20 @@ export function buildSystems(
             'deterministic',
             FULL_SWITCHES,
             { ...options, absorbClosingBracket: false },
+          ),
+        );
+        break;
+      case 'engine-no-literal-variance':
+        // The variance ablation: the engine minus the reading that a position its own
+        // members spell differently is a value. Without it a cluster keeps a literal its
+        // members contradict, and `match()` answers `null` for lines the pipeline parsed.
+        systems.push(
+          engineSystem(
+            'engine-no-literal-variance',
+            'log-parser (literal claimed)',
+            'deterministic',
+            FULL_SWITCHES,
+            { ...options, widenLiterals: false },
           ),
         );
         break;

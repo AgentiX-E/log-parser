@@ -65,6 +65,29 @@ describe('LogParserPipeline', () => {
       expect(result!.template).toContain('<IP>');
     });
 
+    it('match reads the loose tier parse already uses instead of answering null', () => {
+      // `parse()` has three tiers — strict, drain, loose — and `match()` had two. A line
+      // whose structure is identical but whose placeholder *type* differs was answered by
+      // `parse()` and refused by `match()`, which is the same contract contradiction the
+      // structural tier exists for, and it is what the full-scale gate read as "no
+      // template at all" for a share of its 33,947 lines.
+      const pipeline = new LogParserPipeline();
+      const parsed = pipeline.parseBatch([
+        'connection from 10.0.0.1 refused',
+        'connection from 10.0.0.2 refused',
+      ]);
+
+      const loose = pipeline.match('connection from nowhere refused');
+      expect(loose).not.toBeNull();
+      expect(loose!.templateId).toBe(parsed[0]!.templateId);
+      // The registry only holds what a stage or a model wrote; in pure deterministic mode
+      // the structural memory is what answers, and either tier is the same admission.
+      expect(['template-loose', 'shape-recall']).toContain(loose!.source);
+
+      // A different statement is still unknown, loose tier or not.
+      expect(pipeline.match('disconnection from nowhere accepted')).toBeNull();
+    });
+
     it('recognises the line it parsed when the template wildcard carries an affix', () => {
       // Frame completion narrows Drain's `<*>` back to `<*>,` — the comma every member
       // shares. Drain's matcher counts a position as a parameter only when the token is
@@ -180,6 +203,49 @@ describe('LogParserPipeline', () => {
       // The control plane is enabled by default; it only costs anything when an
       // LLM provider is injected, which the constructor guards against.
       expect(pipeline.layerConfig.controlPlane.enabled).toBe(true);
+    });
+
+    // ── literal variance (off by default, priced by an ablation) ──
+
+    describe('a literal the members contradict', () => {
+      // Two real Spark executor lines. The quoted service name is text the first line
+      // filed, and the second line spells it differently — same event, same cluster,
+      // and the position is a value the event carries rather than wording it keeps.
+      const lines = [
+        "17/03/14 21:40:24 INFO util.Utils: Successfully started service 'sparkExecutorActorSystem' on port 40424.",
+        "17/03/14 21:40:24 INFO util.Utils: Successfully started service 'org.apache.spark.network.netty.NettyBlockTransferService' on port 48869.",
+      ];
+
+      it('claims nothing by default, because the repair costs 5.4pp of grouping', () => {
+        const pipeline = new LogParserPipeline();
+        pipeline.parseBatch(lines);
+        expect(pipeline.stats.literalWidened).toBe(0);
+        expect(pipeline.match(lines[0]!)?.template).toContain("'<*>'");
+      });
+
+      it('stops claiming a position two members spell differently', () => {
+        const pipeline = new LogParserPipeline({
+          layers: { dataPlane: { literalVariance: { enabled: true } } },
+        });
+        pipeline.parseBatch(lines);
+
+        expect(pipeline.stats.literalWidened).toBe(1);
+        // Both lines stayed in the cluster they joined; only the template changed.
+        expect(pipeline.match(lines[0]!)?.templateId).toBe(pipeline.match(lines[1]!)?.templateId);
+        // The spellings are *claimed*, so each line still renders its own text back.
+        expect(pipeline.match(lines[0]!)?.template).toContain("'sparkExecutorActorSystem'");
+        expect(pipeline.match(lines[1]!)?.template).toContain('NettyBlockTransferService');
+      });
+
+      it('waits for the quorum, because one dissent is a line and two are a field', () => {
+        const pipeline = new LogParserPipeline({
+          layers: { dataPlane: { literalVariance: { enabled: true, quorum: 3 } } },
+        });
+        pipeline.parseBatch(lines);
+
+        expect(pipeline.stats.literalWidened).toBe(0);
+        expect(pipeline.match(lines[0]!)?.template).toContain("'<*>'");
+      });
     });
   });
 

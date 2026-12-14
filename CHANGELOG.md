@@ -2,15 +2,36 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **The self-consistency gate read a template against the wrong text.** It asked whether a
+  template admits its own member by comparing it with the line's *masked* rendering, and a mask can
+  be coarser than the template mined from it: the template kept `com.apple.` as text, the chain had
+  read the whole token as `<HOSTNAME>`, and the two could never meet — while the text the line
+  actually wrote, `com.apple.bsd.dirhelper`, satisfied the template exactly. The previous release
+  published **56 Mac lines as "denied by their own template"**; all 56 were admitted. The gate now
+  reads two witnesses — the masked text loosely, the line's own text strictly — and an `or` can only
+  add an admission, so every corpus that reported zero still reports zero. The published column is
+  now **0 of 39,116,723 lines**, and the number came from a re-run rather than from an argument.
+
+- **`match()` and `parse()` disagreed on the loose tier.** `parse()` classifies a line whose
+  structure matches but whose placeholder *type* does not; `match()` answered `null` for the same
+  line, so a consumer that parses in one process and classifies in another got an answer only one of
+  the two could reproduce. `match()` now reads the same three tiers — the registry's loose lookup and
+  a loose fallback in the structural memory — and the full-scale `unmatched` column is what that
+  change is measured by.
+
 ### Known
 
-- **56 Mac lines are denied by their own template**, published by the full-scale run rather than
-  smoothed. The same shape masks two ways: `com.apple.CoreLocation.agent` → `com.apple.<NAMESPACE>`
-  (the segment is camel case, so the namespace rule claims a sub-span) and `com.apple.bsd.dirhelper`
-  → `<HOSTNAME>` (no camel case, so the host rule takes the whole token). A cluster holding both
-  spellings can write only the first down, and then denies the second. Not a threshold: a template
-  has to generalise a token whose literal prefix only some of its members carry, which is drain-ts's
-  generalisation policy. The count is read back from the artefact by `verify:full-scale`.
+- **A cluster can hold a literal its own members contradict.** Drain groups by similarity, so a line
+  joins a cluster whose template reads one position differently — `storage.BlockManagerMasterEndpoint:`
+  against `BlockManagerMasterEndpoint:`, `MB` against `GB` — and that line is then refused by the
+  template it belongs to. On the full Spark log that is **33,947 lines of 16,075,117**. Reading the
+  divergent position as a value repairs every one of them (Spark's first 300,000 lines go from 7,244
+  unmatched to 0) and costs the benchmark **GA 96.36 → 91.0, PA 89.90 → 85.7, FTA 81.29 → 80.2**,
+  because rewriting a cluster's template resegments the corpus through the data plane's prefix tree.
+  The stage ships off; `engine-no-literal-variance` keeps the measurement in CI; the repair belongs
+  at insert time — in the merge decision that admitted the line — not in a post-hoc rewrite.
 
 ### Added
 

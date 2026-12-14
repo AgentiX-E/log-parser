@@ -45,11 +45,35 @@ describe('ShapeMemory', () => {
     expect(memory.recall('session opened for user root by sshd')).toBeNull();
   });
 
-  it('refuses a line whose token contradicts a typed placeholder', () => {
+  it('answers a typed-placeholder mismatch through the loose fallback', () => {
+    // `parse()` has a loose tier and `match()` did not, so a line the pipeline classified
+    // came back as "no template" one process later. The memory now reads the same three
+    // tiers: strict first, and the loose reading only when nothing strict admits the line.
     const memory = new ShapeMemory();
     memory.refresh(0, () => [shape(3, 'connection from <IP> closed')]);
 
-    expect(memory.recall('connection from nowhere closed')).toBeNull();
+    expect(memory.recall('connection from nowhere closed')).toEqual({
+      clusterId: 3,
+      template: 'connection from <IP> closed',
+    });
+  });
+
+  it('still prefers a strict reading over a loose one', () => {
+    const memory = new ShapeMemory();
+    memory.refresh(0, () => [
+      shape(4, 'connection from <*> closed'),
+      shape(5, 'connection from <IP> closed'),
+    ]);
+
+    // The wildcard template admits an IPv4 strictly, and the typed one only loosely.
+    expect(memory.recall('connection from 10.0.0.7 closed')?.clusterId).toBe(4);
+  });
+
+  it('refuses a line whose literals differ, loosely or not', () => {
+    const memory = new ShapeMemory();
+    memory.refresh(0, () => [shape(3, 'connection from <IP> closed')]);
+
+    expect(memory.recall('connection from 10.0.0.7 opened')).toBeNull();
   });
 
   it('prefers the most specific template when several admit the line', () => {

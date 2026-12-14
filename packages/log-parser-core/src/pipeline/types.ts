@@ -235,6 +235,30 @@ export interface PipelineLayerConfig {
      * Deterministic and free.
      */
     readonly siblingVocabulary: { readonly enabled: boolean };
+    /**
+     * Read a position two members spell differently as a value.
+     *
+     * A cluster is built by similarity, so a line can join a template whose literal at
+     * one position is another spelling — `MB` against `GB`, `BlockManagerMasterEndpoint:`
+     * against `storage.BlockManagerMasterEndpoint:`. The line is a member from that
+     * moment, and every tier then refuses it: on the full Spark log **33,947 lines** are
+     * answered `null` by the pipeline that parsed them.
+     *
+     * The repair is not a new cluster — the member is already in this one, so the claim
+     * the template makes about its own members is what is wrong. A literal the members
+     * contradict is read as a value, and the spelling is *claimed* so each line still
+     * renders its own text (`specialize`), which is the same licence the discriminator
+     * stage already uses.
+     *
+     * Shipped **off**: the repairs are honest and they cost the benchmark 5.4pp of GA,
+     * 4.2pp of PA and 1.1pp of FTA, because rewriting a cluster's template resegments the
+     * corpus through the data plane's prefix tree. `engine-no-literal-variance` keeps the
+     * measurement running in CI, and doc 47 records why the fix belongs upstream.
+     *
+     * `quorum` is how many members must dissent before a position stops being literal:
+     * one sighting is a line that may be corrupt, two are a field.
+     */
+    readonly literalVariance: { readonly enabled: boolean; readonly quorum: number };
     readonly drain?: {
       readonly engine: string;
       readonly simTh: number;
@@ -365,6 +389,8 @@ export interface PipelineStats {
   readonly siblingFamilies: number;
   /** Clusters the sibling-vocabulary stage folded into another spelling. */
   readonly siblingTemplatesMerged: number;
+  /** Clusters whose template stopped denying its own members (literal variance). */
+  readonly literalWidened: number;
   /** Per-model statistics when a router or several models are in play. */
   readonly modelStats?: ReadonlyMap<string, { calls: number; tokens: number }>;
 }
@@ -396,6 +422,14 @@ export function defaultPipelineConfig(): PipelineLayerConfig {
       // On by default: measured over 16 corpora at GA +0.05pp, PA +0.05pp, FTA +0.42pp,
       // with no corpus lower — the gates are all one-sided (see the stage's header).
       siblingVocabulary: { enabled: true },
+      // OFF by default, and the reason is measured rather than assumed: reading the
+      // divergent position as a value repairs every line the template denied (Spark's
+      // 7,244 unmatched lines in the first 300,000 read 0), and costs the benchmark
+      // 5.4pp of GA, 4.2pp of PA and 1.1pp of FTA — the stage rewrites a cluster's
+      // template, and the rewrites resegment the corpus. A truth gain that buys a
+      // grouping loss is not a trade this engine makes; the repair belongs at insert
+      // time, where the line is placed in the first place (doc 47).
+      literalVariance: { enabled: false, quorum: 2 },
       drain: {
         engine: 'Drain',
         // Measured over all 16 Loghub-2.0 corpora (macro FTA): 0.4 → 61.8,

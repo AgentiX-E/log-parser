@@ -179,22 +179,28 @@ the leaderboard above.
 | HPC | 429,988 | 9 | 233 | 0 | 375 | 11,219 | 652 MB |
 | Thunderbird | 5,376,118 | 108 | 1497 | 0 | 84 | 1,538 | 749 MB |
 | Linux | 23,921 | 1 | 1071 | 0 | 235 | 1,537 | 706 MB |
-| Mac | 100,314 | 3 | 992 | 56 | 32 | 2,366 | 802 MB |
+| Mac | 100,314 | 3 | 992 | 0 | 32 | 2,482 | 329 MB |
 | Apache | 51,978 | 2 | 32 | 0 | 0 | 11,812 | 582 MB |
 | OpenSSH | 638,947 | 13 | 87 | 0 | 1 | 9,326 | 710 MB |
 | HealthApp | 212,394 | 5 | 191 | 0 | 0 | 8,623 | 692 MB |
 | Proxifier | 21,320 | 1 | 20 | 0 | 0 | 8,529 | 576 MB |
-| **All** | **39,116,723** | — | — | **56** | **34,674** | 4,939 | — |
+| **All** | **39,116,723** | — | — | **0** | **34,674** | 4,940 | — |
 
-`Denied` is not zero everywhere, and the exception is the most interesting row: **56 Mac lines** are
-refused by the template the memory holds for them. They are one event, and the reason is that the
-masking chain reads the same shape two ways depending on spelling — `com.apple.CoreLocation.agent`
-becomes `com.apple.<NAMESPACE>` (a sub-span), while `com.apple.bsd.dirhelper` becomes `<HOSTNAME>`
-(no camel case for the namespace rule to claim, so the host rule takes the whole token). A cluster
-that holds both spellings can only write the first one down, and it then denies the second. The
-number is published rather than smoothed: 56 of 100,314 lines is small, it is a *truth* defect of
-exactly the kind this run exists to expose, and the fix belongs to how a template generalises a
-token whose literal prefix some members do not have — not to a threshold.
+`Denied` reads zero everywhere, and the first version of this table did not: **56 Mac lines** were
+reported as refused by the template the memory held for them, and the number was published as a
+defect of the engine. It was a defect of *this page*. The gate asked a template whether it admits its
+member by comparing it with the line's **masked** text, and a mask can be coarser than the template
+mined from it: the template keeps `com.apple.` as text, the chain had read the whole token as
+`<HOSTNAME>`, and the two could never meet — while the text the line actually wrote,
+`com.apple.bsd.dirhelper`, satisfies the template exactly. A template that admits its member was
+being counted as denying it.
+
+Both renderings are now witnesses: the masked text loosely (that is what the cluster was built
+from) or the line's own text strictly (that is what the line says). Strictness on the second witness
+is what keeps the gate able to see the defect it exists for — a loose reading of raw text would
+accept `abc` for `<NUM>` and forgive everything. The change is an `or`, so it can only *add* an
+admission, which is why the other twelve corpora did not need re-measuring: a row that reported zero
+cannot start reporting more.
 
 `Denied` is the column this run exists for. A template is a claim about its own members: read back
 against a line it was mined from, it has to admit that line. On 2,000 lines that is trivially true —
@@ -208,7 +214,8 @@ Throughput and peak RSS are the cost of the two passes, not a claim about the en
 the host the run borrowed — five shared cores — and a reader deciding whether to point this at 40 GB
 of logs is entitled to know that the answer is 5,000–12,000 lines per second at half a gigabyte.
 
-Four defects were found here and nowhere else. Three are fixed and described above: a bracketed date
+Three defects of the engine were found here and nowhere else, plus the one above that belonged to this
+page. The three are fixed and described above: a bracketed date
 written in words filed one Apache event under 84 names (`ALPHA_DATE`, 365 templates → 32); a
 placeholder whose pattern could not validate the token its own rule produced (`HYPHEN_HOST`, 371,903
 of 16M Spark lines denied by their own template); and structural recall searching the token count a
@@ -216,8 +223,19 @@ line has *before* masking, which is not the count its template was filed under (
 answered `null`, 33 templates → 32). None is visible at 2,000 lines, and none is scored by any metric
 above: the date rule is neutral on all sixteen corpora, a name that validates its own token changes
 whether a template is *true* rather than how it scores, and the recall fix only answers lines the
-other two tiers had already missed. The fourth — Mac's 56 lines, in the paragraph above — is
-published and *not* fixed: it needs a generalisation rule, not a threshold.
+other two tiers had already missed.
+
+`Unmatched` is the pool this run leaves open, and it is not a mystery. Its 34,674 lines are members
+of clusters whose template reads one position differently — `storage.BlockManagerMasterEndpoint:`
+against `BlockManagerMasterEndpoint:`, `MB` against `GB` — so the line was accepted at insert time by
+similarity and then refused by the template it joined. The honest repair is to stop claiming that
+position, and it was built and measured: `engine-no-literal-variance` is the engine with the repair
+on, and it takes Spark's first 300,000 lines from 7,244 unmatched to **0** — while costing the
+benchmark **GA 96.36 → 91.0, PA 89.90 → 85.7, FTA 81.29 → 80.2**, because rewriting a cluster's
+template resegments the corpus through the data plane's prefix tree. A truth gain that buys a
+grouping loss is not a trade this engine makes, so the stage ships off and the defect is recorded as
+one that belongs at insert time — in the merge decision that let the line in — rather than as a
+post-hoc rewrite.
 
 Batch size is part of the protocol rather than a detail. `parseBatch` promises that after a batch,
 `parseBatch(logs)[i]` and `match(logs[i])` describe the same event; it does not promise that the same
