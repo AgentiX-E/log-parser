@@ -30,12 +30,23 @@
 
 ### Fixed
 
+- **DG deleted the punctuation that closes a digit token.** HPC writes
+  `boot  (command 1911)`; a reflection answer carries the literal value
+  `boot (command 1911)`, and replacing the whole token with `<*>` produced
+  `boot (command <*>` — the closing `)` disappeared with the number. In the recorded
+  HPC answers this cost 67 `boot` lines, 66 `wait` lines and four smaller templates.
+  DG now replaces the digit run and keeps trailing `)]...,;:!?` punctuation, so the
+  template is `boot (command <*>)`. Replayed against the same recorded answers, HPC
+  FTA recovers **62.4 → 75.3** (PA 83.5 → 90.5, GA unchanged); a real-model run
+  confirms the move.
+
 - **An octal escape was read as a path and blocked the wildcard fold.** HPC writes a
   component name as `\042alt0\042`; a model answer of `\042<*>\042` was turned by
   `typePaths` into `<PATH><*>\042` because `\042` carries word characters. DG then skipped
   the token and the template no longer matched the annotation. `typePaths` now leaves a
   backslash-led match with no letter alone, so the escaped wrapper reaches DG and folds to
-  `<*>`; the 12 HPC lines it cost are restored in a real-model run.
+  `<*>`. This is a robustness fix on the post-processor; it is not the cause of the HPC
+  reading above and leaves the sixteen-corpus engine, ceiling and ablation unchanged.
 
 - **A stalled provider response hung a whole run.** A repeat-protocol dispatch reached
   Android on its first run and then produced no log line for **two hours and forty-eight
@@ -64,7 +75,7 @@
 - **An answer that was not asked about may not erase a name.** Three writes in the adoption
   gate replaced a template with a broader one. HPC asks two questions about two events that
   differ in one fan position — one writes `****`, one a number — and the numeric answer, which
-  was correct, also *matched* the `****` cluster; adoption widened that cluster onto it and 79
+  was correct, also _matched_ the `****` cluster; adoption widened that cluster onto it and 79
   lines became the neighbour's event. Android is the same shape: `getTasks:` and
   `getRunningAppProcesses:` are 5/6 identical, `decide` reads them as one event, and the merge
   manufactured `<*>` out of two different literals, costing 118 lines the method name their
@@ -76,7 +87,6 @@
   chain. Ceiling 89.04% → **89.56% FTA**, 90.61% → **91.30% PA**, 96.36% → **97.07% GA**, with no
   corpus below the engine on any of the five metrics. `verify-ceiling` compares all five now;
   FTA alone passed every one of these defects.
-
 
 - **The control plane rewrote correct answers.** `PostProcessor.correct` runs eleven repair
   rules over every model answer before the per-cluster adoption gate; the rules were ported from
@@ -96,7 +106,7 @@
 
 - **A value rule took the line's own bracket with it.** `URI` claims everything after a scheme,
   and its span ran to the end of the token, so Hadoop's `Default file system [hdfs://host:9000]`
-  became `[hdfs://<URI>` — a template *shorter* than every line it stands for. A template that
+  became `[hdfs://<URI>` — a template _shorter_ than every line it stands for. A template that
   drops a character its members carry also admits lines it has never seen, which is the one
   direction a template may not move. The rule is now a subclass of drain-ts's abstract instruction
   (`UriMaskingInstruction`) because "is this `)` mine?" is a counting question: a closer belongs to
@@ -171,7 +181,6 @@
   the two systems. `benchmark/repeat.ts` is the CLI (`pnpm benchmark:repeat`, or the SOTA
   workflow's `repeat` input), and provider resolution is shared through
   `benchmark/provider.ts`. Eighteen unit tests pin the arithmetic.
-
 
 - **`NoveltyDetector`, the half of anomaly detection a baseline cannot do.** A baseline detector
   learns a mean and reports deviation; the window in which an event type appears for the first

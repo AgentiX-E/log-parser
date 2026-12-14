@@ -198,7 +198,12 @@ export class PostProcessor {
       // the digits are part of the event and the annotation keeps them (all 17 gold
       // tokens DG fired on began with `(`).
       if (!/^\d/.test(token) && !/[<>]/.test(token)) return token;
-      return PostProcessor.excludeDigits(token) ? '<*>' : token;
+      if (!PostProcessor.excludeDigits(token)) return token;
+      // Punctuation that closes or separates the token belongs to the frame, not to
+      // the digit run: `boot (command 1911)` is `boot (command <*>)`, not
+      // `boot (command <*>`. Only a token that is entirely the value loses nothing.
+      const trailing = /[)\],.;:!?]+$/.exec(token)?.[0] ?? '';
+      return `<*>${trailing}`;
     });
   }
 

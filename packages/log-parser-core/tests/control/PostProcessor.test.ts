@@ -602,6 +602,20 @@ describe('PostProcessor — a repair may not rewrite the shape the annotation ke
     expect(PostProcessor.correct('code 123abc result', []).template).toBe('code <*> result');
   });
 
+  it('keeps the closing punctuation a digit token carries', () => {
+    // HPC writes `boot  (command 1911)` and the annotation keeps the closing
+    // parenthesis around the value: `boot (command <*>)`. Replacing the whole token
+    // with `<*>` deleted the frame and cost 67 boot lines plus 66 wait lines.
+    expect(PostProcessor.correct('boot (command 1911)', ['boot  (command 1911)']).template).toBe(
+      'boot (command <*>)',
+    );
+    expect(PostProcessor.correct('wait (command 1975)', ['wait  (command 1975)']).template).toBe(
+      'wait (command <*>)',
+    );
+    expect(PostProcessor.correct('value 1234, next', []).template).toBe('value <*>, next');
+    expect(PostProcessor.correct('result 1234).', []).template).toBe('result <*>).');
+  });
+
   it('keeps a digit-leading token whose digits are a minority or mixed-case', () => {
     expect(PostProcessor.correct('token 1abcdefghij kept', []).template).toBe(
       'token 1abcdefghij kept',
