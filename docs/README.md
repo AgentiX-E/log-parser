@@ -12,6 +12,7 @@ windowed counts, with a measured accuracy and a known cost".
 | Add an LLM without losing control of spend                                        | [LLM integration](./llm-integration.md)                               | [Configuration](./configuration.md) |
 | Classify severity/category and aggregate counts per window                        | [Classification and aggregation](./classification-and-aggregation.md) | [Concepts](./concepts.md)           |
 | Mine text that is not a log (records, stack frames, request lines)                | [Any repeated line](./generic-text.md)                                | [Configuration](./configuration.md) |
+| Serve the parser over HTTP, or script it from a shell                             | [Serving and scripting](./server-and-cli.md)                          | [Quickstart](./quickstart.md)       |
 | Reproduce or challenge the accuracy numbers                                       | [Evaluation](./evaluation.md)                                         | [Concepts](./concepts.md)           |
 | Look up a term                                                                    | [Glossary](./glossary.md)                                             | —                                   |
 

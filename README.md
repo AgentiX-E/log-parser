@@ -62,12 +62,14 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 | [Configuration](./docs/configuration.md)                                   | every option with its default and what it costs                     |
 | [LLM integration](./docs/llm-integration.md)                               | provider contract, batching, template review, weak vs strong models |
 | [Classification and aggregation](./docs/classification-and-aggregation.md) | severity, categories, windowing, anomaly hooks                      |
+| [Serving and scripting](./docs/server-and-cli.md)                          | HTTP endpoints, Prometheus scrape, CLI flags, which one to use      |
 | [Evaluation](./docs/evaluation.md)                                         | metric definitions, corpora, ablation, cost arithmetic              |
 | [Architecture](./docs/architecture.md)                                     | how the planes fit together, invariants, extension points           |
 | [Any repeated line](./docs/generic-text.md)                                | mining non-log text: records, stack frames, request lines, chains   |
 | [Glossary](./docs/glossary.md)                                             | the vocabulary                                                      |
 | [`examples/end-to-end.mjs`](./examples/end-to-end.mjs)                     | parse → classify → aggregate in one runnable file, asserted in CI   |
 | [`examples/generic-text.mjs`](./examples/generic-text.mjs)                 | four text corpora and a custom chain, asserted in CI                |
+| [`examples/aggregation.mjs`](./examples/aggregation.mjs)                   | silent windows, drops, numeric scales, rollups, asserted in CI      |
 
 ## Packages
 

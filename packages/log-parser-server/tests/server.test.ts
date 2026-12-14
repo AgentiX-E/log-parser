@@ -521,3 +521,52 @@ describe('Log Parser Server', () => {
     }
   });
 });
+
+describe('GET /metrics', () => {
+  // Its own lifecycle: `initServer` belongs to the suite above, and a helper that
+  // leaks a listening server across suites hides the leak in the next one.
+  const servers: FastifyInstance[] = [];
+  afterEach(async () => {
+    for (const fastify of servers) await fastify.close();
+    servers.length = 0;
+  });
+  async function init() {
+    const server = await createServer();
+    servers.push(server.fastify);
+    return server.fastify;
+  }
+
+  it('serves Prometheus text, which is what a scrape can read', async () => {
+    const fastify = await init();
+    await fastify.inject({ method: 'POST', url: '/api/v1/parse', payload: { log: 'hello' } });
+
+    const res = await fastify.inject({ method: 'GET', url: '/metrics' });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toContain('text/plain');
+    expect(res.headers['content-type']).toContain('version=0.0.4');
+    expect(res.body).toContain('# TYPE log_parser_logs_total counter');
+    expect(res.body).toMatch(/^log_parser_logs_total \d+$/m);
+    expect(res.body.endsWith('\n')).toBe(true);
+  });
+
+  it('keeps the JSON snapshot at its own path, so existing consumers do not break', async () => {
+    const fastify = await init();
+    const res = await fastify.inject({ method: 'GET', url: '/api/v1/metrics' });
+    expect(res.statusCode).toBe(200);
+    expect(() => JSON.parse(res.body)).not.toThrow();
+  });
+
+  it('reports the same line count through both representations', async () => {
+    const fastify = await init();
+    await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/parse',
+      payload: { logs: ['a', 'b', 'c'] },
+    });
+
+    const json = JSON.parse((await fastify.inject({ method: 'GET', url: '/api/v1/metrics' })).body);
+    const text = (await fastify.inject({ method: 'GET', url: '/metrics' })).body;
+    const scraped = Number(/^log_parser_logs_total (\d+)$/m.exec(text)?.[1]);
+    expect(scraped).toBe(json.log_parser_logs_total);
+  });
+});

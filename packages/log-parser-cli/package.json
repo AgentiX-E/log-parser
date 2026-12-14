@@ -17,8 +17,8 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "tsup src/index.ts --external all --format esm --dts",
-    "dev": "tsup src/index.ts --external all --format esm --dts --watch",
+    "build": "tsup src/index.ts src/bin.ts --external all --format esm --dts",
+    "dev": "tsup src/index.ts src/bin.ts --external all --format esm --dts --watch",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
@@ -26,9 +26,7 @@
   },
   "dependencies": {
     "@agentix-e/log-parser-core": "workspace:*",
-    "@agentix-e/log-parser-node": "workspace:^"
-  },
-  "peerDependencies": {
+    "@agentix-e/log-parser-node": "workspace:^",
     "commander": "^13.0.0"
   },
   "publishConfig": {
@@ -37,5 +35,8 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/AgentiX-E/log-parser.git"
+  },
+  "bin": {
+    "log-parser": "./dist/bin.js"
   }
 }

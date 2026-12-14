@@ -126,7 +126,7 @@ See [Classification and aggregation](./classification-and-aggregation.md).
 
 ```bash
 npx @agentix-e/log-parser-cli parse -i /var/log/nginx/access.log
-npx @agentix-e/log-parser-cli parse -i app.log --adapter json --format table
+npx @agentix-e/log-parser-cli parse -i app.log --adapter json
 ```
 
 ## 7. In a browser

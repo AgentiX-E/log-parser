@@ -43,4 +43,13 @@ jobs:
       # the contract that this engine mines *any* repeated line, not only log lines;
       # `aggregation` is the contract that a silent window is still a window.
       - run: pnpm example
+      # The package declared no `bin` for a year of tests: the factory was covered,
+      # the command a user types was not. Executing the built entry is the only
+      # assertion that catches it coming back.
+      - name: The CLI entry is executable
+        run: |
+          node packages/log-parser-cli/dist/bin.js --help
+          printf 'User admin logged in from 192.168.1.1\n' > "${RUNNER_TEMP}/cli-src.log"
+          node packages/log-parser-cli/dist/bin.js parse -i "${RUNNER_TEMP}/cli-src.log"
+          node packages/log-parser-cli/dist/bin.js stats -i "${RUNNER_TEMP}/cli-src.log" > /dev/null
       - run: pnpm test:coverage

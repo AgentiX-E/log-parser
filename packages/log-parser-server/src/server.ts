@@ -1,6 +1,7 @@
 import Fastify from 'fastify';
 import type { FastifyInstance } from 'fastify';
 import { LogParserPipeline } from '@agentix-e/log-parser-core';
+import { PROMETHEUS_CONTENT_TYPE, renderPrometheusMetrics } from './metrics.js';
 import { instrumentPipeline } from './telemetry.js';
 
 // Module-level signal handler state — ensures handlers are registered once
@@ -60,12 +61,14 @@ export interface ServerInstance {
 /**
  * Create a Fastify REST API server for the log-parser pipeline.
  *
- * Provides 6 endpoints:
+ * Provides eight endpoints:
  * - POST /api/v1/parse
  * - POST /api/v1/parse/batch
  * - GET /api/v1/templates
  * - POST /api/v1/calibrate
  * - GET /api/v1/stats
+ * - GET /api/v1/metrics — the same counters as JSON
+ * - GET /metrics — the same counters in Prometheus text exposition format
  * - GET /api/v1/health
  */
 export async function createServer(config: ServerConfig = {}): Promise<ServerInstance> {
@@ -175,7 +178,7 @@ export async function createServer(config: ServerConfig = {}): Promise<ServerIns
     return pipeline.stats;
   });
 
-  // GET /api/v1/metrics — Prometheus-compatible metrics endpoint
+  // GET /api/v1/metrics — the counters as a JSON snapshot (see /metrics for a scrape)
   fastify.get('/api/v1/metrics', async () => {
     const stats = pipeline.stats;
     return {
@@ -186,6 +189,16 @@ export async function createServer(config: ServerConfig = {}): Promise<ServerIns
       log_parser_template_count: stats.templateCount,
       log_parser_cache_hit_rate: stats.cacheHitRate,
     };
+  });
+
+  // GET /metrics — the same counters in the format a Prometheus scrape reads.
+  //
+  // `/api/v1/metrics` answers JSON, which is convenient for a dashboard and
+  // unusable for a scrape: Prometheus reads the text exposition format, so a
+  // JSON body arrives as a parse error on the collector. Serving both keeps the
+  // existing consumer working without asking anyone to run an exporter.
+  fastify.get('/metrics', async (_request, reply) => {
+    return reply.type(PROMETHEUS_CONTENT_TYPE).send(renderPrometheusMetrics(pipeline.stats));
   });
 
   // GET /api/v1/health — health check endpoint

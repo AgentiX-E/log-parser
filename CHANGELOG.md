@@ -4,6 +4,24 @@
 
 ### Fixed
 
+- **`@agentix-e/log-parser-cli` can be executed.** The package exported `createCLI()` and declared
+  no `bin`, so `npx @agentix-e/log-parser-cli parse -i app.log` — the command the quickstart and the
+  package table recommend — had no entry point behind it. Every unit test called the factory and
+  passed. `src/bin.ts` now runs the program against `process.argv`, `package.json` maps
+  `log-parser` to it, the build emits it, and `commander` moved from `peerDependencies` to
+  `dependencies` because a CLI's parser is a runtime dependency. CI executes the built entry
+  (`--help`, `parse`, `stats`) so the surface cannot regress silently.
+
+- **`GET /api/v1/metrics` is no longer described as Prometheus-compatible when it is not.** The
+  endpoint returns JSON, and a Prometheus scrape reads the text exposition format: a collector
+  pointed at it reports a parse error rather than a metric. The test that covered it was named
+  "returns prometheus-style metrics" and asserted `JSON.parse`, which is how the label survived.
+  `/api/v1/metrics` keeps its JSON (existing consumers do not break) and the new `/metrics`
+  serves `text/plain; version=0.0.4` with `# HELP`/`# TYPE` for every sample.
+
+- **The quickstart documented a flag that does not exist.** `parse --format table` was in the
+  CLI example; `--format` was never implemented, so the line failed with an unknown option.
+
 - **A window in which nothing was logged is now a window.** `TimeWindowAggregator.advance()`
   emitted only the windows it held a bucket for, so a quiet minute produced no snapshot and
   `BaselineAnomalyDetector` was never asked about it — which made "the service stopped logging",
@@ -32,6 +50,16 @@
   unchanged because its window never moves.
 
 ### Added
+
+- **`GET /metrics`, a scrape a Prometheus can actually read.** Nine samples — six counters
+  (`logs`, `drain_hits`, `drain_misses`, `cache_hits`, `llm_calls`, `llm_tokens`) and three gauges
+  (`templates`, `cache_hit_rate`, `tokens_per_thousand_lines`) — written by `renderPrometheusMetrics`,
+  which is exported so the format can be mounted on another router. A value that is not finite is
+  omitted rather than written as `NaN`: a missing metric is what Prometheus already means by "this
+  process did not report that", while a stored `NaN` looks like data.
+
+- **`docs/server-and-cli.md`** documents the eight HTTP endpoints with bodies and status codes, the
+  scrape configuration, the CLI's two commands and two flags, and which of the two to reach for.
 
 - **Numeric severity levels can be read on the scale that produced them.**
   `new SeverityClassifier({ numericScale: 'python' })` maps `10/20/30/40/50` to
