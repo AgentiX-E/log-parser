@@ -117,4 +117,4 @@ const PROSE = [
   assert.equal(new Set(templates).size, 1);
 }
 
-console.log('generic text: 5 corpora, every assertion held');
+console.log('generic text: 4 corpora, 5 sections, every assertion held');
