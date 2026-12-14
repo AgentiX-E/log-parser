@@ -17,6 +17,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
   computeTemplateMetrics,
+  type BatchExtractionOptions,
   type BenchmarkCorpus,
   type IBatchLLMProvider,
   type ILLMProvider,
@@ -45,9 +46,12 @@ function recording(provider: ILLMProvider, log: RecordedAnswer[]): IBatchLLMProv
         return result;
       });
     },
-    extractTemplateBatches(groups): Promise<LlmBatchExtractionResult> {
+    extractTemplateBatches(
+      groups,
+      options?: BatchExtractionOptions,
+    ): Promise<LlmBatchExtractionResult> {
       if (typeof base.extractTemplateBatches === 'function') {
-        return base.extractTemplateBatches(groups).then((result) => {
+        return base.extractTemplateBatches(groups, options).then((result) => {
           groups.forEach((samples, index) => {
             log.push({
               system: provider.modelId,
