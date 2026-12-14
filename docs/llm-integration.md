@@ -122,6 +122,21 @@ packer refuses to exceed `maxEstimatedTokensPerCall` by splitting the pack. Answ
 an explicit `index` rather than relying on array order, so a model that drops or reorders
 groups produces a detectable misalignment instead of a silent one.
 
+### What it costs in practice
+
+Measured on the 16 LogHub-2k corpora (32,000 lines) with `deepseek-chat` and the default
+batching: **12,353–12,969 tokens per 1,000 lines** and **$0.00590–$0.00619 per 1,000 lines**
+at list prices — about **$0.19–$0.20 for the whole 32,000-line pass**. The deterministic
+path on the same corpora spends zero tokens and scores higher (81.4% against 77.7% FTA), so
+the model is an accuracy tool for lines the data plane cannot resolve, not a default.
+
+Two hard ceilings exist for budgets: `layers.controlPlane.budget` stops spending at a
+configured token or dollar limit (`stats.budgetExhausted` counts refusals), and
+`maxEstimatedTokensPerCall` splits a pack instead of sending it oversized. A run that
+exhausts its budget keeps the data-plane answers it already had.
+[Evaluation](./evaluation.md#cost) records the per-call arithmetic and the repeat protocol
+for telling a real difference from provider variance.
+
 ## One answer, many clusters
 
 A partition is a group of misses that looked similar to a clustering heuristic — it is not a

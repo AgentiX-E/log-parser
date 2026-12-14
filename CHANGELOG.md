@@ -30,6 +30,19 @@
 
 ### Fixed
 
+- **The last nine answers a repair rewrote are now left alone.** Handed a perfect
+  answer, `PostProcessor.correct` still changed nine distinct annotations across the sixteen
+  corpora (556 before the first narrowing): a URL split into `<HOSTNAME><PATH>` (of 117 raw-line
+  URL tokens the annotation keeps 6 literal and masks 111 as one value, never splitting), DG
+  rewriting `(0/0),` and `(v001` because every one of the 17 gold tokens it fired on starts with
+  `(`, CV merging `<*><*>` inside `ComponentInfo{<*><*>.<*>}` and `<*>:<*><*>` where all 15 gold
+  tokens carry punctuation, `typePaths` reading the `\` in `Core: <*>\cbscore.dll` as a new
+  path after a placeholder, and an email/host inside a parenthesised attribution where the only
+  raw-line email the corpora keep literal is `(bhcompile@bugs.build.redhat.com)`.
+  `benchmark/postprocess-ablation.ts` now reports **0 annotations changed**; ceiling 89.56% →
+  **89.64% FTA / 91.32% PA / 97.07% GA**, engine figures unchanged and sixteen corpora
+  bit-identical. PostProcessor coverage 100% on all four dimensions.
+
 - **An answer that was not asked about may not erase a name.** Three writes in the adoption
   gate replaced a template with a broader one. HPC asks two questions about two events that
   differ in one fan position — one writes `****`, one a number — and the numeric answer, which
@@ -131,6 +144,16 @@
   unchanged because its window never moves.
 
 ### Added
+
+- **The repeat protocol.** A single run measures a system to about ±1.5pp of macro FTA and
+  ±7pp per corpus — the same commit read HDFS 100.0% and 92.9% with seeded sampling and
+  `temperature: 0` already in place. `benchmark/repeat-protocol.ts` runs the suite N times and
+  reports median, min, max and half-range per metric and per corpus, the cost spread, and a
+  comparison that calls a difference beyond noise only when it clears the larger half-range of
+  the two systems. `benchmark/repeat.ts` is the CLI (`pnpm benchmark:repeat`, or the SOTA
+  workflow's `repeat` input), and provider resolution is shared through
+  `benchmark/provider.ts`. Eighteen unit tests pin the arithmetic.
+
 
 - **`NoveltyDetector`, the half of anomaly detection a baseline cannot do.** A baseline detector
   learns a mean and reports deviation; the window in which an event type appears for the first

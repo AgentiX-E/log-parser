@@ -103,6 +103,12 @@ else for free. See [LLM integration](./llm-integration.md).
 
 > Never commit an API key. Read it from the environment, and keep `.env` out of git.
 
+**What to expect in cost.** On the 16 LogHub-2k corpora (32,000 lines), `deepseek-chat` with
+default batching spends roughly **12,500 tokens per 1,000 lines** (~$0.006 per 1,000 lines,
+~$0.19 for the full pass); the deterministic path spends zero and does not need a key. Set
+`layers.controlPlane.budget` to cap a production run, and see
+[Evaluation](./evaluation.md#cost) for the arithmetic and the repeat protocol.
+
 ## 5. Classify and aggregate
 
 ```ts

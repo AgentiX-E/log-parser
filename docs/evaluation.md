@@ -393,6 +393,26 @@ With the four narrowed, the ceiling reads **89.6% FTA / 91.3% PA / 97.1% GA**, n
 the engine on any of the five metrics, and `pnpm verify:ceiling` now compares all five: FTA alone
 passed every one of these defects.
 
+### The last nine answers the repairs rewrote
+
+`benchmark/postprocess-ablation.ts` hands every corpus line's own annotation to
+`PostProcessor.correct` with siblings as evidence: anything that comes back changed is a rule
+firing on a perfect answer. After the adoption fixes it still rewrote nine distinct annotations,
+in five shapes, each a rule speaking about a token shape it cannot know:
+
+| Shape | Rule | Measured evidence | Narrowed to |
+| ----- | ---- | ----------------- | ----------- |
+| `http://wiki.apache.org/…`, `https://www.google.com/…` | hostname + path | of 117 raw-line URL tokens the annotation keeps 6 literal and masks 111 as one value, never splitting host from path | a URL token is one value; do not type inside it |
+| `(0/0),`, `(v001` | digit exclusion | all 17 gold tokens DG fired on start with `(` — the bracket is structure | DG speaks only about a token that starts with a digit |
+| `ComponentInfo{<*><*>.<*>}`, `<*>:<*><*>` | consecutive variables | all 15 gold tokens containing `<*><*>` carry punctuation | CV collapses only a token made of nothing but placeholders |
+| `Core: <*>\cbscore.dll` | path | a separator glued to a placeholder belongs to the masked value | a path may not start directly after `>` |
+| `(bhcompile@bugs.build.redhat.com)` | email + hostname | the only raw-line email the corpora keep literal is a parenthesised attribution | an email inside a bracketed token, and a host inside an address, are left alone |
+
+`postprocess-ablation` now reports **0 annotations changed across all sixteen corpora** (556
+before the repairs were narrowed, 10 after the adoption fixes). The ceiling moved the last
+0.08pp to **89.64% FTA / 91.32% PA / 97.07% GA**; engine figures are unchanged and the sixteen
+corpora bit-identical.
+
 ## Ablation
 
 `benchmark/systems.ts` defines one system per mechanism state, and `benchmark/ablation.ts`

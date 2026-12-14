@@ -42,7 +42,20 @@ export interface OpenAICompatibleConfig {
    * away and re-requested. Left undefined, the endpoint's default applies.
    */
   readonly maxOutputTokens?: number;
+  /**
+   * Timeout for one provider request, in milliseconds.
+   *
+   * A stalled socket is not a wrong answer, it is no answer: without a bound the
+   * SDK waits forever and the pipeline never reaches the deterministic fallback it
+   * already holds. One production run spent two hours and forty-eight minutes on a
+   * single unreturned response before the job timed out. Defaults to two minutes;
+   * a reasoning model or a large batch can be given more.
+   */
+  readonly requestTimeoutMs?: number;
 }
+
+/** Default per-request timeout: long enough for a reasoning answer, short enough to fail. */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
 
 /**
  * Default base URLs for known providers.
@@ -307,6 +320,22 @@ function readAnswer(text: string, finishReason: string | undefined): ReadOutcome
  * remembered, because downgrading the whole run on one rate limit would trade quality
  * for a coincidence.
  */
+/**
+ * Whether a failed call was abandoned by our own timeout.
+ *
+ * Such an error says nothing about the endpoint and must not be remembered as an
+ * unsupported structured-output endpoint, nor trigger the text fallback: that would
+ * simply wait the same timeout out a second time.
+ */
+function isAbortError(error: unknown): boolean {
+  if (error === null || typeof error !== 'object') return false;
+  const record = error as { name?: unknown; message?: unknown; cause?: unknown };
+  if (record.name === 'AbortError' || record.name === 'TimeoutError') return true;
+  const message = typeof record.message === 'string' ? record.message : '';
+  if (/timed out|aborted/i.test(message)) return true;
+  return record.cause !== undefined && isAbortError(record.cause);
+}
+
 function isUnsupportedStructuredOutput(error: unknown): boolean {
   if (error === null || typeof error !== 'object') return false;
   const record = error as { name?: unknown; statusCode?: unknown; message?: unknown };
@@ -325,6 +354,8 @@ export class OpenAICompatibleProvider implements IBatchLLMProvider {
   private readonly model: any;
   /** Passed to every call; see {@link OpenAICompatibleConfig.maxOutputTokens}. */
   private readonly maxOutputTokens: number | undefined;
+  /** Bound on one request; see {@link OpenAICompatibleConfig.requestTimeoutMs}. */
+  private readonly requestTimeoutMs: number;
   /**
    * Whether this endpoint has been seen to refuse structured output.
    *
@@ -349,8 +380,16 @@ export class OpenAICompatibleProvider implements IBatchLLMProvider {
       }
     }
 
+    if (
+      config.requestTimeoutMs !== undefined &&
+      (!Number.isInteger(config.requestTimeoutMs) || config.requestTimeoutMs <= 0)
+    ) {
+      throw new Error('requestTimeoutMs must be a positive integer');
+    }
+
     this.modelId = `${config.provider}/${config.model}`;
     this.maxOutputTokens = config.maxOutputTokens;
+    this.requestTimeoutMs = config.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
 
     const baseURL = config.baseURL ?? DEFAULT_BASE_URLS[config.provider];
     const client = createOpenAICompatible({
@@ -370,6 +409,24 @@ export class OpenAICompatibleProvider implements IBatchLLMProvider {
    * @param logSamples - Representative log samples selected by DPP sampling.
    * @returns Extracted template with variable annotations and confidence.
    */
+  /**
+   * Run one provider call under the request timeout.
+   *
+   * The timer is cleared on every exit, so a fast answer does not leave a pending
+   * handle behind and a timed-out one aborts the socket rather than leaking it.
+   */
+  private async bounded<T>(call: (abortSignal: AbortSignal) => Promise<T>): Promise<T> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort(new Error(`request timed out after ${this.requestTimeoutMs}ms`));
+    }, this.requestTimeoutMs);
+    try {
+      return await call(controller.signal);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async extractTemplate(logSamples: readonly string[]): Promise<LlmTemplateResult> {
     if (logSamples.length === 0) {
       return { template: '', variables: [], confidence: 0 };
@@ -379,14 +436,19 @@ export class OpenAICompatibleProvider implements IBatchLLMProvider {
 
     if (this.structuredOutput === 'unknown') {
       try {
-        const result = await generateObject({
-          model: this.model,
-          schema: templateResultSchema,
-          system: PromptBuilder.SYSTEM_PROMPT,
-          prompt,
-          temperature: 0,
-          ...(this.maxOutputTokens === undefined ? {} : { maxOutputTokens: this.maxOutputTokens }),
-        });
+        const result = await this.bounded((abortSignal) =>
+          generateObject({
+            model: this.model,
+            schema: templateResultSchema,
+            system: PromptBuilder.SYSTEM_PROMPT,
+            prompt,
+            temperature: 0,
+            abortSignal,
+            ...(this.maxOutputTokens === undefined
+              ? {}
+              : { maxOutputTokens: this.maxOutputTokens }),
+          }),
+        );
 
         return {
           template: result.object.template,
@@ -395,6 +457,7 @@ export class OpenAICompatibleProvider implements IBatchLLMProvider {
           usage: readUsage(result.usage),
         };
       } catch (error) {
+        if (isAbortError(error)) throw error;
         // The endpoint's answer about structured output is an answer worth keeping;
         // a rate limit or a dropped socket is not. Either way the text path below is
         // the fallback — resilience is not traded for the memory.
@@ -402,13 +465,16 @@ export class OpenAICompatibleProvider implements IBatchLLMProvider {
       }
     }
 
-    const textResult = await generateText({
-      model: this.model,
-      system: PromptBuilder.SYSTEM_PROMPT + '\nRespond ONLY with a valid JSON object.',
-      prompt,
-      temperature: 0,
-      ...(this.maxOutputTokens === undefined ? {} : { maxOutputTokens: this.maxOutputTokens }),
-    });
+    const textResult = await this.bounded((abortSignal) =>
+      generateText({
+        model: this.model,
+        system: PromptBuilder.SYSTEM_PROMPT + '\nRespond ONLY with a valid JSON object.',
+        prompt,
+        temperature: 0,
+        abortSignal,
+        ...(this.maxOutputTokens === undefined ? {} : { maxOutputTokens: this.maxOutputTokens }),
+      }),
+    );
 
     const read = readAnswer(textResult.text, textResult.finishReason);
     if ('refused' in read) {
@@ -452,20 +518,26 @@ export class OpenAICompatibleProvider implements IBatchLLMProvider {
 
     if (this.structuredOutput === 'unknown') {
       try {
-        const result = await generateObject({
-          model: this.model,
-          schema: batchResultSchema,
-          system: PromptBuilder.SYSTEM_PROMPT,
-          prompt,
-          temperature: 0,
-          ...(this.maxOutputTokens === undefined ? {} : { maxOutputTokens: this.maxOutputTokens }),
-        });
+        const result = await this.bounded((abortSignal) =>
+          generateObject({
+            model: this.model,
+            schema: batchResultSchema,
+            system: PromptBuilder.SYSTEM_PROMPT,
+            prompt,
+            temperature: 0,
+            abortSignal,
+            ...(this.maxOutputTokens === undefined
+              ? {}
+              : { maxOutputTokens: this.maxOutputTokens }),
+          }),
+        );
 
         return {
           templates: alignBatch(result.object.groups, groups.length),
           usage: readUsage(result.usage),
         };
       } catch (error) {
+        if (isAbortError(error)) throw error;
         // Same memory as the single-group path: DeepSeek and several gateways do not
         // implement a structured-output endpoint, and paying for that refusal once per
         // batch is the difference between one prompt per batch and two.
@@ -473,13 +545,16 @@ export class OpenAICompatibleProvider implements IBatchLLMProvider {
       }
     }
 
-    const textResult = await generateText({
-      model: this.model,
-      system: PromptBuilder.SYSTEM_PROMPT + '\nRespond ONLY with a valid JSON object.',
-      prompt,
-      temperature: 0,
-      ...(this.maxOutputTokens === undefined ? {} : { maxOutputTokens: this.maxOutputTokens }),
-    });
+    const textResult = await this.bounded((abortSignal) =>
+      generateText({
+        model: this.model,
+        system: PromptBuilder.SYSTEM_PROMPT + '\nRespond ONLY with a valid JSON object.',
+        prompt,
+        temperature: 0,
+        abortSignal,
+        ...(this.maxOutputTokens === undefined ? {} : { maxOutputTokens: this.maxOutputTokens }),
+      }),
+    );
 
     const usage = readUsage(textResult.usage);
 
