@@ -2,7 +2,52 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **A window in which nothing was logged is now a window.** `TimeWindowAggregator.advance()`
+  emitted only the windows it held a bucket for, so a quiet minute produced no snapshot and
+  `BaselineAnomalyDetector` was never asked about it — which made "the service stopped logging",
+  the regression a baseline exists to catch, unreportable by any configuration of the shipped
+  components. Silent windows are now emitted as empty snapshots, the way a histogram with
+  `min_doc_count: 0` keeps its empty bins, bounded by `maxEmptyWindowsPerAdvance` (default 10,000;
+  a busy window is never dropped to satisfy the bound) and counted in
+  `stats.emptyWindows` / `stats.emptyWindowsSkipped`. `emptyWindows: 'skip'` restores the previous
+  series and rejects any other value instead of silently meaning `'emit'`.
+
+- **`level=information` is readable from a line.** `information` was declared in the alias table
+  but unreachable: every token extractor capped the level word at nine letters, so an eleven-letter
+  spelling truncated to `informatio`, normalised to nothing, and fell through to `unknown`. A
+  `normalize('INFORMATION')` test kept the alias "covered" while the path from a line to it was
+  never exercised.
+
+- **An anomaly signal reports a template, not a signature.** The silent branch passed the signature
+  where `judge()` expects a template; with `groupBy` a signature is `template\u0000group`, so the
+  public `template` field carried an invisible separator and a group value while a live bucket
+  carried the template. The baseline now remembers the template it learned.
+
+- **A rolled-up bucket key names the period it reports.** `rollupSnapshots` kept the largest
+  contributor's key, so a key documented as `windowStart` + signature named a window the rolled-up
+  snapshot no longer described, and the same period produced different keys depending on how its
+  counts were split. The key is recomputed from the reported window; `mergeSnapshots` output is
+  unchanged because its window never moves.
+
 ### Added
+
+- **Numeric severity levels can be read on the scale that produced them.**
+  `new SeverityClassifier({ numericScale: 'python' })` maps `10/20/30/40/50` to
+  `debug/info/warning/error/critical` instead of the pino/bunyan reading, which is one step apart
+  everywhere. `0`–`7` stays RFC 5424 under both scales, because there the two ecosystems agree. The
+  default remains `'pino'`; there is no `'auto'`, because the digits carry no evidence of their own
+  numbering.
+
+- **`examples/aggregation.mjs`, executed by CI**, asserts six things end to end: a silent window is
+  emitted, a stopped service is reported as a drop, the drop names a template and not a composite
+  signature, `information` is readable from a line, `20` reads differently under the two scales, a
+  rolled-up key names the period it reports, and parsing composes with counting. Writing it found
+  two errors in `docs/classification-and-aggregation.md`, both now fixed: the example read
+  `snapshot.count` and `snapshot.groups`, which do not exist (`eventCount`, `buckets`), and
+  `dropThreshold: 0.3` was presented as a ratio when both thresholds are multiples of the standard
+  deviation.
 
 - **Every published accuracy column now has its own chart, and the document's copy is checked.**
   The report page plotted one chart (template F1) and left grouping and parsing accuracy to a

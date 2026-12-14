@@ -62,6 +62,15 @@ export interface SeverityOptions {
    * a keyword guess is a weak signal and should be an explicit choice.
    */
   readonly keywordFallback?: boolean;
+  /**
+   * Which ecosystem's digits a numeric level belongs to. Defaults to `'pino'`.
+   *
+   * The digit `20` is `debug` in pino/bunyan and `info` in Python's `logging`,
+   * which is the numbering a Python service prints through `%(levelno)s`.
+   * `0`-`7` is RFC 5424 in both and is never reinterpreted, so the choice only
+   * affects the `10`-`60` range.
+   */
+  readonly numericScale?: 'pino' | 'python';
 }
 
 /** Canonical spellings and their aliases. */
@@ -114,6 +123,19 @@ const PINO_SCALE: ReadonlyMap<number, LogSeverity> = new Map<number, LogSeverity
   [60, 'critical'],
 ]);
 
+/**
+ * Python `logging` levels. They overlap the pino digits with different meanings,
+ * so a line that arrives as digits needs the caller to say which numbering it is
+ * in; there is no way to tell from the number alone.
+ */
+const PYTHON_SCALE: ReadonlyMap<number, LogSeverity> = new Map<number, LogSeverity>([
+  [10, 'debug'],
+  [20, 'info'],
+  [30, 'warning'],
+  [40, 'error'],
+  [50, 'critical'],
+]);
+
 const KEYWORD_LEVELS: ReadonlyArray<readonly [RegExp, LogSeverity]> = [
   [/\b(?:out of memory|oom-killer|segmentation fault|core dumped)\b/i, 'critical'],
   [/\b(?:failed|failure|refused|denied|exception|aborted|error)\b/i, 'error'],
@@ -132,19 +154,24 @@ const PRI_PATTERN = /^<(\d{1,3})>/;
  */
 const TOKEN_EXTRACTORS: readonly RegExp[] = [
   // Structured / logfmt / quoted JSON: `level=error`, `"severity":"WARN"`.
-  /\b(?:level|severity|lvl)["']?\s*[=:]\s*["']?([A-Za-z]{3,9})\b/i,
+  //
+  // The word is matched to its end, not to a fixed width. A nine-letter cap read
+  // `level=information` as the truncated `informatio`, which normalises to
+  // nothing, so the alias `information` was unreachable from a line even though
+  // it existed in the table — the spelling was supported and unusable.
+  /\b(?:level|severity|lvl)["']?\s*[=:]\s*["']?([A-Za-z]+)\b/i,
   // Leading token: `[INFO] x`, `WARN: x`, `SEVERE: x`, optionally after a PRI.
-  /^(?:<\d{1,3}>\s*)?\s*\[?([A-Z]{3,9})\]?(?=[\s:|\-.,]|$)/,
+  /^(?:<\d{1,3}>\s*)?\s*\[?([A-Z]{3,})\]?(?=[\s:|\-.,]|$)/,
   // Python logging: `2024-01-01 12:00:00,123 - root - WARNING - msg`.
-  /(?:^|\s)-\s*([A-Z]{3,9})\s*-/,
+  /(?:^|\s)-\s*([A-Z]{3,})\s*-/,
   // log4j / java.util.logging: `2024-01-01 12:00:00,123 ERROR [main] ...`.
-  /\s([A-Z]{3,9})\s+\[/,
+  /\s([A-Z]{3,})\s+\[/,
   // Bracketed token anywhere: `[WARN]`, `[ERR]`.
-  /\[([A-Za-z]{3,9})\]/,
+  /\[([A-Za-z]{3,})\]/,
 ];
 
 /** A standalone upper-case word, used by the lowest-priority heuristic. */
-const STANDALONE_UPPER = /\b([A-Z]{3,9})\b/g;
+const STANDALONE_UPPER = /\b([A-Z]{3,})\b/g;
 
 /** Longest prefix of a line that is inspected for a level token. */
 const HEAD_LENGTH = 200;
@@ -152,9 +179,11 @@ const HEAD_LENGTH = 200;
 /** Classify the severity of a log line. */
 export class SeverityClassifier {
   private readonly keywordFallback: boolean;
+  private readonly numericScale: 'pino' | 'python';
 
   constructor(options: SeverityOptions = {}) {
     this.keywordFallback = options.keywordFallback ?? false;
+    this.numericScale = options.numericScale ?? 'pino';
   }
 
   /**
@@ -196,7 +225,7 @@ export class SeverityClassifier {
     if (!/^\d{1,3}$/.test(trimmed)) return undefined;
     const numeric = Number(trimmed);
     if (numeric >= 0 && numeric <= 7) return SYSLOG_SCALE[numeric];
-    return PINO_SCALE.get(numeric);
+    return this.numericScale === 'python' ? PYTHON_SCALE.get(numeric) : PINO_SCALE.get(numeric);
   }
 
   private findTokenLevel(line: string): LogSeverity | undefined {

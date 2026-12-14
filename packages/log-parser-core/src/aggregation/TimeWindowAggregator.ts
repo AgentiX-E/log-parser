@@ -10,6 +10,14 @@
  * window has already been emitted is dropped and counted. `allowedLatenessMs`
  * moves the point at which windows are closed, which is the only correct place
  * to absorb jitter.
+ *
+ * A window in which nothing was logged is still a window. `advance` therefore
+ * emits it as a snapshot with no buckets, the way a histogram with
+ * `min_doc_count: 0` does, because a series that silently omits the quiet
+ * periods cannot distinguish "nothing happened" from "nothing was reported" —
+ * and "the service stopped logging" is the regression a baseline is for. The
+ * number of silent windows minted per call is bounded, and the bound never
+ * drops a window that carried events.
  */
 
 import type {
@@ -55,6 +63,9 @@ const DEFAULT_MAX_EVENT_TYPES = 10_000;
 /** Default number of raw samples retained per bucket. */
 const DEFAULT_MAX_SAMPLES = 3;
 
+/** Default ceiling on silent windows per `advance()`, so a long pause stays cheap. */
+const DEFAULT_MAX_EMPTY_WINDOWS = 10_000;
+
 /**
  * Collapse events into per-window, per-event-type buckets.
  *
@@ -68,14 +79,20 @@ export class TimeWindowAggregator {
   private readonly groupBy: readonly string[];
   private readonly maxEventTypes: number;
   private readonly maxSamples: number;
+  private readonly emitEmptyWindows: boolean;
+  private readonly maxEmptyWindows: number;
 
   private readonly windows = new Map<number, MutableWindow>();
   private closedThrough = Number.NEGATIVE_INFINITY;
+  /** Index of the oldest window not yet emitted; `Infinity` before the first event. */
+  private nextWindowIndex = Number.POSITIVE_INFINITY;
 
   private accepted = 0;
   private lateDropped = 0;
   private overflowMerged = 0;
   private windowsClosed = 0;
+  private emptyWindows = 0;
+  private emptyWindowsSkipped = 0;
 
   constructor(config: AggregationConfig) {
     if (!Number.isFinite(config.windowMs) || config.windowMs <= 0) {
@@ -98,6 +115,20 @@ export class TimeWindowAggregator {
     if (this.maxSamples < 0) {
       throw new RangeError('Aggregation maxSamplesPerBucket must be non-negative');
     }
+
+    const emptyWindows = config.emptyWindows ?? 'emit';
+    if (emptyWindows !== 'emit' && emptyWindows !== 'skip') {
+      throw new RangeError(
+        `Aggregation emptyWindows must be 'emit' or 'skip', got ${emptyWindows}`,
+      );
+    }
+    this.emitEmptyWindows = emptyWindows === 'emit';
+
+    const maxEmpty = config.maxEmptyWindowsPerAdvance ?? DEFAULT_MAX_EMPTY_WINDOWS;
+    if (!Number.isInteger(maxEmpty) || maxEmpty < 0) {
+      throw new RangeError('Aggregation maxEmptyWindowsPerAdvance must be a non-negative integer');
+    }
+    this.maxEmptyWindows = maxEmpty;
   }
 
   /** Add one event. Throws on a non-finite timestamp rather than guessing a time. */
@@ -115,6 +146,7 @@ export class TimeWindowAggregator {
       return;
     }
 
+    if (index < this.nextWindowIndex) this.nextWindowIndex = index;
     const window = this.windowFor(index, start, end);
     const groups = this.pickGroups(event.attributes);
     const signature = buildSignature(event.template, this.groupBy, groups);
@@ -151,16 +183,52 @@ export class TimeWindowAggregator {
     if (!Number.isFinite(now)) throw new RangeError('Aggregation watermark must be finite');
 
     const cutoff = now - this.allowedLatenessMs;
-    const closing: MutableWindow[] = [];
-    for (const window of this.windows.values()) {
-      if (window.end <= cutoff) closing.push(window);
+    // Greatest index whose end, `(index + 1) * windowMs`, is at or below the cutoff.
+    const lastIndex = Math.floor((cutoff - this.windowMs) / this.windowMs);
+    if (!Number.isFinite(this.nextWindowIndex) || lastIndex < this.nextWindowIndex) return [];
+
+    const busy: number[] = [];
+    const silent: number[] = [];
+    for (let index = this.nextWindowIndex; index <= lastIndex; index += 1) {
+      (this.windows.has(index) ? busy : silent).push(index);
     }
-    return this.emit(closing);
+
+    let keptSilent = this.emitEmptyWindows ? silent : [];
+    if (keptSilent.length > this.maxEmptyWindows) {
+      keptSilent = keptSilent.slice(keptSilent.length - this.maxEmptyWindows);
+    }
+    this.emptyWindowsSkipped += silent.length - keptSilent.length;
+
+    const closing = [...busy, ...keptSilent].sort((left, right) => left - right);
+    const snapshots = closing.map((index) => {
+      const window = this.windows.get(index);
+      if (window) {
+        this.windows.delete(index);
+        return toSnapshot(window);
+      }
+      this.emptyWindows += 1;
+      return toSnapshot(this.silentWindow(index));
+    });
+
+    this.windowsClosed += snapshots.length;
+    this.closedThrough = (lastIndex + 1) * this.windowMs;
+    this.nextWindowIndex = lastIndex + 1;
+    return snapshots;
   }
 
   /** Close every open window, whatever the watermark says. */
   flush(): AggregationSnapshot[] {
-    return this.emit([...this.windows.values()]);
+    const open = [...this.windows.values()].sort((left, right) => left.start - right.start);
+    const snapshots = open.map((window) => {
+      this.windows.delete(window.index);
+      this.windowsClosed += 1;
+      this.closedThrough = Math.max(this.closedThrough, window.end);
+      return toSnapshot(window);
+    });
+    // Flushing is an explicit end of stream: nothing is left to advance through,
+    // so a later `advance()` must not resurrect the period it just closed.
+    this.nextWindowIndex = Number.POSITIVE_INFINITY;
+    return snapshots;
   }
 
   /** Read the open windows without closing them. */
@@ -183,6 +251,8 @@ export class TimeWindowAggregator {
       lateDropped: this.lateDropped,
       overflowMerged: this.overflowMerged,
       windowsClosed: this.windowsClosed,
+      emptyWindows: this.emptyWindows,
+      emptyWindowsSkipped: this.emptyWindowsSkipped,
     };
   }
 
@@ -229,18 +299,15 @@ export class TimeWindowAggregator {
     return groups;
   }
 
-  private emit(closing: readonly MutableWindow[]): AggregationSnapshot[] {
-    if (closing.length === 0) return [];
-
-    const ordered = [...closing].sort((a, b) => a.start - b.start);
-    const snapshots = ordered.map((window) => {
-      this.windows.delete(window.index);
-      // Windows are emitted in start order, so `end` is strictly increasing.
-      this.closedThrough = window.end;
-      this.windowsClosed += 1;
-      return toSnapshot(window);
-    });
-    return snapshots;
+  /** A window the stream skipped, with no buckets and no members. */
+  private silentWindow(index: number): MutableWindow {
+    return {
+      index,
+      start: index * this.windowMs,
+      end: (index + 1) * this.windowMs,
+      buckets: new Map(),
+      distinct: 0,
+    };
   }
 }
 

@@ -155,11 +155,61 @@ describe('mergeSnapshots — edge shapes', () => {
     expect(merged.buckets[0]!.overflowedTypes).toBe(4);
   });
 
+  it('keeps the overflow count when only the left side tracks it', () => {
+    // The mirror of the case above: whichever contributor carries the count is
+    // the side that must survive, so both directions need an assertion.
+    const merged = mergeSnapshots([
+      snapshot(0, [bucket('\u0000__overflow__', 5, { overflow: true, overflowedTypes: 4 })]),
+      snapshot(0, [bucket('\u0000__overflow__', 1, { overflow: true })]),
+    ]);
+    expect(merged.buckets[0]!.overflowedTypes).toBe(4);
+  });
+
+  it('adds the overflow count when both sides track it', () => {
+    const merged = mergeSnapshots([
+      snapshot(0, [bucket('\u0000__overflow__', 3, { overflow: true, overflowedTypes: 2 })]),
+      snapshot(0, [bucket('\u0000__overflow__', 4, { overflow: true, overflowedTypes: 5 })]),
+    ]);
+    expect(merged.buckets[0]!.overflowedTypes).toBe(7);
+  });
+
   it('merges disjoint histogram keys', () => {
     const merged = mergeSnapshots([
       snapshot(0, [bucket('A', 1, { severityHistogram: { error: 1 } })]),
       snapshot(0, [bucket('A', 2, { severityHistogram: { warning: 2 } })]),
     ]);
     expect(merged.buckets[0]!.severityHistogram).toEqual({ error: 1, warning: 2 });
+  });
+});
+
+describe('rollupSnapshots — the key belongs to the window it reports', () => {
+  /**
+   * A bucket key is documented as `windowStart` plus the signature. Rollup used
+   * to keep whichever contributor had the larger count, so the key named the
+   * window that contributor came from while the snapshot named the whole period:
+   * the same input, split differently, produced a different key for the same
+   * bucket. A key that is not a function of the output is not a key.
+   */
+  const inWindow = (start: number, count: number): AggregationSnapshot =>
+    snapshot(start, [bucket('shared <*>', count, { key: `${start}\u0000shared <*>` })]);
+
+  it('names the rolled-up window, not the largest contributor', () => {
+    const rolled = rollupSnapshots([inWindow(0, 1), inWindow(1000, 5)]);
+    const [only] = rolled.buckets;
+    expect(rolled.windowStart).toBe(0);
+    expect(only!.key).toBe(`0\u0000shared <*>`);
+  });
+
+  it('gives the same period the same key whichever window dominates', () => {
+    // Same two windows, opposite weight. The key describes the *rolled-up*
+    // period, so it may not depend on which contributor happened to be larger.
+    const early = rollupSnapshots([inWindow(0, 9), inWindow(1000, 1)]).buckets[0]!.key;
+    const late = rollupSnapshots([inWindow(0, 1), inWindow(1000, 9)]).buckets[0]!.key;
+    expect(early).toBe(late);
+  });
+
+  it('leaves mergeSnapshots keys unchanged, because its window never moves', () => {
+    const merged = mergeSnapshots([snapshot(0, [bucket('A', 2)]), snapshot(0, [bucket('A', 3)])]);
+    expect(merged.buckets[0]!.key).toBe(`0\u0000A`);
   });
 });

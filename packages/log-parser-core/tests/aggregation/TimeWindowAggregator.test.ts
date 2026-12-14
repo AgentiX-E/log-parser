@@ -144,7 +144,11 @@ describe('TimeWindowAggregator — watermark', () => {
       accepted: 1,
       lateDropped: 1,
       overflowMerged: 0,
-      windowsClosed: 1,
+      // Windows 0-4 are all closed by the watermark: one carried the event, four
+      // carried nothing and are emitted as silent snapshots.
+      windowsClosed: 5,
+      emptyWindows: 4,
+      emptyWindowsSkipped: 0,
     });
     expect(fresh.flush()).toEqual([]);
   });
@@ -231,6 +235,22 @@ describe('TimeWindowAggregator — guards', () => {
     expect(() => aggregator.add(event(Number.NaN, 'A'))).toThrow(RangeError);
     expect(() => aggregator.advance(Number.POSITIVE_INFINITY)).toThrow(RangeError);
   });
+
+  it('rejects an empty-window policy it does not implement', () => {
+    // A typo must not silently mean "emit": the two policies produce different
+    // series, and a caller who asked for one must not get the other.
+    const config = { windowMs: 1000, emptyWindows: 'sometimes' as 'emit' };
+    expect(() => new TimeWindowAggregator(config)).toThrow(/emptyWindows/);
+  });
+
+  it('rejects a silent-window budget that is not a count', () => {
+    expect(
+      () => new TimeWindowAggregator({ windowMs: 1000, maxEmptyWindowsPerAdvance: -1 }),
+    ).toThrow(/maxEmptyWindowsPerAdvance/);
+    expect(
+      () => new TimeWindowAggregator({ windowMs: 1000, maxEmptyWindowsPerAdvance: 1.5 }),
+    ).toThrow(/maxEmptyWindowsPerAdvance/);
+  });
 });
 
 describe('buildSignature', () => {
@@ -247,5 +267,105 @@ describe('buildSignature', () => {
 
   it('cannot be forged by a template that contains the separator characters', () => {
     expect(buildSignature('A|x', [], {})).not.toBe(buildSignature('A', ['x'], { x: '' }));
+  });
+});
+
+describe('TimeWindowAggregator — windows that carry no events', () => {
+  /**
+   * `advance` used to emit only the windows it had a bucket for, so a window in
+   * which the service logged nothing simply disappeared from the series. That is
+   * the one observation a baseline cannot reconstruct later: "no logs at all" is
+   * what a stopped service looks like, and a series that silently omits it makes
+   * the most important regression invisible.
+   */
+  it('emits a silent window as an empty snapshot instead of dropping it', () => {
+    const aggregator = new TimeWindowAggregator({ windowMs: 1000 });
+    aggregator.add(event(BASE + 10, 'A'));
+
+    expect(aggregator.advance(BASE + 1000)).toHaveLength(1);
+    // Window [BASE + 1000, BASE + 2000) carried nothing, and is still a window.
+    const [silent] = aggregator.advance(BASE + 2000);
+    expect(silent).toBeDefined();
+    expect(silent!.windowStart).toBe(BASE + 1000);
+    expect(silent!.windowEnd).toBe(BASE + 2000);
+    expect(silent!.buckets).toEqual([]);
+    expect(silent!.eventCount).toBe(0);
+    expect(silent!.eventTypeCount).toBe(0);
+  });
+
+  it('emits every silent window between two busy ones, in order', () => {
+    const aggregator = new TimeWindowAggregator({ windowMs: 1000 });
+    aggregator.add(event(BASE + 10, 'A'));
+    aggregator.add(event(BASE + 4010, 'A'));
+
+    const closed = aggregator.advance(BASE + 5000);
+    expect(closed.map((snapshot) => snapshot.windowStart)).toEqual([
+      BASE,
+      BASE + 1000,
+      BASE + 2000,
+      BASE + 3000,
+      BASE + 4000,
+    ]);
+    expect(closed.filter((snapshot) => snapshot.eventCount === 0)).toHaveLength(3);
+  });
+
+  it('has no series to describe before its first event', () => {
+    const aggregator = new TimeWindowAggregator({ windowMs: 1000 });
+    // Without an event there is no start, so no window may be invented for one.
+    expect(aggregator.advance(BASE + 1e9)).toEqual([]);
+    expect(aggregator.stats.windowsClosed).toBe(0);
+  });
+
+  it('does not emit a window that is still open', () => {
+    const aggregator = new TimeWindowAggregator({ windowMs: 1000 });
+    aggregator.add(event(BASE + 10, 'A'));
+
+    expect(aggregator.advance(BASE + 999)).toEqual([]);
+    expect(aggregator.advance(BASE + 1000)).toHaveLength(1);
+  });
+
+  it('keeps a silent window closed against a late event', () => {
+    const aggregator = new TimeWindowAggregator({ windowMs: 1000 });
+    aggregator.add(event(BASE + 10, 'A'));
+    aggregator.advance(BASE + 3000);
+
+    aggregator.add(event(BASE + 1010, 'A'));
+    expect(aggregator.stats.lateDropped).toBe(1);
+  });
+
+  it('bounds how many silent windows one advance may mint', () => {
+    const aggregator = new TimeWindowAggregator({
+      windowMs: 1000,
+      maxEmptyWindowsPerAdvance: 3,
+    });
+    aggregator.add(event(BASE + 10, 'A'));
+
+    const closed = aggregator.advance(BASE + 10_000);
+    // Windows 0-9 are closed. Window 0 carried the event and is never dropped;
+    // only the silent ones are bounded, so the result is 1 + 3 snapshots.
+    expect(closed.map((snapshot) => snapshot.windowStart)).toEqual([
+      BASE,
+      BASE + 7000,
+      BASE + 8000,
+      BASE + 9000,
+    ]);
+    expect(aggregator.stats.emptyWindows).toBe(3);
+    expect(aggregator.stats.emptyWindowsSkipped).toBe(6);
+  });
+
+  it('counts the silent windows it emitted', () => {
+    const aggregator = new TimeWindowAggregator({ windowMs: 1000 });
+    aggregator.add(event(BASE + 10, 'A'));
+    aggregator.advance(BASE + 3000);
+    expect(aggregator.stats.emptyWindows).toBe(2);
+    expect(aggregator.stats.windowsClosed).toBe(3);
+  });
+
+  it('can be told to keep the old behaviour, for a caller that only wants busy windows', () => {
+    const aggregator = new TimeWindowAggregator({ windowMs: 1000, emptyWindows: 'skip' });
+    aggregator.add(event(BASE + 10, 'A'));
+
+    expect(aggregator.advance(BASE + 3000).map((snapshot) => snapshot.windowStart)).toEqual([BASE]);
+    expect(aggregator.stats.emptyWindows).toBe(0);
   });
 });

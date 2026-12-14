@@ -197,3 +197,65 @@ describe('SEVERITY_NUMBER', () => {
     expect(SEVERITY_NUMBER.unknown).toBe(0);
   });
 });
+
+describe('SeverityClassifier — long spellings reachable from a line', () => {
+  /**
+   * `normalize('INFORMATION')` has always worked, which is why the alias looked
+   * covered. It was not: every token extractor capped the word at nine letters,
+   * so `information` never reached `normalize` and the alias was dead in the one
+   * path that matters. A level that only exists in one spelling is a level the
+   * classifier cannot see.
+   */
+  it('reads a ten-plus-letter level from a structured field', () => {
+    expect(classifier.classify('level=information hello')).toEqual({
+      severity: 'info',
+      source: 'token',
+      confidence: 0.95,
+    });
+  });
+
+  it('reads a ten-plus-letter level at a structural position', () => {
+    expect(classifier.classify('2024-01-01 INFORMATION [main] started').severity).toBe('info');
+    expect(classifier.classify('INFORMATION: started').severity).toBe('info');
+    expect(classifier.classify('[INFORMATION] started').severity).toBe('info');
+  });
+
+  it('still refuses a long upper-case word that is not a level', () => {
+    expect(classifier.classify('PROCESSING COMPLETED for batch 7').source).toBe('none');
+  });
+});
+
+describe('SeverityClassifier — numeric levels mean what the ecosystem says', () => {
+  /**
+   * The same digits are two different scales. `20` is `debug` in pino/bunyan and
+   * `info` in Python's `logging`, and a numeric level field is exactly how a
+   * Python service emits `%(levelno)s`. Reading one as the other moved every
+   * level by one step — silently, because both readings are plausible.
+   */
+  it('reads digits on the pino scale by default', () => {
+    expect(classifier.classify('x', '20').severity).toBe('debug');
+    expect(classifier.classify('x', '50').severity).toBe('error');
+  });
+
+  it('reads digits on the python scale when asked', () => {
+    const python = new SeverityClassifier({ numericScale: 'python' });
+    expect(python.classify('x', '10').severity).toBe('debug');
+    expect(python.classify('x', '20').severity).toBe('info');
+    expect(python.classify('x', '30').severity).toBe('warning');
+    expect(python.classify('x', '40').severity).toBe('error');
+    expect(python.classify('x', '50').severity).toBe('critical');
+  });
+
+  it('keeps the RFC 5424 digits identical under either scale', () => {
+    const python = new SeverityClassifier({ numericScale: 'python' });
+    // `0`-`7` is the syslog scale in both ecosystems, so it is never reinterpreted.
+    expect(python.classify('x', '3').severity).toBe('error');
+    expect(classifier.classify('x', '3').severity).toBe('error');
+  });
+
+  it('still refuses a number that belongs to neither scale', () => {
+    const python = new SeverityClassifier({ numericScale: 'python' });
+    expect(python.normalize('42')).toBeUndefined();
+    expect(python.normalize('9')).toBeUndefined();
+  });
+});

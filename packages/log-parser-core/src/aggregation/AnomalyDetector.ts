@@ -34,6 +34,15 @@ interface Baseline {
   mean: number;
   variance: number;
   observations: number;
+  /**
+   * Template of the event type, kept because the signature is not one.
+   *
+   * With `groupBy` the signature is `template\u0000group`, so a silent signature
+   * could only report that composite key while a live bucket reported its
+   * template — one field with two meanings, and an invisible separator in the
+   * version a consumer is most likely to display.
+   */
+  template: string;
 }
 
 const DEFAULT_ALPHA = 0.3;
@@ -91,7 +100,12 @@ export class BaselineAnomalyDetector implements AnomalyHook {
       const observed = bucket.count;
 
       if (!baseline) {
-        this.baselines.set(bucket.signature, { mean: observed, variance: 0, observations: 1 });
+        this.baselines.set(bucket.signature, {
+          mean: observed,
+          variance: 0,
+          observations: 1,
+          template: bucket.template,
+        });
         continue;
       }
 
@@ -105,7 +119,7 @@ export class BaselineAnomalyDetector implements AnomalyHook {
     // therefore scored as an observation of zero.
     for (const [signature, baseline] of this.baselines) {
       if (seen.has(signature)) continue;
-      const signal = this.judge(signature, signature, baseline, 0);
+      const signal = this.judge(signature, baseline.template, baseline, 0);
       if (signal) signals.push(signal);
       this.update(baseline, 0);
     }

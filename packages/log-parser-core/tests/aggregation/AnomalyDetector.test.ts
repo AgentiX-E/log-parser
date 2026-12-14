@@ -94,3 +94,53 @@ describe('BaselineAnomalyDetector', () => {
     expect(() => new BaselineAnomalyDetector({ minCount: -1 })).toThrow(RangeError);
   });
 });
+
+/** A window at an explicit offset, so a gap between windows can be expressed. */
+function windowAt(
+  windowStart: number,
+  counts: Readonly<Record<string, number>>,
+  templateOf: (signature: string) => string = (signature) => signature,
+): AggregationSnapshot {
+  const buckets: AggregatedBucket[] = Object.entries(counts).map(([signature, count]) => ({
+    key: `${windowStart}\u0000${signature}`,
+    signature,
+    template: templateOf(signature),
+    groups: {},
+    count,
+    firstSeen: windowStart,
+    lastSeen: windowStart + 1,
+    severityHistogram: {},
+    categoryHistogram: {},
+    sources: [],
+    samples: [],
+  }));
+
+  return {
+    windowStart,
+    windowEnd: windowStart + 1000,
+    buckets,
+    eventCount: buckets.reduce((total, bucket) => total + bucket.count, 0),
+    eventTypeCount: buckets.length,
+  };
+}
+
+describe('BaselineAnomalyDetector — the shape of the signal', () => {
+  it('reports the template, never the signature, when a grouped signature goes silent', () => {
+    // The signature of a grouped event type is `template\u0000group`, and the
+    // silent branch used to hand that composite key to the `template` field while
+    // the live branch handed the template. One field, two meanings: a consumer
+    // that renders or matches it gets an invisible separator and a group value.
+    const detector = new BaselineAnomalyDetector({ warmupWindows: 1, minCount: 0 });
+    const template = 'disk read <*> bytes';
+
+    for (let i = 0; i < 3; i += 1) {
+      detector.observe(windowAt(i * 1000, { [`${template}\u0000hdfs`]: 100 }, () => template));
+    }
+
+    const [signal] = detector.observe(windowAt(3000, { alive: 1 }, () => 'alive'));
+    expect(signal).toBeDefined();
+    expect(signal!.kind).toBe('drop');
+    expect(signal!.template).toBe(template);
+    expect(signal!.template).not.toContain('\u0000');
+  });
+});

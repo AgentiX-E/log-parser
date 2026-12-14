@@ -64,9 +64,13 @@ function assemble(
     bySignature.set(bucket.signature, existing ? combine(existing, bucket) : bucket);
   }
 
-  const merged = [...bySignature.values()].sort(
-    (a, b) => b.count - a.count || a.signature.localeCompare(b.signature),
-  );
+  // A key is `windowStart` plus the signature, so it must be recomputed from the
+  // window being reported. Keeping the contributor's key named whichever window
+  // happened to carry the most events, which made the same period produce a
+  // different key depending on how its counts were split.
+  const merged = [...bySignature.values()]
+    .map((bucket) => ({ ...bucket, key: `${windowStart}${SEP}${bucket.signature}` }))
+    .sort((a, b) => b.count - a.count || a.signature.localeCompare(b.signature));
   const eventTypeCount = merged.filter((bucket) => !bucket.overflow).length;
 
   return {

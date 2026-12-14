@@ -93,7 +93,11 @@ describe('LogAggregationEngine', () => {
   it('defaults the watermark to the clock and the clock to the wall clock', () => {
     const fixed = engine({ clock: () => BASE + 5000 });
     fixed.push({ line: 'started', timestamp: BASE });
-    expect(fixed.advance()).toHaveLength(1);
+    // The default watermark is the clock, so the window that holds the event is
+    // closed — together with the silent windows the clock has moved past.
+    const closed = fixed.advance();
+    expect(closed[0]!.windowStart).toBe(BASE);
+    expect(closed[0]!.eventCount).toBe(1);
 
     const wallClock = new LogAggregationEngine({ aggregation: { windowMs: 1000 } });
     const now = Date.now();

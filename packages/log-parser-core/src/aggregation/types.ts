@@ -47,6 +47,23 @@ export interface AggregationConfig {
   readonly maxEventTypesPerWindow?: number;
   /** Raw lines retained per bucket, for inspection. */
   readonly maxSamplesPerBucket?: number;
+  /**
+   * Whether a window that carried no events is still emitted, as a snapshot with
+   * no buckets. Defaults to `'emit'`.
+   *
+   * A series that omits silent windows cannot answer "did this stop?", which is
+   * the question a baseline exists to answer: the absence of a point is
+   * indistinguishable from the absence of a signal. `'skip'` restores the older
+   * behaviour for a caller that only wants the windows that had traffic.
+   */
+  readonly emptyWindows?: 'emit' | 'skip';
+  /**
+   * Most silent windows one `advance()` may mint. Defaults to 10,000.
+   *
+   * The bound never drops a window that carried events: after a long pause the
+   * result is every busy window in the range, plus the most recent silent ones.
+   */
+  readonly maxEmptyWindowsPerAdvance?: number;
 }
 
 /** One aggregated event type inside one window. */
@@ -107,8 +124,12 @@ export interface AggregationStats {
   readonly lateDropped: number;
   /** Events merged into an overflow bucket due to cardinality limits. */
   readonly overflowMerged: number;
-  /** Windows closed so far. */
+  /** Windows closed so far, silent ones included. */
   readonly windowsClosed: number;
+  /** Silent windows emitted as empty snapshots. */
+  readonly emptyWindows: number;
+  /** Silent windows omitted because `maxEmptyWindowsPerAdvance` was reached. */
+  readonly emptyWindowsSkipped: number;
 }
 
 /** Hook that turns window snapshots into anomaly signals. */

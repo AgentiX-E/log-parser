@@ -34,6 +34,17 @@ Severity is normalised to eight canonical levels (`emergency`, `alert`, `critica
 emergency`, `silly → trace`) and numeric scales (`0–7`, pino/bunyan `10–60`). The returned
 `source` says which rule decided, so classifier quality is auditable rather than assumed.
 
+**Digits are ambiguous above `7`.** `20` is `debug` in pino/bunyan and `info` in Python's
+`logging`, which prints it through `%(levelno)s`. Tell the classifier which ecosystem your
+logs come from:
+
+```ts
+new SeverityClassifier({ numericScale: 'python' }).classify('x', '20'); // info
+new SeverityClassifier().classify('x', '20'); // debug — the pino default
+```
+
+`0`–`7` is RFC 5424 in both and is never reinterpreted.
+
 `SEVERITY_NUMBER` maps the levels onto the OpenTelemetry `SeverityNumber` scale when you
 need to emit telemetry.
 
@@ -106,7 +117,7 @@ const engine = new LogAggregationEngine({
 engine.push({ line, template, timestamp, source: 'api-1', attributes: { region: 'eu' } });
 
 for (const snapshot of engine.advance(Date.now())) {
-  console.log(snapshot.windowStart, snapshot.count, snapshot.groups.length);
+  console.log(snapshot.windowStart, snapshot.eventCount, snapshot.buckets.length);
 }
 ```
 
@@ -137,16 +148,41 @@ const engine = new LogAggregationEngine({
     alpha: 0.3, // EWMA smoothing
     warmupWindows: 5, // no signals until the baseline exists
     spikeThreshold: 3, // multiples of the expected count
-    dropThreshold: 0.3, // silence is a signal too
+    dropThreshold: 3, // also in standard deviations, for the other direction
     minCount: 5, // ignore noise-level buckets
   }),
 });
 ```
 
+`spikeThreshold` and `dropThreshold` are both **multiples of the standard deviation**, not
+ratios of the expected count: a drop of `3` means "three deviations below the baseline", and
+`0.3` would flag every rounding difference as an outage.
+
 The detector scores each observation against the baseline built from _previous_ windows, so
 a window cannot mask its own anomaly. It also scores tracked-but-missing signatures as an
 observed count of zero, which is how a **drop** — the failure mode that dashboards miss
 because nothing is being logged — becomes a signal.
+
+That only works if the silent window reaches the detector at all, so aggregation emits it:
+
+```ts
+const engine = new LogAggregationEngine({
+  aggregation: { windowMs: 60_000 },
+  anomalyDetector: new BaselineAnomalyDetector({ warmupWindows: 3, minCount: 5 }),
+});
+
+engine.push({ line: 'GET /health 200', timestamp: T });
+engine.advance(T + 60_000); // the window that carried the line
+const [quiet] = engine.advance(T + 120_000); // nothing was logged for a whole minute
+// quiet.buckets === [], quiet.eventCount === 0, quiet.anomalies[0].kind === 'drop'
+```
+
+A window with no events is still a window, the way a histogram with `min_doc_count: 0` keeps
+its empty bins. Without it the series simply has no point where the service stopped, and
+"nothing happened" is indistinguishable from "nothing was reported". The number of silent
+windows one `advance()` may mint is bounded by `maxEmptyWindowsPerAdvance` (default 10,000);
+the bound never drops a window that carried events, so a long pause costs a heap of empty
+snapshots rather than a lost count. Set `emptyWindows: 'skip'` if you only want busy windows.
 
 ## Doing it without the facade
 
