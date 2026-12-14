@@ -40,6 +40,7 @@ jobs:
       - run: pnpm format:check
       # The published API is the one the examples use, so an example that stops running
       # is a breaking change whether or not the types still compile. `generic-text` is also
-      # the contract that this engine mines *any* repeated line, not only log lines.
+      # the contract that this engine mines *any* repeated line, not only log lines;
+      # `aggregation` is the contract that a silent window is still a window.
       - run: pnpm example
       - run: pnpm test:coverage

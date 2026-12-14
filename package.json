@@ -13,7 +13,7 @@
     "lint": "eslint 'packages/*/src/**/*.ts' 'packages/*/tests/**/*.ts' 'benchmark/*.ts' 'examples/*.mjs'",
     "format": "prettier --write 'packages/*/src/**/*.ts' 'packages/*/tests/**/*.ts' 'benchmark/*.ts' 'examples/*.mjs'",
     "format:check": "prettier --check 'packages/*/src/**/*.ts' 'packages/*/tests/**/*.ts' 'benchmark/*.ts' 'examples/*.mjs'",
-    "example": "node examples/end-to-end.mjs && node examples/generic-text.mjs",
+    "example": "node examples/end-to-end.mjs && node examples/generic-text.mjs && node examples/aggregation.mjs",
     "report": "npx tsx benchmark/render-report.ts --json benchmark/results/deterministic.json --out site/index.html",
     "ci": "pnpm build && pnpm typecheck && pnpm typecheck:benchmark && pnpm test:benchmark && pnpm lint && pnpm format:check && pnpm example && pnpm test:coverage",
     "clean": "pnpm -r run clean",
