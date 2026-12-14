@@ -314,6 +314,59 @@ before the repairs were narrowed. Narrowing them moved the real model **+9.0pp o
 0.4% fewer tokens, which is what the ceiling row predicts and what the control plane is now
 held to.
 
+### The same model on all sixteen, and the noise floor under it
+
+Four corpora can flatter a change. The full set answers the question that matters — whether the
+model-driven path beats the engine — and it answers it the other way:
+
+| System                |   GA |   PA |  PTA |  RTA | **FTA** | tok/1k | $/1k    |
+| --------------------- | ---: | ---: | ---: | ---: | ------: | -----: | ------: |
+| Drain only (engine)   | 96.4 | 90.2 | 81.5 | 81.6 |**81.4** |      0 |       0 |
+| hybrid (`deepseek-chat`) | 95.8 | 85.2 | 78.2 | 77.5 |**77.7** | 12,353 | 0.00590 |
+| hybrid (oracle)       | 96.4 | 90.6 | 90.1 | 88.1 |**89.0** |      0 |       0 |
+
+**77.7% is 3.7pp behind spending nothing,** and 3.3pp behind LILAC. The model gains on two
+corpora (HealthApp +5.3, BGL +0.8) and loses on ten; on Windows and Android it loses 12pp, and
+on Android it also loses grouping (GA 90.1 → 79.1), which no prompt can recover because the
+grouping was already right.
+
+| Corpus     | engine FTA | hybrid FTA | Δ | Corpus     | engine FTA | hybrid FTA | Δ |
+| ---------- | ---------: | ---------: | ---: | ---------- | ---------: | ---------: | ---: |
+| HDFS       | 100.0 |  92.9 | −7.1 | Apache     | 100.0 | 100.0 | 0.0 |
+| Hadoop     |  76.9 |  72.4 | −4.5 | OpenSSH    |  88.5 |  80.8 | −7.7 |
+| Spark      |  75.8 |  69.7 | −6.1 | Android    |  68.2 |  55.9 | −12.3 |
+| OpenStack  |  95.3 |  95.3 |  0.0 | HealthApp  |  80.0 |  85.3 | +5.3 |
+| Zookeeper  |  86.6 |  82.5 | −4.1 | Proxifier  |  77.8 |  77.8 | 0.0 |
+| BGL        |  85.2 |  86.1 | +0.8 | Mac        |  67.2 |  60.7 | −6.5 |
+| HPC        |  78.7 |  75.3 | −3.5 | Windows    |  78.8 |  66.7 | −12.1 |
+| Thunderbird|  66.4 |  65.8 | −0.7 | Linux      |  77.6 |  76.7 | −0.9 |
+
+The four-corpus figure above is not wrong, but it is a single sample, and the spread between
+samples is larger than most of the deltas this repository reports. **The same commit
+(`a31b8f1`, whose only change is this file) run twice gives HDFS 100.0% and 92.9%, and 80.9%
+against 78.2% on the shared four.** Temperature is already 0 and sampling is a seeded index
+hash, so the variance is the provider's, not ours — but it means a single run measures a
+system to about ±1.5pp of macro FTA, and per corpus to about ±7pp. Two consequences:
+
+- the +9.0pp from narrowing the repairs is ~3× the floor and survives;
+- every delta smaller than 3pp in this file needs a repeat before it is called a regression,
+  including the ones in the ablation table below.
+
+### Two corpora where the answer key parses worse than the engine
+
+The ceiling is a bound, so it may only equal or exceed the engine — except on parsing accuracy
+it does not, on two corpora:
+
+| Corpus | engine PA | oracle PA | Δ | Reading |
+| ------ | --------: | --------: | ---: | ------- |
+| HPC    | 94.5 | 90.8 | −3.7 | a perfect answer scores lower |
+| Android| 85.1 | 81.7 | −3.4 | same, with grouping down 4.8pp |
+
+Handing this pipeline the corpus's own annotation and getting a *worse* parse is a control-plane
+defect by construction: the model cannot be blamed for an answer that is correct by definition.
+It is also invisible in the macro average (+4.5pp) and in FTA (both corpora still gain), which
+is why it is recorded here as the next thing to fix rather than folded into a headline.
+
 ## Ablation
 
 `benchmark/systems.ts` defines one system per mechanism state, and `benchmark/ablation.ts`

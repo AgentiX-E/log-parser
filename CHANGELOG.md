@@ -2,6 +2,32 @@
 
 ## [Unreleased]
 
+### Measured
+
+- **The hybrid is 3.7pp behind spending nothing.** On all sixteen corpora
+  (`deepseek/deepseek-chat`, 32,000 lines, one dispatch) the model-driven path reads **77.7% FTA
+  / 85.2% PA / 95.8% GA** against the engine's **81.4 / 90.2 / 96.4** at zero tokens, and 3.3pp
+  behind LILAC. It wins on two corpora (HealthApp +5.3, BGL +0.8), ties on three and loses on
+  eleven; on Android it also loses 11.0pp of grouping, which is the model regrouping lines Drain
+  had already grouped correctly. The ceiling (89.0) says the path can carry 11.3pp more than the
+  model delivers, so the constraint is the model — recorded rather than acted on, because the
+  default stays deterministic until a repeat beats it.
+
+- **The same commit reads two different answers.** `a31b8f1` and `423dd50` differ by eight lines of
+  `docs/evaluation.md`; the two runs read HDFS **100.0% vs 92.9%** and **80.9% vs 78.2%** on the
+  shared four corpora. Sampling is deterministic (index hash, not `Math.random()`) and every call
+  pins `temperature: 0`, so the spread is the provider's. Single-run resolution is therefore
+  **±1.5pp of macro FTA and ±7pp per corpus**: the +9.0pp from narrowing the repairs is three
+  times the floor, and every smaller delta in `docs/evaluation.md` — including the ablation
+  verdicts — is one sample until repeated.
+
+- **A perfect answer parses worse than no answer, on two corpora.** `engine+oracle` may only equal
+  or beat the engine; on parsing accuracy HPC reads 94.5 → **90.8** and Android 85.1 → **81.7**,
+  with grouping down 4.5 and 4.8pp, while FTA still rises, so the macro average hides it. The
+  answer handed in is correct by definition, so the loss is in the control plane — per-cluster
+  adoption selecting a template worse than the per-line templates Drain already held. Recorded as
+  the next fix rather than folded into a headline.
+
 ### Fixed
 
 - **The control plane rewrote correct answers.** `PostProcessor.correct` runs eleven repair
