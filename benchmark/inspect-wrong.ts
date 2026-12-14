@@ -16,6 +16,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
+  computeTemplateMetrics,
   type BenchmarkCorpus,
   type IBatchLLMProvider,
   type ILLMProvider,
@@ -73,6 +74,7 @@ function parseArgs(argv: readonly string[]): {
   datasets: string;
   systems: readonly string[];
   out: string;
+  runs: number;
 } {
   const get = (flag: string): string | undefined => {
     const eq = argv.find((arg) => arg.startsWith(`${flag}=`));
@@ -84,6 +86,7 @@ function parseArgs(argv: readonly string[]): {
     datasets: get('--datasets') ?? 'HPC',
     systems: (get('--systems') ?? 'engine+llm').split(',').map((id) => id.trim()),
     out: get('--out') ?? 'benchmark/results/inspect.json',
+    runs: Math.max(1, Number(get('--runs') ?? '1')),
   };
 }
 
@@ -105,22 +108,26 @@ async function main(): Promise<void> {
   const report: Record<string, unknown>[] = [];
   for (const system of systems) {
     for (const corpus of corpora) {
-      const run = await system.run(corpus);
-      const mismatches: { index: number; line: string; oracle: string; produced: string }[] = [];
-      for (let index = 0; index < corpus.lines.length; index++) {
-        const produced = run.templates[index]!;
-        const oracle = corpus.oracle[index]!;
-        if (produced !== oracle) {
-          mismatches.push({ index, line: corpus.lines[index]!, oracle, produced });
+      for (let repetition = 0; repetition < args.runs; repetition++) {
+        const run = await system.run(corpus);
+        const mismatches: { index: number; line: string; oracle: string; produced: string }[] = [];
+        for (let index = 0; index < corpus.lines.length; index++) {
+          const produced = run.templates[index]!;
+          const oracle = corpus.oracle[index]!;
+          if (produced !== oracle) {
+            mismatches.push({ index, line: corpus.lines[index]!, oracle, produced });
+          }
         }
+        report.push({
+          system: system.id,
+          dataset: corpus.name,
+          run: repetition,
+          lines: corpus.lines.length,
+          metrics: computeTemplateMetrics(corpus.oracle, run.templates),
+          mismatches: mismatches.length,
+          wrong: mismatches,
+        });
       }
-      report.push({
-        system: system.id,
-        dataset: corpus.name,
-        lines: corpus.lines.length,
-        mismatches: mismatches.length,
-        wrong: mismatches,
-      });
     }
   }
 

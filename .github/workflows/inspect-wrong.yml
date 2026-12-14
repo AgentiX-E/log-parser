@@ -15,6 +15,10 @@ on:
         description: 'Comma-separated system ids'
         default: 'engine+llm'
         required: false
+      runs:
+        description: 'Repetitions of each corpus'
+        default: '1'
+        required: false
 
 permissions:
   contents: read
@@ -48,6 +52,7 @@ jobs:
           npx tsx benchmark/inspect-wrong.ts \
             --datasets "${{ inputs.datasets || 'HPC' }}" \
             --systems "${{ inputs.systems || 'engine+llm' }}" \
+            --runs "${{ inputs.runs || '1' }}" \
             --out benchmark/results/inspect.json
       - uses: actions/upload-artifact@v7
         if: always()
