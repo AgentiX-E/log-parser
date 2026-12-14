@@ -10,12 +10,12 @@
     "test": "pnpm -r run test",
     "test:coverage": "pnpm -r run test:coverage",
     "typecheck": "pnpm -r run typecheck",
-    "lint": "eslint 'packages/*/src/**/*.ts' 'packages/*/tests/**/*.ts' 'benchmark/*.ts' 'examples/*.mjs'",
-    "format": "prettier --write 'packages/*/src/**/*.ts' 'packages/*/tests/**/*.ts' 'benchmark/*.ts' 'examples/*.mjs'",
-    "format:check": "prettier --check 'packages/*/src/**/*.ts' 'packages/*/tests/**/*.ts' 'benchmark/*.ts' 'examples/*.mjs'",
+    "lint": "eslint 'packages/*/src/**/*.ts' 'packages/*/tests/**/*.ts' 'benchmark/*.ts' 'examples/*.mjs' 'scripts/*.mjs'",
+    "format": "prettier --write 'packages/*/src/**/*.ts' 'packages/*/tests/**/*.ts' 'benchmark/*.ts' 'examples/*.mjs' 'scripts/*.mjs'",
+    "format:check": "prettier --check 'packages/*/src/**/*.ts' 'packages/*/tests/**/*.ts' 'benchmark/*.ts' 'examples/*.mjs' 'scripts/*.mjs'",
     "example": "node examples/end-to-end.mjs && node examples/generic-text.mjs && node examples/aggregation.mjs",
     "report": "npx tsx benchmark/render-report.ts --json benchmark/results/deterministic.json --out site/index.html",
-    "ci": "pnpm build && pnpm typecheck && pnpm typecheck:benchmark && pnpm test:benchmark && pnpm lint && pnpm format:check && pnpm example && pnpm test:coverage",
+    "ci": "pnpm build && pnpm typecheck && pnpm typecheck:tests && pnpm typecheck:benchmark && pnpm test:benchmark && pnpm lint && pnpm format:check && pnpm example && pnpm pack:verify && pnpm test:coverage",
     "clean": "pnpm -r run clean",
     "benchmark": "npx tsx benchmark/loghub-benchmark.ts --systems drain-ts-default,engine",
     "typecheck:benchmark": "tsc -p benchmark/tsconfig.json --noEmit",
@@ -26,7 +26,9 @@
     "benchmark:ablation": "npx tsx benchmark/loghub-benchmark.ts --systems engine+llm,engine+llm-no-review,engine+llm-no-partitioning,engine+llm-random-sampling,engine+llm-no-reflection --out benchmark/results/ablation.json --md benchmark/results/ablation.md",
     "benchmark:masking": "npx tsx benchmark/masking-ablation.ts --datasets all",
     "benchmark:self-consistency": "npx tsx benchmark/self-consistency.ts --datasets all --max-failures 0",
-    "benchmark:full": "npx tsx benchmark/full-scale.ts --datasets all --dir .cache/full --chunk 50000"
+    "benchmark:full": "npx tsx benchmark/full-scale.ts --datasets all --dir .cache/full --chunk 50000",
+    "pack:verify": "node scripts/verify-pack.mjs",
+    "typecheck:tests": "pnpm -r run typecheck:tests"
   },
   "engines": {
     "node": ">=22.0.0",

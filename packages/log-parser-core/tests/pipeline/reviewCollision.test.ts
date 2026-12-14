@@ -56,7 +56,7 @@ class FailFirstProvider implements ILLMProvider, IBatchLLMProvider {
     };
   }
 
-  private answerOnce(): LlmTemplateResult {
+  private answerOnce(): Promise<LlmTemplateResult> {
     this.calls += 1;
     if (this.calls === 1)
       return Promise.reject(new Error('test: first call fails on purpose')) as never;

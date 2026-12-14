@@ -72,7 +72,7 @@ describe('defaultPipelineConfig', () => {
     const config2 = defaultPipelineConfig();
     expect(config1).toEqual(config2);
     // Ensure no shared mutable references
-    config1.dataPlane.drain!.simTh = 0.99;
+    (config1.dataPlane.drain as { simTh: number }).simTh = 0.99;
     expect(config2.dataPlane.drain!.simTh).toBe(0.7);
   });
 });

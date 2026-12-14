@@ -286,10 +286,12 @@ describe('Log Parser Server', () => {
     const res = await fastify.inject({
       method: 'POST',
       url: '/api/v1/parse',
-      payload: null,
+      headers: { 'content-type': 'application/json' },
+      // An array is a body and not an object: this is the schema's refusal, not
+      // an empty-request refusal, which is why the payload is not `null`.
+      payload: '["not", "an", "object"]',
     });
 
-    // Fastify schema validation rejects non-object payloads
     expect(res.statusCode).toBe(400);
   });
 

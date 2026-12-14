@@ -164,7 +164,7 @@ describe('enrichWildcard — skeletons', () => {
   it('refuses when a placeholder is literal text in one observation only', () => {
     // `<init>` is not in the vocabulary, so `x[<init>]` has no placeholder at all
     // while `x[<NUM>]` does. The two are not the same skeleton.
-    const lexicon = new PlaceholderLexicon([['NUM', String.raw`\d+`]]);
+    const lexicon = new PlaceholderLexicon([{ name: 'NUM', pattern: String.raw`\d+` }]);
     expect(lexicon.isPlaceholderToken('<init>')).toBe(false);
     expect(enrichWildcard(['x[<init>]', 'x[<NUM>]'], lexicon)).toBe('<*>');
   });

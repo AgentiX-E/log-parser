@@ -53,7 +53,7 @@ class LexiconProvider implements IBatchLLMProvider {
     this.batchSizes.push(groups.length);
     this.hints.push(options?.currentTemplates);
 
-    const templates = groups.map((samples, index) => {
+    const templates = groups.map((_samples, index) => {
       const current = options?.currentTemplates?.[index];
       if (current === undefined) {
         // Without a hint the model is asked to derive a template from the samples

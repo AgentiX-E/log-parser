@@ -50,7 +50,7 @@ describe.runIf(hasApiKey)('DeepSeek LLM E2E', () => {
 
         let template = content;
         let confidence = 0.5;
-        let variables: Array<{ position: number; value: string; category: string }> = [];
+        let variables: LlmTemplateResult['variables'] = [];
 
         try {
           let json = content;

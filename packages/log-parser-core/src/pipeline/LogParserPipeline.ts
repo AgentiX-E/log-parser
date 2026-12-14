@@ -43,6 +43,7 @@ import type { PlaceholderLexicon } from '../templating/PlaceholderLexicon.js';
 import type {
   ExtractedParam,
   LogParseResult,
+  DeepPartial,
   PipelineLayerConfig,
   PipelineStats,
 } from './types.js';
@@ -227,7 +228,7 @@ export interface LogParserPipelineConfig {
   /** Remote (powerful) LLM provider for ModelRouter routing. */
   readonly remoteLlmProvider?: ILLMProvider;
   /** Pipeline layer configuration (merged with defaults). */
-  readonly layers?: Partial<PipelineLayerConfig>;
+  readonly layers?: DeepPartial<PipelineLayerConfig>;
   /** Pre-configured multi-language tokenizer (optional). */
   readonly tokenizer?: MultiLangTokenizer;
   /** Pre-configured log input adapter (optional). */
@@ -243,60 +244,40 @@ export interface LogParserPipelineConfig {
 }
 
 /**
- * Deep-merge layer config so that a partial `layers` object cannot drop nested
- * defaults such as `batch.maxWaitMs` when the caller only overrides `maxSize`.
+ * Merge a partial override onto a complete configuration, recursively.
+ *
+ * Written as a recursion rather than field by field, because the hand-written
+ * version had to name every nested object twice — once in the type and once in
+ * the merge — and a nested default added to the type and forgotten in the merge
+ * disappeared for every caller who overrode its parent. A caller who turns one
+ * switch off must get the same pipeline with that switch off, not a pipeline
+ * whose other switches have reverted to undefined.
+ *
+ * Arrays and functions are values rather than trees: they replace. A config that
+ * arrives from JSON can carry either, whatever the type says.
  */
-function mergeLayerConfig(partial: Partial<PipelineLayerConfig>): PipelineLayerConfig {
-  const base = defaultPipelineConfig();
-  return {
-    dataPlane: {
-      ...base.dataPlane,
-      ...partial.dataPlane,
-      templateEnrichment: {
-        ...base.dataPlane.templateEnrichment,
-        ...partial.dataPlane?.templateEnrichment,
-      },
-      eventSeparation: {
-        ...base.dataPlane.eventSeparation,
-        ...partial.dataPlane?.eventSeparation,
-      },
-      spanCollapse: {
-        ...base.dataPlane.spanCollapse,
-        ...partial.dataPlane?.spanCollapse,
-      },
-      siblingVocabulary: {
-        ...base.dataPlane.siblingVocabulary,
-        ...partial.dataPlane?.siblingVocabulary,
-      },
-      drain: partial.dataPlane?.drain
-        ? { ...base.dataPlane.drain, ...partial.dataPlane.drain }
-        : base.dataPlane.drain,
-    },
-    controlPlane: {
-      ...base.controlPlane,
-      ...partial.controlPlane,
-      batch: { ...base.controlPlane.batch, ...partial.controlPlane?.batch },
-      partitioning: {
-        ...base.controlPlane.partitioning,
-        ...partial.controlPlane?.partitioning,
-        dbscan: {
-          ...base.controlPlane.partitioning.dbscan,
-          ...partial.controlPlane?.partitioning?.dbscan,
-        },
-      },
-      sampling: { ...base.controlPlane.sampling, ...partial.controlPlane?.sampling },
-      selfReflection: {
-        ...base.controlPlane.selfReflection,
-        ...partial.controlPlane?.selfReflection,
-      },
-      templateReview: {
-        ...base.controlPlane.templateReview,
-        ...partial.controlPlane?.templateReview,
-      },
-      budget: partial.controlPlane?.budget ?? base.controlPlane.budget,
-    },
-    tokenization: { ...base.tokenization, ...partial.tokenization },
-  };
+function mergeDeep<T extends object>(base: T, override: DeepPartial<T> | undefined): T {
+  if (!override) return base;
+
+  const merged = { ...base } as Record<string, unknown>;
+  for (const [key, value] of Object.entries(override)) {
+    if (value === undefined) continue;
+    const current = merged[key];
+    merged[key] = isMergeable(current) && isMergeable(value) ? mergeDeep(current, value) : value;
+  }
+  // `merged` started as a copy of `base` and only ever replaced keys `base`
+  // already had, so it is still a `T`; `DeepPartial` cannot introduce a key.
+  return merged as T;
+}
+
+function isMergeable(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function mergeLayerConfig(
+  partial: DeepPartial<PipelineLayerConfig> | undefined,
+): PipelineLayerConfig {
+  return mergeDeep<PipelineLayerConfig>(defaultPipelineConfig(), partial);
 }
 
 /**
@@ -470,7 +451,7 @@ export class LogParserPipeline {
 
     this.classifier = pipelineConfig.classifier;
     this.adapter = pipelineConfig.adapter;
-    this.config = mergeLayerConfig(pipelineConfig.layers ?? {});
+    this.config = mergeLayerConfig(pipelineConfig.layers);
     // An injected tokenizer wins; otherwise the `tokenization` layer decides. Both
     // are opt-in, so the default path stays a whitespace split.
     this.tokenizer =

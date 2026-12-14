@@ -402,14 +402,21 @@ describe.runIf(RUN_BENCHMARK)('LogHub-2k Benchmark (drain-ts compatible)', () =>
         simTh: 0.4,
         depth: 4,
         maxChildren: 100,
+        // Delimiters as the reference implementation takes them: one split per
+        // delimiter, before masking. The key is `preprocessor`, and writing
+        // `preprocess` here configured nothing for as long as this line existed.
+        ...(ds.drainExtraDelimiters
+          ? {
+              preprocessor: (content: string) => {
+                let result = content;
+                for (const delimiter of ds.drainExtraDelimiters!) {
+                  result = result.split(delimiter).join(' ');
+                }
+                return result;
+              },
+            }
+          : {}),
       };
-      if (ds.drainExtraDelimiters) {
-        config.preprocess = (content: string) => {
-          let r = content;
-          for (const d of ds.drainExtraDelimiters!) r = r.split(d).join(' ');
-          return r;
-        };
-      }
 
       const drain = new DrainDataPlane(config);
       for (const msg of messages) drain.train(msg);

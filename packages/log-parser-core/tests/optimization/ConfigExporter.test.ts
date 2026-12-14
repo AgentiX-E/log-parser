@@ -11,7 +11,7 @@ describe('ConfigExporter', () => {
       extendedMasking: true,
       enableAELSimilarity: false,
       enableAdjacentFusion: true,
-      engine: 'jaccard',
+      engine: 'JaccardDrain',
     };
     const json = ConfigExporter.toJSON(config);
     const parsed = ConfigExporter.fromJSON(json);
@@ -21,7 +21,7 @@ describe('ConfigExporter', () => {
     expect(parsed.extendedMasking).toBe(true);
     expect(parsed.enableAELSimilarity).toBe(false);
     expect(parsed.enableAdjacentFusion).toBe(true);
-    expect(parsed.engine).toBe('jaccard');
+    expect(parsed.engine).toBe('JaccardDrain');
   });
 
   it('fromJSON handles partial configs', () => {

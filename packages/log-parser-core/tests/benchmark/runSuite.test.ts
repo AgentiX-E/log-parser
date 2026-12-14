@@ -8,7 +8,8 @@
  */
 import { describe, it, expect } from 'vitest';
 import { BenchmarkAlignmentError, runSuite } from '../../src/benchmark/runSuite.js';
-import type { BenchmarkCorpus, BenchmarkSystem, SuiteProgress } from '../../src/benchmark/types.js';
+import type { SuiteProgress } from '../../src/benchmark/runSuite.js';
+import type { BenchmarkCorpus, BenchmarkSystem } from '../../src/benchmark/types.js';
 
 const CORPUS: readonly BenchmarkCorpus[] = [
   {

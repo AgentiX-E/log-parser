@@ -12,7 +12,7 @@ export default tseslint.config(
   {
     // The example scripts are plain ESM executed by Node. The TypeScript preset turns
     // `no-undef` off for `.ts`, so the Node globals they rely on are declared here.
-    files: ['examples/**/*.mjs'],
+    files: ['examples/**/*.mjs', 'scripts/**/*.mjs'],
     languageOptions: {
       globals: { console: 'readonly', process: 'readonly' },
     },

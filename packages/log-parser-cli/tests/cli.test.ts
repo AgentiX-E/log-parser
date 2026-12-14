@@ -18,9 +18,11 @@ describe('CLI', () => {
       'User admin logged in from 192.168.1.1\nUser guest logged in from 10.0.0.1\n',
     );
     consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    exitSpy = vi.spyOn(process, 'exit').mockImplementation((code?: number): never => {
-      throw new Error(`process.exit(${code})`);
-    });
+    exitSpy = vi
+      .spyOn(process, 'exit')
+      .mockImplementation((code?: string | number | null): never => {
+        throw new Error(`process.exit(${String(code)})`);
+      });
   });
 
   afterEach(() => {
@@ -100,7 +102,7 @@ describe('CLI', () => {
 
     // The action handler logs JSON to console
     const logCalls = consoleLogSpy.mock.calls.filter(
-      (c) => typeof c[0] === 'string' && (c[0] as string).startsWith('{'),
+      (c: readonly unknown[]) => typeof c[0] === 'string' && (c[0] as string).startsWith('{'),
     );
     expect(logCalls.length).toBeGreaterThanOrEqual(1);
 
@@ -126,7 +128,7 @@ describe('CLI', () => {
     }
     // The command should have executed (console.log called from action)
     const logCalls = consoleLogSpy.mock.calls.filter(
-      (c) => typeof c[0] === 'string' && (c[0] as string).startsWith('{'),
+      (c: readonly unknown[]) => typeof c[0] === 'string' && (c[0] as string).startsWith('{'),
     );
     expect(logCalls.length).toBeGreaterThanOrEqual(1);
   });
@@ -143,7 +145,7 @@ describe('CLI', () => {
       // Expected
     }
     const logCalls = consoleLogSpy.mock.calls.filter(
-      (c) => typeof c[0] === 'string' && (c[0] as string).startsWith('{'),
+      (c: readonly unknown[]) => typeof c[0] === 'string' && (c[0] as string).startsWith('{'),
     );
     expect(logCalls.length).toBeGreaterThanOrEqual(1);
   });
@@ -160,7 +162,7 @@ describe('CLI', () => {
       // Expected
     }
     const logCalls = consoleLogSpy.mock.calls.filter(
-      (c) => typeof c[0] === 'string' && (c[0] as string).startsWith('{'),
+      (c: readonly unknown[]) => typeof c[0] === 'string' && (c[0] as string).startsWith('{'),
     );
     expect(logCalls.length).toBeGreaterThanOrEqual(1);
   });
@@ -210,7 +212,7 @@ describe('CLI', () => {
     }
     // No JSON output for empty file
     const logCalls = consoleLogSpy.mock.calls.filter(
-      (c) => typeof c[0] === 'string' && (c[0] as string).startsWith('{'),
+      (c: readonly unknown[]) => typeof c[0] === 'string' && (c[0] as string).startsWith('{'),
     );
     expect(logCalls.length).toBe(0);
   });

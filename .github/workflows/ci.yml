@@ -52,4 +52,12 @@ jobs:
           printf 'User admin logged in from 192.168.1.1\n' > "${RUNNER_TEMP}/cli-src.log"
           node packages/log-parser-cli/dist/bin.js parse -i "${RUNNER_TEMP}/cli-src.log"
           node packages/log-parser-cli/dist/bin.js stats -i "${RUNNER_TEMP}/cli-src.log" > /dev/null
+      # The tarball is what a user installs. Every test here runs against `src`,
+      # so a package can be green while the published artifact is unusable: a
+      # `files` entry pointing at a file that does not exist, an `exports` target
+      # the build does not emit, a runtime import declared as a dev dependency, a
+      # `bin` that is not in the tarball. This packs all seven, unpacks them, and
+      # runs the CLI out of a scratch `node_modules` built only from tarballs.
+      - name: The published packages install and run
+        run: pnpm pack:verify
       - run: pnpm test:coverage

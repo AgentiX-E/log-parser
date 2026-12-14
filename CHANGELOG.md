@@ -4,6 +4,15 @@
 
 ### Fixed
 
+- **A baseline detector that never forgot was a leak with a slow sweep.**
+  `BaselineAnomalyDetector` kept a `Map` that grew once per distinct signature for the life of the
+  process, and its "went silent" pass iterates every tracked signature on every window, so the
+  growth was paid on each window as well as held in memory. `maxTrackedSignatures` (default
+  100,000) caps it, and the signature evicted is the least recently observed one — which is also
+  the one silent longest, and whose series can no longer report a drop, so capacity eviction and
+  the silence rule agree about what "old" means. First sightings are admitted after the window has
+  been read, so a signature observed in the current window is never the one dropped for another.
+
 - **`@agentix-e/log-parser-cli` can be executed.** The package exported `createCLI()` and declared
   no `bin`, so `npx @agentix-e/log-parser-cli parse -i app.log` — the command the quickstart and the
   package table recommend — had no entry point behind it. Every unit test called the factory and
@@ -51,6 +60,58 @@
 
 ### Added
 
+- **`NoveltyDetector`, the half of anomaly detection a baseline cannot do.** A baseline detector
+  learns a mean and reports deviation; the window in which an event type appears for the first
+  time is the one it files away as history, so "a template I have never seen" was unreportable.
+  `NoveltyDetector` remembers templates (or signatures, with `scope: 'signature'`) in a bounded
+  seen-set and reports first sightings as `kind: 'novelty'`. Ageing is measured in _elapsed
+  window indices_ taken from the snapshot's geometry, not in calls, so a caller using
+  `emptyWindows: 'skip'` still ages its memory by real time; `retentionWindows` bounds the time,
+  `maxTracked` bounds the size (least recently seen dropped first), and `bootstrapWindows`
+  remembers without reporting for a detector attached to a system already running. The signal
+  carries `observed` and `scope` instead of a sigma, because a first sighting has no expectation
+  to deviate from.
+
+- **`composeAnomalyHooks`, so one window can feed several mechanisms.** The engine keeps a single
+  `anomalies` array on purpose; the hooks stay separate detectors with separate state. Signals
+  come back in the order the hooks were given and are not re-sorted, because a deviation is
+  measured in standard deviations and a novelty in events, and ranking one against the other is
+  how a chart ends up comparing a first sighting with a spike.
+
+- **Detector state that survives a restart.** `BaselineAnomalyDetector` and `NoveltyDetector` now
+  serialize: `toSnapshot()` writes a versioned body (`version: 1`, `detector: 'baseline'`), and
+  `fromSnapshot()` reads one back after validating every field — an unknown version, another
+  detector's snapshot, a non-finite mean, a negative variance, a duplicate signature, or more rows
+  than the detector is configured to hold is refused with a message that names the field. The body
+  carries state, not policy: `alpha` and the thresholds belong to the process that starts, while
+  the novelty `scope` is written down because rows keyed by template and rows keyed by signature
+  are not the same memory. A restarted process therefore reports the drop it would have reported
+  instead of staying silent for a warm-up.
+
+- **`DeepPartial` for layer configuration, and a merge that is deep by construction.** `layers:
+{ dataPlane: { enabled: false } }` is what a caller writes to turn one switch off, the pipeline
+  has always merged it deeply, and `Partial<PipelineLayerConfig>` rejected it at compile time —
+  a type that refuses what the code accepts. The merge is now one recursion instead of a
+  hand-written block that had to name every nested object twice, so a nested default added to the
+  type can no longer be forgotten in the merge. `pipeline.layerConfig` exposes what was resolved.
+
+- **`pnpm pack:verify`, a check on the tarball rather than the tree.** Packs all seven published
+  packages, unpacks them, and asserts what the manifest promises: every `files` entry that exists
+  in the package is in the tarball, every `main`/`module`/`types`/`exports` target exists, every
+  `bin` exists and starts with a shebang, every bare import in the built JavaScript is a declared
+  dependency, and the packages load — including the CommonJS entry — from a scratch `node_modules`
+  assembled only from tarballs. Then it runs the packed CLI. It is a step in CI.
+
+- **`typecheck:tests`, because the test suite was never type-checked.** Each package's
+  `tsconfig.json` includes `src` only, so 76 errors had accumulated in `tests/` — and several were
+  the tests being wrong about the API rather than the API being wrong: a benchmark configured
+  `config.preprocess` where the data plane reads `preprocessor` (so the comparator applied no
+  delimiters while the test passed), a progress type imported from a module that does not export it,
+  a budget asserted in `maxUsd`/`maxTokens` where the pipeline takes `maxTotalTokens`/`maxCalls`, an
+  engine name `'jaccard'` outside `'Drain' | 'JaccardDrain'`, and a `PlaceholderLexicon` built from
+  tuples its constructor cannot read (the assertion held for a different reason than the one
+  written). All 76 are fixed and the gate is in `pnpm ci`.
+
 - **`GET /metrics`, a scrape a Prometheus can actually read.** Nine samples — six counters
   (`logs`, `drain_hits`, `drain_misses`, `cache_hits`, `llm_calls`, `llm_tokens`) and three gauges
   (`templates`, `cache_hit_rate`, `tokens_per_thousand_lines`) — written by `renderPrometheusMetrics`,
@@ -94,15 +155,15 @@
   `benchmark/seam.test.ts` runs the same lines through `buildSystems(['engine'])` and through
   `new LogParserPipeline()` and requires identical templates, so a harness that drifted from the
   product's defaults would fail a test rather than publish a number about a sibling that only
-  exists inside `benchmark/`. It also pins that a hybrid system with no provider *throws* instead
+  exists inside `benchmark/`. It also pins that a hybrid system with no provider _throws_ instead
   of silently measuring the deterministic engine at zero tokens.
 
 - **A published contract for mining text that is not a log, with an executable proof.** The
   engine's data plane has never known what a log line is — it tokenises, masks values and
   clusters the rest — but nothing user-facing said so, and nothing ran on non-log input. The
-  new guide (`docs/generic-text.md`) states the six promises that make it a *general* repeated-
+  new guide (`docs/generic-text.md`) states the six promises that make it a _general_ repeated-
   line miner (one template per shape, no template without shared text, the shape keeps its
-  words, every line answered, idempotent memory, zero tokens), says what is *not* promised,
+  words, every line answered, idempotent memory, zero tokens), says what is _not_ promised,
   and works through a CSV export, a stack frame and an HTTP request line. Its assertions are
   executed by CI (`examples/generic-text.mjs`, wired into `pnpm example`), so the page cannot
   drift from the engine. `MaskingInstruction` and `AbstractMaskingInstruction` are re-exported
@@ -115,7 +176,7 @@
   annotation masks on six events. The reading is the same digit test the other rules use, applied to
   the one token shape they cannot reach. What makes it narrow is the position: `CCFile::captureLogRun`
   and `AppleCamIn::systemWakeCall` carry no digit and are the event's own wording, so they stay
-  literal — 53 and 56 lines the previous round had used to conclude that a qualifier is *never* a
+  literal — 53 and 56 lines the previous round had used to conclude that a qualifier is _never_ a
   value. **PA 89.9031% → 90.2187%, FTA 81.2889% → 81.4395%**, Mac PA 72.15 → 77.20 and FTA
   64.76 → 67.17, GA unchanged, fifteen corpora bit-identical, zero tokens. The broader form of the
   same idea — a digit anywhere makes an identifier a value — was measured on the same run and
@@ -137,7 +198,7 @@
   — reads Mac 64.8 → 67.2, matching the harness that publishes the number.
 
 - **The self-consistency gate read a template against the wrong text.** It asked whether a
-  template admits its own member by comparing it with the line's *masked* rendering, and a mask can
+  template admits its own member by comparing it with the line's _masked_ rendering, and a mask can
   be coarser than the template mined from it: the template kept `com.apple.` as text, the chain had
   read the whole token as `<HOSTNAME>`, and the two could never meet — while the text the line
   actually wrote, `com.apple.bsd.dirhelper`, satisfied the template exactly. The previous release
@@ -147,7 +208,7 @@
   now **0 of 39,116,723 lines**, and the number came from a re-run rather than from an argument.
 
 - **`match()` and `parse()` disagreed on the loose tier.** `parse()` classifies a line whose
-  structure matches but whose placeholder *type* does not; `match()` answered `null` for the same
+  structure matches but whose placeholder _type_ does not; `match()` answered `null` for the same
   line, so a consumer that parses in one process and classifies in another got an answer only one of
   the two could reproduce. `match()` now reads the same three tiers — the registry's loose lookup and
   a loose fallback in the structural memory — and the full-scale `unmatched` column is what that
@@ -162,7 +223,7 @@
   divergent position as a value repairs every one of them (Spark's first 300,000 lines go from 7,244
   unmatched to 0) and costs the benchmark **GA 96.36 → 90.96, PA 90.22 → 85.68, FTA 81.44 → 80.27**,
   because rewriting a cluster's template resegments the corpus through the data plane's prefix tree.
-  The stage ships off, and `engine+literal-variance` is the one ablation here that *adds* a mechanism
+  The stage ships off, and `engine+literal-variance` is the one ablation here that _adds_ a mechanism
   rather than removing one: it keeps the price a measurement in CI instead of a paragraph. The repair
   belongs at insert time — in the merge decision that admitted the line — not in a post-hoc rewrite.
 
@@ -188,7 +249,7 @@
 
 - **Structural recall opens the width the template is filed at.** The tier is the last one: it answers
   when both the registry and the data plane's matcher have declined. It searched under the line's token
-  count *before* masking, and a span mask changes that count — `[Fri Jun 10 11:32:27 2005]` is five
+  count _before_ masking, and a span mask changes that count — `[Fri Jun 10 11:32:27 2005]` is five
   tokens unmasked and one (`[<ALPHA_DATE>]`) in the template mined from it. The tier held the answer and
   returned `null`, leaving **180 Apache lines with no template at all**, one bucket away from the row
   that described them. Recall now opens both widths: the corpus reads **0 unmatched** and its distinct
@@ -198,7 +259,7 @@
 - **`benchmark/full-scale.ts` — the run the slices cannot replace.** Thirty-nine million lines across
   thirteen full corpora, with no oracle and therefore no accuracy claim: every line must be admitted by
   the template the memory holds for it, and none may be left without one. Batches of 50,000 against one
-  pipeline, two passes (the memory's *final* answer is what a reader gets tomorrow), throughput and peak
+  pipeline, two passes (the memory's _final_ answer is what a reader gets tomorrow), throughput and peak
   RSS reported per corpus. `--merge` combines sharded runs in corpus order.
 
 - **`benchmark/verify-numbers.ts` — a published number is a claim about a run.** Eighteen figures in

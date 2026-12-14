@@ -72,9 +72,9 @@ describe('controlPlaneLayers', () => {
     expect('budget' in controlPlaneLayers()).toBe(false);
 
     const capped = controlPlaneLayers(FULL_SWITCHES, DEFAULT_TUNING, {
-      maxUsd: 0.05,
-      maxTokens: 1000,
+      maxTotalTokens: 1000,
+      maxCalls: 3,
     });
-    expect(capped.budget).toEqual({ maxUsd: 0.05, maxTokens: 1000 });
+    expect(capped.budget).toEqual({ maxTotalTokens: 1000, maxCalls: 3 });
   });
 });

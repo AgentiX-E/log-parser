@@ -116,6 +116,27 @@ export interface PipelineBudget {
   readonly maxTokensPerThousandLines?: number;
 }
 
+/**
+ * The same shape with every field optional, recursively.
+ *
+ * `Partial<T>` is one level deep, which is the wrong promise for a configuration
+ * two levels tall: `{ dataPlane: { enabled: false } }` is a complete override for
+ * a caller who wants one switch off, the runtime merges it deeply and has always
+ * accepted it, and a shallow `Partial` rejected it at compile time. A type that
+ * refuses what the code accepts is a documentation defect with a compiler
+ * attached.
+ *
+ * Functions and arrays are left as they are: a tokenizer or a channel list is a
+ * value, not a tree to merge.
+ */
+export type DeepPartial<T> = T extends (...args: never[]) => unknown
+  ? T
+  : T extends readonly (infer U)[]
+    ? readonly DeepPartial<U>[]
+    : T extends object
+      ? { readonly [K in keyof T]?: DeepPartial<T[K]> }
+      : T;
+
 /** Pipeline-layer configuration switches and hyperparameters. */
 export interface PipelineLayerConfig {
   readonly dataPlane: {
@@ -260,7 +281,7 @@ export interface PipelineLayerConfig {
      * one sighting is a line that may be corrupt, two are a field.
      */
     readonly literalVariance: { readonly enabled: boolean; readonly quorum: number };
-    readonly drain?: {
+    readonly drain: {
       readonly engine: string;
       readonly simTh: number;
       readonly depth: number;

@@ -9,7 +9,7 @@ import {
 
 const PLOT = { left: 100, width: 500 } as const;
 
-const POINTS: readonly CostPoint[] = [
+const POINTS = [
   {
     name: 'log-parser (deterministic)',
     kind: 'ours',
@@ -31,7 +31,7 @@ const POINTS: readonly CostPoint[] = [
     fta: 0.6,
     tokensPerThousandLines: null,
   },
-];
+] as const satisfies readonly CostPoint[];
 
 describe('tokenToX', () => {
   it('places the floor at the left edge and the ceiling at the right edge', () => {
@@ -46,7 +46,7 @@ describe('tokenToX', () => {
   it('is strictly increasing in tokens', () => {
     const xs = [1, 10, 100, 1_000, 10_000, 100_000, 1_000_000].map((t) => tokenToX(t, PLOT));
     for (let i = 1; i < xs.length; i += 1) {
-      expect(xs[i]).toBeGreaterThan(xs[i - 1]);
+      expect(xs[i]!).toBeGreaterThan(xs[i - 1]!);
     }
   });
 
@@ -194,7 +194,7 @@ describe('renderAccuracyCostChart', () => {
  * be able to plot any of them — otherwise the page proves a claim about FTA and
  * stays silent about the two metrics a reader may actually care about.
  */
-const TWO_METRICS: readonly CostPoint[] = [
+const TWO_METRICS = [
   {
     name: 'log-parser',
     kind: 'ours',
@@ -213,7 +213,7 @@ const TWO_METRICS: readonly CostPoint[] = [
     fta: 0.81,
     tokensPerThousandLines: 12_000,
   },
-];
+] as const satisfies readonly CostPoint[];
 
 describe('renderAccuracyCostChart — metric selection', () => {
   it('plots the metric it was asked for, not the one it defaults to', () => {
@@ -282,7 +282,7 @@ describe('renderAccuracyCostChart — the gutter label layout', () => {
       Number(match[1]),
     );
     expect(ys).toHaveLength(2);
-    expect(Math.abs(ys[0] - ys[1])).toBeGreaterThanOrEqual(14);
+    expect(Math.abs(ys[0]! - ys[1]!)).toBeGreaterThanOrEqual(14);
   });
 
   it('leaves the markers where the data put them', () => {
@@ -295,7 +295,7 @@ describe('renderAccuracyCostChart — the gutter label layout', () => {
       Number(match[1]),
     );
     expect(cys).toHaveLength(2);
-    expect(Math.abs(cys[0] - cys[1])).toBeLessThan(14);
+    expect(Math.abs(cys[0]! - cys[1]!)).toBeLessThan(14);
   });
 });
 
