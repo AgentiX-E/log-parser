@@ -11,8 +11,8 @@
  * asserts that the provider gives up within its configured budget and reports the
  * timeout as an error the batch parser can degrade from.
  */
-import { createServer, type Server, type Socket } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo, Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { OpenAICompatibleProvider } from '../../src/OpenAICompatibleProvider.js';
 
