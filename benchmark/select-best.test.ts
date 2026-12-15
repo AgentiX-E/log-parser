@@ -5,7 +5,6 @@
  * a prose table.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
 
 import type { SystemResult } from '@agentix-e/log-parser-core';
 
@@ -144,20 +143,27 @@ describe('selectBest', () => {
   });
 });
 
-describe('assertShippedIsBest on the authoritative artifact', () => {
-  const artifact = JSON.parse(
-    readFileSync(new URL('./results/deterministic.json', import.meta.url), 'utf8'),
-  ) as { systems: SystemResult[] };
+describe('assertShippedIsBest on the published deterministic figures', () => {
+  // Inline the two rows of benchmark/results/deterministic.json rather than reading
+  // the file: benchmark/results/ is a generated, gitignored artefact that exists in
+  // the SOTA workflow (where `verify:selection` reads it) but not in the quality job
+  // that runs this unit test. A unit test that reads a generated file is a
+  // local-pass/CI-fail drift waiting to happen. These are the published macro FTA
+  // figures; both deterministic systems spend zero tokens.
+  const published: SystemResult[] = [
+    system('drain-ts-default', 0.4287, 0),
+    system('engine', 0.8176, 0),
+  ];
 
   it('the scored winner is the engine the product ships', () => {
-    const guard = assertShippedIsBest('engine', artifact.systems, DEFAULT_SELECTION);
+    const guard = assertShippedIsBest('engine', published, DEFAULT_SELECTION);
     expect(guard.winner.id).toBe('engine');
     expect(guard.ok).toBe(true);
   });
 
   it('fails loudly if the shipped id is not the winner', () => {
-    expect(() =>
-      assertShippedIsBest('drain-ts-default', artifact.systems, DEFAULT_SELECTION),
-    ).toThrow(/does not match/);
+    expect(() => assertShippedIsBest('drain-ts-default', published, DEFAULT_SELECTION)).toThrow(
+      /does not match/,
+    );
   });
 });
