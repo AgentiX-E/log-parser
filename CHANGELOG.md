@@ -4,6 +4,17 @@
 
 ### Measured
 
+- **Numbered instance names stay literal, and the hybrid clears the engine.** Run `49545018708`
+  (`deepseek-chat`, commit `3d4ecab`, all 16 corpora, numbered-name switch on) reads **GA 96.7781 /
+  PA 90.5875 / PTA 82.0923 / RTA 82.3555 / FTA 82.0973** at 9,783 tok/1k ($0.1495), against the
+  engine's 96.7344 / 90.5906 / 81.7316 / 82.0422 / 81.7589: **+0.34pp FTA**, +0.04pp GA, flat PA.
+  Turning the rule off (`engine+llm-no-numbered-names`, same run) reads 96.7906 / 90.5344 /
+  81.9169 / 82.1093 / 81.8881 — the rule is worth **+0.21pp FTA**, Thunderbird **68.4% vs 65.1%**
+  (+3.3pp), Mac −0.3pp. On the four hardest corpora `deepseek-reasoner` (`49571943967`) reads
+  **GA 97.1375 / PA 94.3250 / FTA 73.9876** vs `deepseek-chat` 96.6625 / 94.3250 / 74.0378 at
+  42,234 vs 9,783 tok/1k (4.3× tokens, 8.7× cost): the strong model still has no FTA advantage,
+  only +0.48pp GA.
+
 - **Complete evidence lets a model narrow a template.** Adoption could only widen because a
   bounded sample cannot prove a literal always appears; when every line a cluster holds is in
   the evidence and every one matches the proposal, a masked value the annotation keeps as text
