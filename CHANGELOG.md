@@ -97,6 +97,15 @@
 
 ### Fixed
 
+- **A numbered instance name is text, not a value.** The literal gate licensed erasing any
+  digit-bearing literal because the masker declines some numbers (`v2.`, `16K`), so a model
+  answer could turn Thunderbird's `via eth1` into `via <*>` (16 DHCP rows), flatten
+  `sda1 sda2 sda3 sda4` into `<*> <*> <*> <*>` and erase `vesafb0`. A lowercase word followed by
+  digits (`NUMBERED_NAME`) is excluded from the digit licence unless the masking chain itself
+  reads it as a value; switch `controlPlane.numberedNamesAreLiterals` (default `true`), tests in
+  `perClusterAdoption.test.ts` and `tuning.test.ts`, deterministic engine and oracle ceiling
+  bit-identical. Hybrid ablation `engine+llm-no-numbered-names` prices the change.
+
 - **A narrowed template could deny a later member of its own cluster.** Adoption narrowing is
   licensed only on complete evidence, and the parse path withdraws the narrowed entry when a
   later line widens the cluster or does not match the registered template; switch

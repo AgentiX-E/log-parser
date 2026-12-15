@@ -351,6 +351,17 @@ export interface PipelineLayerConfig {
      * the ablation.
      */
     readonly narrowOnCompleteEvidence: boolean;
+    /**
+     * A lowercase word followed by digits (`eth1`, `sda1`, `vesafb0`) names an
+     * instance, not a value.
+     *
+     * The literal gate licenses erasing any digit-bearing literal because the masking
+     * chain declines some numbers it cannot type (`v2.`, `16K`). That licence also
+     * covered device and interface names, and a real model erased `via eth1` to
+     * `via <*>` on Thunderbird's DHCP rows. Numbered names stay literal unless the
+     * masking chain itself read them as a value. Off only for the ablation.
+     */
+    readonly numberedNamesAreLiterals: boolean;
     /** Optional hard budget for LLM spend. */
     readonly budget?: PipelineBudget;
   };
@@ -507,6 +518,7 @@ export function defaultPipelineConfig(): PipelineLayerConfig {
       selfReflection: { enabled: true, maxIterations: 3 },
       looseMatchPolicy: 'adopt',
       narrowOnCompleteEvidence: true,
+      numberedNamesAreLiterals: true,
     },
     // Off, and it was documented as on while nothing read it. A knob that changes
     // nothing is worse than no knob: a CJK user turns it on, sees no change, and

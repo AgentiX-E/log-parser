@@ -78,6 +78,15 @@ const MIN_DISCRIMINATOR_MEMBERS = 3;
 const DIGIT_NAME = /^[A-Za-z][\w.-]*\d[\w.-]*$/;
 
 /**
+ * A lowercase word followed by digits: a numbered instance name, not a measurement.
+ *
+ * `eth1`, `sda1` and `vesafb0` are names the interface and device own; the annotation
+ * keeps them literal. The digit licence in {@link maskerTreatsAsValue} exists for
+ * numbers the masker declines (`v2.`, `16K`), not for these names.
+ */
+const NUMBERED_NAME = /^[a-z]+\d+$/;
+
+/**
  * A word with a bracketed frame around its variant: `WWEN[disable]`, `WWEN[enable]`.
  *
  * Mac writes the WoW switch as `platformWoWEnable: WWEN[disable|enable]` and the
@@ -1253,12 +1262,16 @@ export class LogParserPipeline {
    * `overlap:<*>` on 52 lines, `com.apple.<*>` lost its prefix, and `Ending
    * TrustedInstaller initialization.` became `<*> TrustedInstaller <*>.`. The
    * digit licence keeps the rare numeric spelling the masker declines; the
-   * oracle ceiling still has to hold above the engine on every corpus.
+   * oracle ceiling still has to hold above the engine on every corpus. A numbered
+   * name (`eth1`, `sda1`, `vesafb0`) is excluded from that licence: a real model
+   * erased `via eth1` to `via <*>` on Thunderbird's DHCP rows, while the masking
+   * chain and the annotation keep the name.
    */
   private readonly maskerTreatsAsValue = (literal: string): boolean => {
     const masked = this.drain.maskedTokens(literal);
     if (masked.length > 0 && masked.join(' ') !== literal) return true;
-    return /\d/.test(literal);
+    if (!/\d/.test(literal)) return false;
+    return !(this.config.controlPlane.numberedNamesAreLiterals && NUMBERED_NAME.test(literal));
   };
 
   /**

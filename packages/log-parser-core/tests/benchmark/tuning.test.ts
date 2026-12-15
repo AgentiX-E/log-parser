@@ -42,6 +42,18 @@ describe('controlPlaneLayers', () => {
     ).toBe(false);
   });
 
+  it('carries the numbered-name literal switch through a switch', () => {
+    expect(controlPlaneLayers(FULL_SWITCHES).numberedNamesAreLiterals).toBe(true);
+    expect(
+      controlPlaneLayers({ ...FULL_SWITCHES, numberedNamesAreLiterals: false })
+        .numberedNamesAreLiterals,
+    ).toBe(false);
+    expect(
+      controlPlaneLayers({ ...FULL_SWITCHES, numberedNamesAreLiterals: undefined })
+        .numberedNamesAreLiterals,
+    ).toBe(true);
+  });
+
   it('carries reflection iterations through a switch', () => {
     const off = controlPlaneLayers({ ...FULL_SWITCHES, selfReflection: false });
     expect(off.selfReflection).toEqual({ enabled: false, maxIterations: 3 });

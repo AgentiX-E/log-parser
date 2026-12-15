@@ -162,6 +162,11 @@ export interface SystemOptions {
   /** Turn complete-evidence narrowing off (ablation). */
   readonly narrowOnCompleteEvidence?: boolean;
   /**
+   * Turn numbered-name literals off (ablation): a lowercase word followed by digits
+   * (`eth1`, `sda1`) returns to the digit licence and may be erased by a model answer.
+   */
+  readonly numberedNamesAreLiterals?: boolean;
+  /**
    * Whether the deterministic data plane collapses spans.
    *
    * Only the ablation sets this to `false`. It is an option rather than a separate
@@ -361,9 +366,15 @@ export function engineSystem(
         },
         layers: {
           controlPlane: controlPlaneLayers(
-            options.narrowOnCompleteEvidence === undefined
-              ? switches
-              : { ...switches, narrowOnCompleteEvidence: options.narrowOnCompleteEvidence },
+            {
+              ...switches,
+              ...(options.narrowOnCompleteEvidence === undefined
+                ? {}
+                : { narrowOnCompleteEvidence: options.narrowOnCompleteEvidence }),
+              ...(options.numberedNamesAreLiterals === undefined
+                ? {}
+                : { numberedNamesAreLiterals: options.numberedNamesAreLiterals }),
+            },
             tuning,
             options.budget,
           ),
@@ -437,6 +448,7 @@ export const SYSTEM_IDS = [
   'engine+oracle',
   'engine+oracle-no-narrowing',
   'engine+llm-no-narrowing',
+  'engine+llm-no-numbered-names',
 ] as const;
 
 /** An ablation definition: the switch turned off and how to name it. */
@@ -820,6 +832,21 @@ export function buildSystems(
             'hybrid',
             FULL_SWITCHES,
             { ...options, narrowOnCompleteEvidence: false },
+          ),
+        );
+        break;
+      case 'engine+llm-no-numbered-names':
+        if (!options.provider)
+          throw new Error(
+            'engine+llm-no-numbered-names requires DEEPSEEK_API_KEY or LOG_PARSER_BENCH_LLM_API_KEY',
+          );
+        systems.push(
+          engineSystem(
+            'engine+llm-no-numbered-names',
+            'log-parser (hybrid, numbered names as values)',
+            'hybrid',
+            FULL_SWITCHES,
+            { ...options, numberedNamesAreLiterals: false },
           ),
         );
         break;

@@ -22,6 +22,8 @@ export interface ControlSwitches {
   readonly selfReflection: boolean;
   /** Allow narrowing on complete evidence. Off only for the ablation. */
   readonly narrowOnCompleteEvidence?: boolean;
+  /** Read numbered names (`eth1`, `sda1`) as literals rather than values. */
+  readonly numberedNamesAreLiterals?: boolean;
 }
 
 /** How finely each mechanism runs. */
@@ -46,6 +48,7 @@ export const FULL_SWITCHES: ControlSwitches = {
   samplingMethod: 'entropy-dpp',
   selfReflection: true,
   narrowOnCompleteEvidence: true,
+  numberedNamesAreLiterals: true,
 };
 
 /**
@@ -73,6 +76,7 @@ export function controlPlaneLayers(
     looseMatchPolicy: 'adopt',
     selfReflection: { enabled: switches.selfReflection, maxIterations: 3 },
     narrowOnCompleteEvidence: switches.narrowOnCompleteEvidence ?? true,
+    numberedNamesAreLiterals: switches.numberedNamesAreLiterals ?? true,
     batch: {
       maxSize: 50,
       maxWaitMs: 5000,

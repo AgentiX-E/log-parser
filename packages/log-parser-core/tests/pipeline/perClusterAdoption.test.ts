@@ -202,6 +202,68 @@ describe('LogParserPipeline — per-cluster adoption', () => {
     expect(pipeline.match(lines[0]!)?.abstractTemplate).toBe('release <*> ready');
   });
 
+  it('keeps a numbered interface name literal when the answer widens it', async () => {
+    // Thunderbird DHCP: the model erased `via eth1` to `via <*>` (16 lines). `eth1`
+    // is a numbered instance name, not a value; the digit licence exists for numbers
+    // the masker declines (`v2.`, `16K`), not for device and interface names.
+    const lines = Array.from({ length: 6 }, () => 'connection established via interface eth1');
+    const pipeline = buildPipeline('connection established via interface <*>', 0.9);
+    pipeline.parseBatch(lines);
+    await pipeline.flush();
+
+    expect(pipeline.stats.adoptedClusters).toBe(0);
+    expect(pipeline.match(lines[0]!)?.abstractTemplate).toBe(
+      'connection established via interface eth1',
+    );
+  });
+
+  it('keeps a list of numbered device names literal', async () => {
+    // Thunderbird's `sda1 sda2 sda3 sda4` became `<*> <*> <*> <*>`.
+    const lines = Array.from({ length: 6 }, () => 'devices: sda1 sda2 sda3 sda4');
+    const pipeline = buildPipeline('devices: <*> <*> <*> <*>', 0.9);
+    pipeline.parseBatch(lines);
+    await pipeline.flush();
+
+    expect(pipeline.stats.adoptedClusters).toBe(0);
+    expect(pipeline.match(lines[0]!)?.abstractTemplate).toBe('devices: sda1 sda2 sda3 sda4');
+  });
+
+  it('keeps a numbered framebuffer name literal', async () => {
+    // Thunderbird's `probe of vesafb0` became `probe of <*>`.
+    const lines = Array.from({ length: 6 }, () => 'probe of vesafb0');
+    const pipeline = buildPipeline('probe of <*>', 0.9);
+    pipeline.parseBatch(lines);
+    await pipeline.flush();
+
+    expect(pipeline.stats.adoptedClusters).toBe(0);
+    expect(pipeline.match(lines[0]!)?.abstractTemplate).toBe('probe of vesafb0');
+  });
+
+  it('licenses a numbered name again when the switch is off', async () => {
+    const lines = Array.from({ length: 6 }, () => 'connection established via interface eth1');
+    const pipeline = new LogParserPipeline({
+      llmProvider: new FixedTemplateProvider('connection established via interface <*>'),
+      drain: { simTh: 0.9, depth: 4, maxChildren: 100 },
+      layers: {
+        controlPlane: {
+          enabled: true,
+          partitioning: { method: 'single', keepNoiseAsSingletons: true },
+          sampling: { method: 'entropy-dpp', samplesPerBatch: 5 },
+          batch: { maxSize: 50, maxWaitMs: 5000, maxClustersPerCall: 8 },
+          selfReflection: { enabled: false, maxIterations: 3 },
+          numberedNamesAreLiterals: false,
+        },
+      },
+    });
+    pipeline.parseBatch(lines);
+    await pipeline.flush();
+
+    expect(pipeline.stats.adoptedClusters).toBe(1);
+    expect(pipeline.match(lines[0]!)?.abstractTemplate).toBe(
+      'connection established via interface <*>',
+    );
+  });
+
   it('counts nothing when there is no provider', () => {
     const pipeline = new LogParserPipeline();
     pipeline.parseBatch([...A_LINES, ...B_LINES]);
