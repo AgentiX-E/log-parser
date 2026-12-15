@@ -388,6 +388,14 @@ export function engineSystem(
 
       pipeline.parseBatch(corpus.lines);
       if (provider) await pipeline.flush();
+      if (provider && pipeline.stats.providerErrors > 0) {
+        // A failed provider call keeps the deterministic template in production, but a
+        // benchmark row whose provider rejected every call would read as a free hybrid
+        // that merely tied the engine. Fail the dataset instead of publishing it.
+        throw new Error(
+          `${id}/${corpus.name}: ${pipeline.stats.providerErrors} provider call(s) failed`,
+        );
+      }
 
       return { templates: rematch(pipeline, corpus), usage: usageOf(pipeline) };
     },

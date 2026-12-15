@@ -73,6 +73,20 @@ describe('the benchmarked engine is the shipped engine', () => {
     expect(() => buildSystems(['engine+llm'])).toThrow(/requires DEEPSEEK_API_KEY/);
   });
 
+  it('refuses a hybrid row whose provider rejected every call', async () => {
+    // Production keeps the deterministic template when a call fails, which is the
+    // right degradation. A benchmark row with 0 tokens and the engine's score would
+    // read as a free hybrid that tied the engine, so the system fails the dataset.
+    const failing = {
+      modelId: 'failing/model',
+      extractTemplate(): Promise<never> {
+        return Promise.reject(new Error('model not found'));
+      },
+    };
+    const [system] = buildSystems(['engine+llm'], { provider: failing });
+    await expect(system!.run(CORPUS)).rejects.toThrow(/provider call\(s\) failed/);
+  });
+
   it('keeps one template per line, which is the contract a benchmark row scores', async () => {
     const result = await only(['engine']).run(CORPUS);
     expect(result.templates).toHaveLength(CORPUS.lines.length);

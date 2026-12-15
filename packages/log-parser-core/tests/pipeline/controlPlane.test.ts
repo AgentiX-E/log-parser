@@ -159,6 +159,10 @@ describe('control plane — resilience', () => {
     await expect(pipeline.flush()).resolves.toBeUndefined();
     expect(provider.calls).toBeGreaterThan(0);
     expect(pipeline.registry.size).toBe(0);
+    // A failed call is visible instead of indistinguishable from "no misses": the
+    // benchmark fails a hybrid row whose provider rejected every call rather than
+    // publishing a zero-token row equal to the engine.
+    expect(pipeline.stats.providerErrors).toBeGreaterThan(0);
   });
 
   it('keeps serving drain results while the provider is failing', async () => {

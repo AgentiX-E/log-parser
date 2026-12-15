@@ -20,13 +20,18 @@ export function resolveProvider(
 
   const deepseekKey = env.DEEPSEEK_API_KEY?.trim();
   if (deepseekKey) {
+    // Accept a prefixed id (`deepseek/deepseek-reasoner`) as an alias, the way every
+    // labeller writes it; the vendor API rejects the prefix as an unknown model and the
+    // provider failed every call without a single token recorded. The same spelling
+    // reaches the label either way.
+    const id = (model ?? 'deepseek-chat').replace(/^deepseek\//, '');
     return {
       provider: new OpenAICompatibleProvider({
         provider: 'deepseek',
-        model: model ?? 'deepseek-chat',
+        model: id,
         apiKey: deepseekKey,
       }),
-      label: `deepseek/${model ?? 'deepseek-chat'}`,
+      label: `deepseek/${id}`,
     };
   }
 

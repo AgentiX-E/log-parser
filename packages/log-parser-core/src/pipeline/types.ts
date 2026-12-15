@@ -358,6 +358,15 @@ export interface PipelineStats {
   readonly costPerThousandLinesUsd: number | null;
   /** LLM batches processed. */
   readonly batches: number;
+  /**
+   * Provider calls that threw, each of which kept the deterministic template.
+   *
+   * A failed call leaves the cluster as Drain built it — the right product
+   * behaviour, but indistinguishable from "there were no misses" in tokens and
+   * batches alone. A benchmark can therefore refuse a hybrid row whose provider
+   * rejected every call instead of publishing a zero-token row equal to the engine.
+   */
+  readonly providerErrors: number;
   /** Number of LLM attempts suppressed by the budget guard. */
   readonly budgetExhausted: number;
   /** Clusters a model answer was written into after passing the adoption rule. */

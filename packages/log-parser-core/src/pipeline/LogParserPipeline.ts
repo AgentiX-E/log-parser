@@ -423,6 +423,8 @@ export class LogParserPipeline {
   /** Bumped whenever a cluster is created or its template changes. */
   private shapeRevision = 0;
   private refusedClusters = 0;
+  /** Provider calls that threw; the deterministic template was kept for each. */
+  private providerErrors = 0;
 
   // Granularity calibration (HITL)
   private readonly calibrator = new GranularityCalibrator();
@@ -923,6 +925,7 @@ export class LogParserPipeline {
     // Step 5: deterministic correction, then write-through to Drain and memory
     for (let index = 0; index < outcomes.length; index++) {
       const outcome = outcomes[index]!;
+      if (outcome.error !== undefined) this.providerErrors++;
       if (!outcome.template) continue;
       this.applyOutcome(outcome, groups[index]!.samples, partitions[index]!);
     }
@@ -2189,6 +2192,7 @@ export class LogParserPipeline {
       costPerThousandLinesUsd: this.ledger.costPerThousandLines(this.totalProcessed),
       batches: this.batches,
       budgetExhausted: this.budgetExhausted,
+      providerErrors: this.providerErrors,
       adoptedClusters: this.adoptedClusters,
       refusedClusters: this.refusedClusters,
       frameEnriched: this.frameEnriched,
@@ -2226,6 +2230,7 @@ export class LogParserPipeline {
         looseMatches: this.looseMatches,
         batches: this.batches,
         budgetExhausted: this.budgetExhausted,
+        providerErrors: this.providerErrors,
         adoptedClusters: this.adoptedClusters,
         refusedClusters: this.refusedClusters,
         frameEnriched: this.frameEnriched,
@@ -2285,6 +2290,7 @@ export class LogParserPipeline {
       this.looseMatches = totals.looseMatches ?? this.looseMatches;
       this.batches = totals.batches ?? this.batches;
       this.budgetExhausted = totals.budgetExhausted ?? this.budgetExhausted;
+      this.providerErrors = totals.providerErrors ?? this.providerErrors;
       this.adoptedClusters = totals.adoptedClusters ?? this.adoptedClusters;
       this.refusedClusters = totals.refusedClusters ?? this.refusedClusters;
       this.frameEnriched = totals.frameEnriched ?? this.frameEnriched;

@@ -21,6 +21,19 @@ describe('resolveProvider', () => {
     ).toBe('deepseek/deepseek-chat');
   });
 
+  it('strips a vendor prefix from the model id so a dispatch cannot double it', () => {
+    // A dispatch passing `deepseek/deepseek-reasoner` reached the API as
+    // `deepseek/deepseek/deepseek-reasoner`, every call failed, and the hybrid row
+    // read 0 tokens and the engine's score. The id is normalised and the label keeps
+    // one vendor prefix.
+    expect(
+      resolveProvider({
+        DEEPSEEK_API_KEY: 'k',
+        LOG_PARSER_BENCH_LLM_MODEL: 'deepseek/deepseek-reasoner',
+      })?.label,
+    ).toBe('deepseek/deepseek-reasoner');
+  });
+
   it('falls back to Zhipu when DeepSeek is absent or blank', () => {
     const resolved = resolveProvider({ DEEPSEEK_API_KEY: '  ', ZHIPU_API_KEY: 'z-key' });
     expect(resolved?.label).toBe('zhipu/glm-4-flash');

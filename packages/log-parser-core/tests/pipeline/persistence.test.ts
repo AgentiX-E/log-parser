@@ -90,6 +90,7 @@ describe('LogParserPipeline Persistence', () => {
       'eventsSeparated',
       'adoptedClusters',
       'refusedClusters',
+      'providerErrors',
     ] as const) {
       expect(after[key], key).toBe(before[key]);
     }

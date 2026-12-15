@@ -51,6 +51,17 @@
 
 ### Fixed
 
+- **A failed provider published a zero-token hybrid row.** A dispatch that passed
+  `deepseek/deepseek-reasoner` as the model id reached the API as
+  `deepseek/deepseek/deepseek-reasoner`; every call failed, the pipeline degraded to the
+  deterministic template (the right behaviour in production), and the benchmark printed a hybrid row
+  equal to the engine at 0 tokens and $0 with no failures — indistinguishable from a free hybrid that
+  merely tied. `resolveProvider` now strips one `deepseek/` prefix and the label keeps one vendor
+  prefix; `PipelineStats.providerErrors` counts provider exceptions per run (and persists);
+  `benchmark/systems.ts` fails a dataset whose provider recorded errors, so `--strict` stops a paid
+  dispatch instead of publishing a degraded row. Tests: the prefix alias in `provider.test.ts` and a
+  seam test asserting a rejecting provider fails the hybrid system.
+
 - **A framed placeholder swallowed a sibling event.** `collidesWithEvent` asked `isPlaceholder`
   per position, which recognizes whole-token placeholders only; once a merge could write
   `port:<*>` (the doc-60 fix), the collision check compared `port:<*>` against a sibling's
