@@ -110,6 +110,70 @@ describe('LogParserPipeline — event separation', () => {
     expect(run.stats.eventsSeparated).toBe(0);
   });
 
+  it('separates a closed vocabulary of digit-bearing names below the minority floor', () => {
+    // The HPC shape: one event per network interface, and the rare interface has two
+    // lines. Device names are text the event names, not a value distribution.
+    const line = (iface: string): string =>
+      `NIFF: node node-129 has detected an available network connection on network 10.128.0.0 via interface ${iface}`;
+    const lines = [
+      ...Array.from({ length: 6 }, () => line('ee0')),
+      ...Array.from({ length: 5 }, () => line('alt0')),
+      ...Array.from({ length: 2 }, () => line('scip0')),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(1);
+    expect(run.match(line('ee0'))?.abstractTemplate).toContain('interface ee0');
+    expect(run.match(line('scip0'))?.abstractTemplate).toContain('interface scip0');
+  });
+
+  it('can be switched off, which is how its gain is priced', () => {
+    const line = (iface: string): string =>
+      `NIFF: node node-129 has detected an available network connection on network 10.128.0.0 via interface ${iface}`;
+    const lines = [
+      ...Array.from({ length: 6 }, () => line('ee0')),
+      ...Array.from({ length: 5 }, () => line('alt0')),
+      ...Array.from({ length: 2 }, () => line('scip0')),
+    ];
+    const run = new LogParserPipeline({
+      drain: { simTh: 0.7, depth: 4, maxChildren: 100 },
+      layers: { dataPlane: { eventSeparation: { enabled: true, digitVocabulary: false } } },
+    });
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(0);
+    expect(run.match(line('ee0'))?.abstractTemplate).toContain('interface <*>');
+  });
+
+  it('keeps the floor for digit-leading quantities below the minority floor', () => {
+    // The Zookeeper shape: `10000ms` and `20000ms` are measurements, not names.
+    const line = (ms: number): string => `Expiring session 0x1, timeout of ${ms}ms exceeded`;
+    const lines = [
+      ...Array.from({ length: 6 }, () => line(10000)),
+      ...Array.from({ length: 2 }, () => line(20000)),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(0);
+    expect(run.match(line(10000))?.abstractTemplate).toContain('timeout of <*>');
+  });
+
+  it('keeps the floor for a digit-bearing name seen only once', () => {
+    const line = (iface: string): string =>
+      `NIFF: node node-129 has detected an available network connection on network 10.128.0.0 via interface ${iface}`;
+    const lines = [
+      ...Array.from({ length: 6 }, () => line('ee0')),
+      ...Array.from({ length: 5 }, () => line('alt0')),
+      line('scip0'),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(0);
+  });
+
   it('separates on one value that is seen once, because one line is not evidence', () => {
     // The Windows shape: 608 lines name one client, one line names another. The floor
     // exists to stop a *distribution* being called a discriminator; a single sighting is

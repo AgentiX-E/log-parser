@@ -204,6 +204,15 @@ export interface PipelineLayerConfig {
        * the event says, a number is a value. `engine-no-word-vocabulary` is this off.
        */
       readonly wordVocabulary: boolean;
+      /**
+       * Read a closed vocabulary of digit-bearing names as text below the minority floor.
+       *
+       * `ee0` / `alt0` / `scip0` are network interfaces HPC reports one event per; the
+       * rare interface has two lines and the generic floor refuses it. A letter-led
+       * identifier carrying a digit names an entity, while a quantity is digit-led and
+       * keeps the floor. `engine-no-digit-vocabulary` is this off.
+       */
+      readonly digitVocabulary: boolean;
     };
     /**
      * Merge the clusters one event was split into by rendered width.
@@ -415,6 +424,7 @@ export function defaultPipelineConfig(): PipelineLayerConfig {
         structuralLiteral: true,
         witnessLiteral: true,
         wordVocabulary: true,
+        digitVocabulary: true,
       },
       // On by default: without it an event the annotation writes with one greedy
       // wildcard is split once per rendered width, and grouping accuracy — the metric the

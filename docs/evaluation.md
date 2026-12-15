@@ -108,7 +108,7 @@ numbers this project compares itself to, and the reason each one is admissible:
 | UniParser                      | WWW'22  | Loghub-2k  | 71.6%     | 73.0%     | 31.7%     | LILAC Table 3          |
 | LogPPT                         | ICSE'23 | Loghub-2k  | 61.2%     | 73.6%     | 47.8%     | LILAC Table 3          |
 | LILAC                          | FSE'24  | Loghub-2k  | 92.7%     | 84.2%     | 81.0%     | LILAC Table 3          |
-| **log-parser (deterministic)** | —       | 16 corpora | **96.4%** | **90.2%** | **81.4%** | this harness, 0 tokens |
+| **log-parser (deterministic)** | —       | 16 corpora | **96.6%** | **90.5%** | **81.7%** | this harness, 0 tokens |
 
 > **A note on 0.1pp, kept for the record.** An earlier baseline read 67.4% of macro FTA where the
 > reading before it said 67.5%. The cause was abstraction: it used to rewrite _any_
@@ -284,12 +284,12 @@ pnpm verify:ceiling        # fails when a perfect answer scores below no answer
 
 | System                      |   GA |   PA |  PTA |      FTA | tokens |
 | --------------------------- | ---: | ---: | ---: | -------: | -----: |
-| log-parser (Drain only)     | 96.4 | 90.2 | 81.5 |     81.4 |      0 |
-| log-parser (hybrid, oracle) | 97.0 | 90.8 | 86.1 | **85.3** |      0 |
+| log-parser (Drain only)     | 96.6 | 90.5 | 81.7 |     81.7 |      0 |
+| log-parser (hybrid, oracle) | 97.3 | 91.1 | 86.2 | **85.6** |      0 |
 
 The rows are zero-token, so the measurement runs on every push and costs nothing. What it
-buys is a bound no real run can give you: **85.3% is what this control plane can reach, and
-81.4% is what it reaches with no model at all.** A model-driven run that lands between them
+buys is a bound no real run can give you: **85.6% is what this control plane can reach, and
+81.7% is what it reaches with no model at all.** A model-driven run that lands between them
 is limited by its model; a run that lands _below_ the engine is limited by the pipeline, and
 that is a defect no prompt can fix.
 
@@ -317,6 +317,21 @@ before the repairs were narrowed. Narrowing them moved the real model **+9.0pp o
 0.4% fewer tokens, which is what the ceiling row predicts and what the control plane is now
 held to.
 
+### A device name is text, not a distribution
+
+HPC's `NIFF` event names one network interface per line, and the annotation keeps it literal:
+`… via interface ee0` (45 lines), `alt0` (44), `scip0` (2). Masking leaves all three literal
+because none is a value the chain recognizes, but the cluster that holds them varies in one
+closed position whose rarest spelling has two lines — below the `minority: 3` floor that keeps a
+value distribution from being called a discriminator. A closed vocabulary whose every spelling
+is a **letter-led identifier carrying a digit** is a vocabulary of names, so the floor is waived
+while every alternative still needs `MIN_DISCRIMINATOR_OUTLIER` (two) sightings. Requiring only
+"a letter and a digit anywhere" also admitted quantities and cost Zookeeper 2.9pp of FTA on
+`10000ms` / `20000ms`; digit-led tokens are refused, and the measured row is **GA +0.28pp,
+PA +0.28pp, FTA +0.29pp** (HPC GA 95.1 → 99.6, PA 94.4 → 99.0, FTA 78.7 → 83.3) with fifteen
+corpora bit-identical. Ablation: `engine-no-digit-vocabulary` reproduces the previous engine
+exactly (96.3625 / 90.2187 / 81.4395), and the switch is `eventSeparation.digitVocabulary`.
+
 ### The same model on all sixteen, and the noise floor under it
 
 Four corpora can flatter a change. The full set answers the question that matters — whether the
@@ -325,9 +340,9 @@ template-review stage it reads:
 
 | System                   |   GA |   PA |  PTA |  RTA |  **FTA** | tok/1k |    $/1k |
 | ------------------------ | ---: | ---: | ---: | ---: | -------: | -----: | ------: |
-| Drain only (engine)      | 96.4 | 90.2 | 81.5 | 81.6 | **81.4** |      0 |       0 |
+| Drain only (engine)      | 96.6 | 90.5 | 81.7 | 82.0 | **81.7** |      0 |       0 |
 | hybrid (`deepseek-chat`) | 96.4 | 90.2 | 81.8 | 81.8 | **81.7** |  9,544 | 0.00456 |
-| hybrid (oracle)          | 97.0 | 90.8 | 86.1 | 84.7 | **85.3** |      0 |       0 |
+| hybrid (oracle)          | 97.3 | 91.1 | 86.2 | 85.1 | **85.6** |      0 |       0 |
 
 **81.66% is 0.22pp ahead of spending nothing** — inside the ±0.5pp repeat band, so this is parity,
 not a win — and **+0.66pp ahead of LILAC**. It gains on three corpora (BGL +1.69, HealthApp
@@ -485,10 +500,10 @@ Replayed against the same recorded answers on the four corpora, the gate turns m
 55.0 → 68.6, HDFS 100.0), with grouping essentially flat. The price is visible in the ceiling: the
 oracle also widens `true`/`false` (HealthApp) and `root` (Thunderbird), which the gate now refuses,
 so `engine+oracle` moves from 89.64 to **85.45% FTA / 90.79% PA / 97.04% GA** (PTA 86.31, RTA
-84.70). Applying the same literal gate to _unsampled_ clusters (Thunderbird only) moves it once
-more to **85.31% FTA / 90.77% PA / 97.02% GA** (PTA 86.07, RTA 84.66). `pnpm verify:ceiling`
-still holds on all sixteen corpora on all five metrics, and the zero-token engine's numbers
-are unchanged.
+84.70). Applying the same literal gate to _unsampled_ clusters (Thunderbird only) moved it once
+more to 85.31% FTA / 90.77% PA / 97.02% GA; the digit-name vocabulary below then added HPC's
+91 lines and the bound reads **85.59% FTA / 91.06% PA / 97.30% GA** (PTA 86.24, RTA 85.06).
+`pnpm verify:ceiling` still holds on all sixteen corpora on all five metrics.
 
 ## Ablation
 

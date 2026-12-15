@@ -233,6 +233,7 @@ export interface SystemOptions {
     readonly structuralLiteral?: boolean;
     readonly witnessLiteral?: boolean;
     readonly wordVocabulary?: boolean;
+    readonly digitVocabulary?: boolean;
   };
   /**
    * Whether a quantity's unit is read as part of its value.
@@ -420,6 +421,7 @@ export const SYSTEM_IDS = [
   'engine-no-witness',
   'engine-no-bracket-frame',
   'engine-no-word-vocabulary',
+  'engine-no-digit-vocabulary',
   'engine+literal-variance',
   'engine+llm',
   'engine+oracle',
@@ -665,6 +667,22 @@ export function buildSystems(
             {
               ...options,
               eventSeparation: { ...options.eventSeparation, wordVocabulary: false },
+            },
+          ),
+        );
+        break;
+      case 'engine-no-digit-vocabulary':
+        // The digit-name ablation: a closed vocabulary of interface/device names
+        // below the minority floor is refused, so HPC's rare interface keeps `<*>`.
+        systems.push(
+          engineSystem(
+            'engine-no-digit-vocabulary',
+            'log-parser (no digit-name vocabulary)',
+            'deterministic',
+            FULL_SWITCHES,
+            {
+              ...options,
+              eventSeparation: { ...options.eventSeparation, digitVocabulary: false },
             },
           ),
         );

@@ -57,7 +57,8 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
   `NoveltyDetector` reports the first sighting of a template from a seen-set bounded in time and in
   size. Both serialize through a versioned snapshot, so a restarted process reports the drop instead
   of staying silent for its warm-up (§ [docs/classification-and-aggregation.md](docs/classification-and-aggregation.md))
-- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 96.4% / PA 90.2% / FTA 81.4% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
+- **A device name is text, not a distribution** — HPC reports one event per network interface (`ee0` ×45, `alt0` ×44, `scip0` ×2) and the annotation keeps each interface literal. A closed vocabulary of letter-led identifiers carrying a digit is a vocabulary of names, so the minority floor is waived while every alternative still needs two sightings; a quantity (`10000ms`) is digit-led and keeps the floor. **GA +0.28pp, PA +0.28pp, FTA +0.29pp**, HPC GA 95.1% → 99.6%, PA 94.4% → 99.0%, FTA 78.7% → 83.3%, fifteen corpora bit-identical; ablation `engine-no-digit-vocabulary`
+- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 96.6% / PA 90.5% / FTA 81.7% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
 
 ## Documentation
 
@@ -181,10 +182,10 @@ published Loghub-2.0 oracle. 16 corpora, 32,000 lines.
 
 | System                            |        GA |        PA |       FTA | tokens/1k | $/1k |
 | --------------------------------- | --------: | --------: | --------: | --------: | ---: |
-| **log-parser** (tuned data plane) | **96.4%** | **90.2%** | **81.4%** |         0 |   $0 |
+| **log-parser** (tuned data plane) | **96.6%** | **90.5%** | **81.7%** |         0 |   $0 |
 | drain-ts (library defaults)       |     56.3% |     41.2% |     42.9% |         0 |   $0 |
 
-16 of 16 corpora improve on the library defaults at equal cost, by **+38.6pp of macro FTA**.
+16 of 16 corpora improve on the library defaults at equal cost, by **+38.9pp of macro FTA**.
 The gains are concentrated where the defaults fail outright — HDFS 0.0% → 100.0%, OpenStack
 4.3% → 95.3%, Proxifier 0.0% → 77.8%, Hadoop 35.1% → 76.9%.
 
@@ -390,7 +391,7 @@ removed after a full ablation showed it added 0.12pp FTA inside the noise band w
 | ------------- | ----------------------------------------- |
 | Coverage gate | 95% on all four dimensions, every package |
 | 5/7 packages  | 100% coverage all 4 dimensions            |
-| Core tests    | 1,633 passing, 19 skipped                 |
+| Core tests    | 1,637 passing, 19 skipped                 |
 | TypeScript    | strict mode, zero `@ts-nocheck` in core   |
 | Node.js/ESM   | Node ≥22, ESM-only                        |
 

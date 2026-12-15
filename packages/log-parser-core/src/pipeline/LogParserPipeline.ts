@@ -69,6 +69,15 @@ const MAX_COLLAPSE_EVIDENCE = 8;
 const MIN_DISCRIMINATOR_MEMBERS = 3;
 
 /**
+ * A letter-led identifier that carries a digit: a name the log gives an entity.
+ *
+ * `ee0`, `alt0`, `scip0` are network interfaces HPC reports one event per; the
+ * masking chain leaves them literal and the annotation keeps them. A quantity
+ * (`10000ms`, `20000ms`) is digit-led and does not match.
+ */
+const DIGIT_NAME = /^[A-Za-z][\w.-]*\d[\w.-]*$/;
+
+/**
  * Sightings a spelling needs when the floor is waived, because the majority spelling is
  * literal text another event keeps at the same position.
  *
@@ -1629,6 +1638,21 @@ export class LogParserPipeline {
         // sightings, because one is the outlier path above and nothing else. And it is
         // why `Failed password for root|uucp|ftp` stays one event — `root` is a literal
         // no event declares at that position, so the floor still decides.
+        // A closed vocabulary of digit-bearing names is text the event names, not a
+        // value distribution: device and interface names are how the log names its
+        // entities, and the masking chain left them literal for the same reason. HPC
+        // writes one event per interface and the rare interface has two lines, which
+        // the generic floor refused (91 lines, FTA 78.7 → 83.3, PA 94.5 → 99.1, no
+        // other corpus moved). Naming is the licence: a quantity is digit-led and
+        // stays refused (requiring only `[A-Za-z]` and `\d` anywhere cost Zookeeper
+        // 2.9pp of FTA on `10000ms`/`20000ms`), and every alternative still needs two
+        // sightings so one mistyped line cannot be a new event.
+        const names =
+          this.config.dataPlane.eventSeparation.digitVocabulary &&
+          tokens.every((token) => DIGIT_NAME.test(token));
+        if (names && counts.slice(1).every((count) => count >= MIN_DISCRIMINATOR_OUTLIER)) {
+          return { positions: [position], values: new Set(tokens) };
+        }
         const structural = structuralLiteral && siblingLiterals.get(position)?.has(tokens[0]!);
         if (!structural) return undefined;
         if (counts.slice(1).some((count) => count < MIN_DISCRIMINATOR_OUTLIER)) return undefined;

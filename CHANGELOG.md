@@ -4,6 +4,17 @@
 
 ### Measured
 
+- **A closed vocabulary of digit-bearing names is text, not a distribution.** HPC writes one
+  `NIFF` event per network interface (`ee0` ×45, `alt0` ×44, `scip0` ×2) and the annotation keeps
+  each interface literal, but `claimDiscriminator`'s minority floor refused the rare two-line
+  spelling. A closed position whose every spelling is a letter-led identifier carrying a digit
+  now waives that floor while still requiring two sightings per alternative; quantities
+  (`10000ms`) are digit-led and keep it. All sixteen corpora: **GA 96.3625 → 96.6469, PA 90.2187 →
+  90.5031, FTA 81.4395 → 81.7276** (PTA 81.5240 → 81.7063, RTA 81.5979 → 82.0055), HPC GA 95.1 →
+  99.6, PA 94.4 → 99.0, FTA 78.7 → 83.3, fifteen corpora bit-identical; the oracle ceiling moves
+  on HPC to **85.59% FTA / 91.06% PA / 97.30% GA**. `engine-no-digit-vocabulary` reproduces the
+  previous engine exactly.
+
 - **DBSCAN `minPoints: 2` is not better at the same tokens.** The sweep
   (`engine+llm-minpoints2`, run `49463868061`, `deepseek-chat`, all sixteen corpora) reads
   **GA 96.2969 / PA 89.8594 / PTA 81.4898 / RTA 81.2836 / FTA 81.2709** at 9,554.8 tok/1k
@@ -58,6 +69,16 @@
   measurable accuracy change.
 
 ### Fixed
+
+- **A closed vocabulary of digit-bearing names was read as a value distribution.** `ee0`, `alt0`
+  and `scip0` are network interfaces HPC reports one event per; the rare interface has two lines
+  and the minority floor refused the split, costing 91 lines their literal (HPC PA 94.45 → 99.0,
+  FTA 78.72 → 83.33). `claimDiscriminator` now waives the floor when every spelling at the closed
+  position matches `^[A-Za-z][\w.-]*\d[\w.-]*$` and every alternative still has at least two
+  sightings; digit-led quantities keep the floor (the looser "a letter and a digit anywhere" rule
+  cost Zookeeper 2.9pp of FTA). Switch: `eventSeparation.digitVocabulary`; tests: four in
+  `eventSeparation.test.ts` (separate a digit-name vocabulary, keep the floor for quantities,
+  keep it for a one-sighting name, switch-off).
 
 - **An unsampled cluster was outside the literal gate.** `selectAdoptionTargets` held a
   cluster that contributed no sample to `opensSymbolicToken` only, so a sibling's answer
