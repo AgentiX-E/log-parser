@@ -461,7 +461,10 @@ The control plane now takes a **literal gate**: when a model answer widens a tok
 character run that the widening erases must either be rewritten by the masking chain (it _is_ a
 value the masker would replace) or contain a digit. Boolean words, event names and package prefixes
 fail both tests and the widening is refused; the template keeps its literal. The same gate applies
-to per-cluster adoption and merge widening.
+to per-cluster adoption and merge widening — including the registered template a merge rewrites,
+which is outside the partition's evidence; a framed placeholder (`port:<*>`) is reconciled with
+the literal it generalises through the generality order so a valid widening is not dropped as a
+conflicting second literal.
 
 Fixing the gate exposed a second defect in the generality order itself. `isAtLeastAsGeneralToken`
 tested `tokenPattern(proposed)` against the _template text_ of `current`, so `<*>>.` could match
