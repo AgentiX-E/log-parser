@@ -30,8 +30,8 @@
 <text x="363.0" y="508" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">tokens per 1,000 lines (log scale)</text>
 <text transform="translate(20,260.0) rotate(-90)" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">template F1 (FTA)</text>
 <text x="76" y="526" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">Closed-source cloud services (Splunk, Datadog, Elastic, New Relic) publish neither Loghub-2.0 accuracy nor tokens per line, so they are not plotted.</text>
-<text x="76" y="539" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">Published points are 14-corpus macros from the Loghub-2k release; ours are 16-corpus macros that add Android and Windows, which Loghub-2.0 does not</text>
-<text x="76" y="552" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">annotate and which use the original Loghub labels.</text>
+<text x="76" y="539" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">Published points are 14- and 16-corpus macros from the Loghub-2k release; ours are 16-corpus macros that add Android and Windows, which Loghub-2.0 does</text>
+<text x="76" y="552" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">not annotate and which use the original Loghub labels.</text>
 <line x1="662.0" y1="64" x2="662.0" y2="456.0" stroke="#adb5bd" stroke-width="1" stroke-dasharray="4 4"/>
 <text x="666.0" y="52.0" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">cost</text>
 <text x="666.0" y="63.0" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">not disclosed</text>

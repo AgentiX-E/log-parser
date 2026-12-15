@@ -23,7 +23,30 @@ import type { CostPoint } from '@agentix-e/log-parser-core';
 export type ReferencePoint = Omit<CostPoint, 'fta'> & {
   /** Template F1 on Loghub-2.0, `null` when the source does not report it. */
   readonly fta: number | null;
+  /**
+   * Number of corpora the published figure is a macro over, when the source
+   * states it. Kept as data so the chart footnote cannot contradict a row:
+   * the footnote used to hardcode "14-corpus" while SCOPE is a 16-corpus macro.
+   */
+  readonly corpora?: number;
 };
+
+/**
+ * Render the distinct corpus counts of a set of reference points as prose.
+ *
+ * The chart footnote calls this instead of naming a count itself, so adding a
+ * point on a different scale updates the footnote with the data (a change the
+ * byte-compared chart asset then catches) rather than silently going stale.
+ */
+export function joinCorpusCounts(points: readonly { readonly corpora?: number }[]): string {
+  const counts = [
+    ...new Set(points.map((p) => p.corpora).filter((n): n is number => n !== undefined)),
+  ].sort((a, b) => a - b);
+  if (counts.length === 0) return '';
+  if (counts.length === 1) return `${counts[0]}-corpus`;
+  if (counts.length === 2) return `${counts[0]}- and ${counts[1]}-corpus`;
+  return `${counts.slice(0, -1).join(', ')}, and ${counts[counts.length - 1]}-corpus`;
+}
 
 /**
  * Systems with at least one published accuracy figure on the same corpora we score.
@@ -77,6 +100,7 @@ export const REFERENCE_POINTS: readonly ReferencePoint[] = [
     fta: 0.81,
     ga: 0.927,
     pa: 0.842,
+    corpora: 14,
     tokensPerThousandLines: null,
     note: "FSE'24; 2k corpora, same scale as here; GA 92.7 / PA 84.2 / FTA 81.0; cost undisclosed",
   },
@@ -88,6 +112,7 @@ export const REFERENCE_POINTS: readonly ReferencePoint[] = [
     fta: 0.478,
     ga: 0.612,
     pa: 0.736,
+    corpora: 14,
     tokensPerThousandLines: null,
     note: "ICSE'23; semantic, fine-tuned; GA 61.2 / PA 73.6 / FTA 47.8",
   },
@@ -98,6 +123,7 @@ export const REFERENCE_POINTS: readonly ReferencePoint[] = [
     fta: 0.317,
     ga: 0.716,
     pa: 0.73,
+    corpora: 14,
     tokensPerThousandLines: null,
     note: "WWW'22; NER-based, fine-tuned; GA 71.6 / PA 73.0 / FTA 31.7",
   },
@@ -108,6 +134,7 @@ export const REFERENCE_POINTS: readonly ReferencePoint[] = [
     fta: 0.282,
     ga: 0.843,
     pa: 0.468,
+    corpora: 14,
     tokensPerThousandLines: null,
     note: "ICSE'17; the algorithm drain-ts implements; GA 84.3 / PA 46.8 / FTA 28.2",
   },
@@ -118,6 +145,7 @@ export const REFERENCE_POINTS: readonly ReferencePoint[] = [
     fta: 0.252,
     ga: 0.856,
     pa: 0.442,
+    corpora: 14,
     tokensPerThousandLines: null,
     note: "ICSE'08; GA 85.6 / PA 44.2 / FTA 25.2",
   },
@@ -135,6 +163,7 @@ export const REFERENCE_POINTS: readonly ReferencePoint[] = [
     fta: SCOPE_LOGHUB2K.fta,
     ga: SCOPE_LOGHUB2K.ga,
     pa: SCOPE_LOGHUB2K.pa,
+    corpora: 16,
     tokensPerThousandLines: tokensPerThousandFromCorpus(
       SCOPE_LOGHUB2K.avgTokensPerCorpus,
       SCOPE_LOGHUB2K.linesPerCorpus,
@@ -159,12 +188,70 @@ export const UNDISCLOSED_PRODUCTS: readonly { readonly name: string; readonly ur
   { name: 'New Relic', url: 'https://newrelic.com/' },
 ];
 
-/** Footnote text for the chart, derived from `UNDISCLOSED_PRODUCTS`. */
+/** Footnote text for the chart, derived from `UNDISCLOSED_PRODUCTS` and `REFERENCE_POINTS`. */
 export function undisclosedFootnote(): string {
   const names = UNDISCLOSED_PRODUCTS.map((product) => product.name).join(', ');
+  const scales = joinCorpusCounts(REFERENCE_POINTS);
   return (
     `Closed-source cloud services (${names}) publish neither Loghub-2.0 accuracy nor tokens per line, so they are not plotted. ` +
-    'Published points are 14-corpus macros from the Loghub-2k release; ours are 16-corpus macros that add Android and ' +
+    `Published points are ${scales} macros from the Loghub-2k release; ours are 16-corpus macros that add Android and ` +
     'Windows, which Loghub-2.0 does not annotate and which use the original Loghub labels.'
   );
 }
+
+/**
+ * Current per-dataset leaders from the SOTA2/WizWand 2026-03 leaderboard that
+ * cannot be placed on our 2,000-line accuracy-versus-cost chart.
+ *
+ * They belong in a separate ledger, not on the plotted axis, because their
+ * numbers are not the same measurement as ours: LUNAR's headline figures are
+ * full-dataset macros (3.6M lines/corpus) with a different token accounting,
+ * and LogBatcher's paper reports GA/MLA/ED rather than the strict PA/FTA the
+ * chart's y axis carries. Plotting either as if comparable would be the exact
+ * "plausible-looking estimate" this module refuses. The aggregate is recorded
+ * with a primary source so it is a baseline, not a memory.
+ */
+export interface SotaLeader {
+  readonly name: string;
+  /** Primary paper or code release, not only the third-party aggregate. */
+  readonly primaryUrl: string;
+  /** The leaderboard the "leader" claim comes from. */
+  readonly leaderboardUrl: string;
+  /** Always false for this set: see the type comment. */
+  readonly comparableToOur2k: false;
+  /** The scale/metric mismatch, stated rather than hidden. */
+  readonly note: string;
+}
+
+/** Scale anchors so a reader knows what our macro and the leaderboard each average over. */
+export const LEADERSHIP_SCALE = {
+  /** This harness: 16 corpora, 2,000 lines each, 32,000 lines total. */
+  ours: '16 corpora x 2,000 lines (32,000 lines), Loghub-2.0 corrected + original Android/Windows labels',
+  /** The third-party aggregate these leaders come from. */
+  leaderboard: 'SOTA2 / WizWand Loghub-2.0 leaderboard, 2026-03',
+} as const;
+
+export const SOTA_LEADERS: readonly SotaLeader[] = [
+  {
+    name: 'LUNAR',
+    primaryUrl: 'https://github.com/Jun-jie-Huang/LUNAR',
+    leaderboardUrl: 'https://www.sota2.com/research/sota/log-parsing-on-apache-loghub-2-0',
+    comparableToOur2k: false,
+    note:
+      "FSE'25 unsupervised LLM parser (LCU comparative reasoning). Paper: full-dataset macros over 14 corpora " +
+      '(3.6M lines each), average FTA 81.6 / GA 93.3, 131.7K input + 13.9K output tokens and $0.086 per dataset; ' +
+      'the SOTA2 2k board instead lists it as the Apache PA leader (99.9). Different scale and token accounting ' +
+      'from our 2k run, so it is a baseline, not a plotted point.',
+  },
+  {
+    name: 'LogBatcher',
+    primaryUrl: 'https://arxiv.org/abs/2406.06156',
+    leaderboardUrl: 'https://www.wizwand.com/sota/log-parsing-on-thunderbird-loghub-2-0',
+    comparableToOur2k: false,
+    note:
+      "ASE'24 demonstration-free batch LLM parser. Paper: 16 datasets, GA 97.2 / MLA 89.5, 173 tokens per " +
+      'invocation (26.4% below DivLog, 44.0% below LILAC); it reports GA/MLA/ED, not the strict PA/FTA on our y axis. ' +
+      'SOTA2 lists it as the Thunderbird GA leader (98.5) and OpenStack FTA leader (95.3). Third-party aggregate ' +
+      'plus a different metric definition, so it is a baseline, not a plotted point.',
+  },
+];

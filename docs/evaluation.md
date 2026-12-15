@@ -159,7 +159,27 @@ are drawn in a "not disclosed" gutter rather than assigned a plausible x positio
 one published competitor with a first-party token figure, so the x axis now has a real adversary:
 this engine sits at 0 tokens / 81.8% FTA, SCOPE at ~12,040 tokens/1k / 76.8% FTA. The token
 conversion (`tokensPerThousandFromCorpus`, tested in `benchmark/competitors.test.ts`) divides the
-author-reported per-corpus figure by that corpus's line count rather than inventing a price.
+author-reported per-corpus figure by that corpus's line count rather than inventing a price. The
+footnote's corpus counts are also data-derived (`joinCorpusCounts`): adding a 16-corpus reference
+point next to the 14-corpus literature points updates the footnote to "14- and 16-corpus" instead
+of leaving a hardcoded "14-corpus" that contradicted the plotted SCOPE row.
+
+### Leaders on a different scale — baselines, not plotted points
+
+The SOTA2/WizWand Loghub-2.0 leaderboard (2026-03) lists other per-dataset leaders, but they are
+**not** added to the 2,000-line chart because they are not the same measurement. They are kept as
+data in `benchmark/competitors.ts` (`SOTA_LEADERS`, tested in `benchmark/leadership.test.ts`) so
+the claim is a baseline rather than a memory:
+
+| Leader | Where it leads | Primary source | Why it is not on our axis |
+| --- | --- | --- | --- |
+| LUNAR (FSE'25) | Apache PA 99.9 | [code](https://github.com/Jun-jie-Huang/LUNAR) | Headline figures are 14-corpus **full-dataset** macros (3.6M lines each, avg FTA 81.6 / GA 93.3, 131.7K+13.9K tokens and $0.086 per dataset) — a different scale and token accounting from our 2k run. |
+| LogBatcher (ASE'24) | Thunderbird GA 98.5, OpenStack FTA 95.3 | [paper](https://arxiv.org/abs/2406.06156) | Paper reports GA/MLA/ED, not the strict PA/FTA on our y axis; the "leader" labels come from the third-party SOTA2 aggregate (paper: GA 97.2 / MLA 89.5, 173 tokens/invocation). |
+
+Our common anchor stays the 16-corpus / 2,000-line macro (32,000 lines). On the like-for-like
+2k FTA column this engine reads **81.8%**, ahead of LILAC (81.0%), SCOPE (76.8%) and every
+syntax-only parser in the reference table; the full-dataset leaderboard above is a separate
+measurement and is not used to claim parity.
 
 **One chart per published column.** The three metrics do not rank systems the same way — Drain
 groups better than UniParser and parses worse — so the published page plots GA, PA and FTA as

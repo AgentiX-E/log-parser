@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Fixed — chart footnote contradicted its own data
+
+- **The cost chart's footnote hardcoded "14-corpus macros" while a plotted point is a 16-corpus
+  macro.** SCOPE (added above) is a 16-corpus average, but `undisclosedFootnote()` still wrote
+  "Published points are 14-corpus macros" into every chart's footnote — a data/documentation
+  contradiction that only surfaced by reading the rendered SVG against the reference set. Corpus
+  counts are now data (`corpora` on each `ReferencePoint`) and the footnote calls
+  `joinCorpusCounts` to render "14- and 16-corpus" from them; adding a point on a new scale updates
+  the footnote with the data, and the byte-compared chart asset catches a stale copy. Twelve new
+  red-before-green tests in `benchmark/leadership.test.ts`; benchmark suite 120 passed.
+- **LUNAR and LogBatcher are now recorded as baselines, not plotted points.** The SOTA2/WizWand
+  2026-03 leaderboard lists them as per-dataset leaders, but their headline numbers are
+  full-dataset macros (LUNAR, 3.6M lines/corpus) or use GA/MLA/ED rather than strict PA/FTA
+  (LogBatcher). They are kept in `SOTA_LEADERS` with primary sources and an explicit
+  `comparableToOur2k: false`, so the leader claim is a recorded baseline rather than a plausible
+  point that would corrupt the accuracy-versus-cost axis. `docs/evaluation.md` documents why each
+  is off-axis.
+
 ### Measured — competitive baseline
 
 - **The accuracy-versus-cost chart now has a real adversary on the cost axis.** The published
