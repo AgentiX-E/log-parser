@@ -490,6 +490,11 @@ export const SWEEPS: readonly SweepDefinition[] = [
     label: 'Hybrid, 16 groups per call',
     tuning: { ...DEFAULT_TUNING, maxClustersPerCall: 16 },
   },
+  {
+    id: 'engine+llm-minpoints2',
+    label: 'Hybrid, DBSCAN minPoints 2',
+    tuning: { ...DEFAULT_TUNING, dbscanMinPoints: 2 },
+  },
 ];
 
 /** Build the system list requested by the CLI. */

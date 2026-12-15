@@ -281,6 +281,14 @@
 
 ### Added
 
+- **A `minPoints` sweep for the DBSCAN density floor.** `engine+llm-minpoints2` moves
+  `dbscanMinPoints` from 3 to 2 while every other knob and mechanism stays at the measured
+  default, so the benchmark can price the sampling density itself. On a real 372-line miss
+  sample the default reads 5 multi-line groups (24 lines) and minPoints 2 reads 20 groups
+  (54 lines): the model currently sees one line at a time for 437 of 447 answers.
+  `benchmark/seam.test.ts` asserts the sweep is built from its own tuning rather than the
+  defaults.
+
 - **The repeat protocol.** A single run measures a system to about ±1.5pp of macro FTA and
   ±7pp per corpus — the same commit read HDFS 100.0% and 92.9% with seeded sampling and
   `temperature: 0` already in place. `benchmark/repeat-protocol.ts` runs the suite N times and

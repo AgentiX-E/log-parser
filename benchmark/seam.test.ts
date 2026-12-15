@@ -17,7 +17,8 @@ import { describe, expect, it } from 'vitest';
 
 import { LogParserPipeline, type BenchmarkSystem } from '@agentix-e/log-parser-core';
 
-import { abstractOf, buildSystems } from './systems.js';
+import { DEFAULT_TUNING } from '@agentix-e/log-parser-core';
+import { abstractOf, buildSystems, SWEEPS } from './systems.js';
 
 const LINES = [
   '2026-01-02 03:04:05 INFO [main] com.acme.OrderService - placed order 41 for user alice',
@@ -71,6 +72,24 @@ describe('the benchmarked engine is the shipped engine', () => {
     // of zero beside a hybrid label, which is the one number this project cannot
     // afford to be wrong about.
     expect(() => buildSystems(['engine+llm'])).toThrow(/requires DEEPSEEK_API_KEY/);
+  });
+
+  it('builds the minPoints 2 sweep from its own definition', () => {
+    // The sweep exists to price DBSCAN's density floor: the default minPoints 3
+    // turns most real miss groups into singletons, so the model sees one line at a
+    // time. A sweep id that silently fell back to the defaults would publish a
+    // second copy of the baseline under a new name.
+    const sweep = SWEEPS.find((candidate) => candidate.id === 'engine+llm-minpoints2');
+    expect(sweep?.tuning).toEqual({ ...DEFAULT_TUNING, dbscanMinPoints: 2 });
+    const provider = {
+      modelId: 'test/provider',
+      extractTemplate(): Promise<never> {
+        return Promise.reject(new Error('not called'));
+      },
+    };
+    const [builder] = buildSystems(['engine+llm-minpoints2'], { provider });
+    expect(builder?.id).toBe('engine+llm-minpoints2');
+    expect(builder?.family).toBe('hybrid');
   });
 
   it('refuses a hybrid row whose provider rejected every call', async () => {
