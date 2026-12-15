@@ -79,6 +79,17 @@ describe('enrichWildcard — key frames', () => {
     expect(enrichWildcard(['(uid=<NUM>)', '(uid=<NUM>]'])).toBe('<*>');
   });
 
+  it('drops a value-text tail instead of the shared key', () => {
+    // Linux, 117 lines: `rhost=218.188.2.4` and `rhost=<HEX>.virtua.com.br` share a
+    // cluster and the oracle keeps `rhost=<*>`. The domain suffix is value text, so
+    // the frame is the key alone rather than no frame at all.
+    expect(enrichWildcard(['rhost=<IP>', 'rhost=<HEX>.virtua.com.br'])).toBe('rhost=<*>');
+    expect(enrichWildcard(['rhost=<HEX>.virtua.com.br', 'rhost=<IP>'])).toBe('rhost=<*>');
+    expect(
+      enrichWildcard(['rhost=<IP>', 'rhost=<HOSTNAME>', 'rhost=<HEX>.virtua.com.br', 'rhost=']),
+    ).toBe('rhost=<*>');
+  });
+
   it('refuses to cut an unmasked value at the key', () => {
     // Nothing in `(uid=0)` says where the value ends, and cutting at the key would
     // emit `(uid=<*>`, which describes no line. A value-ish tail is the only case the

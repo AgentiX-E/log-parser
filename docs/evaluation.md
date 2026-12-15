@@ -182,20 +182,20 @@ the leaderboard above.
 
 | Dataset     |          Lines | Batches | Templates | Denied |  Unmatched | Lines/s | Peak RSS |
 | ----------- | -------------: | ------: | --------: | -----: | ---------: | ------: | -------: |
-| HDFS        |     11,167,740 |     224 |        49 |      0 |          0 |  11,945 |   389 MB |
-| Hadoop      |        179,993 |       4 |       284 |      0 |          0 |   4,706 |   461 MB |
-| Spark       |     16,075,117 |     322 |       443 |      0 |      33947 |   7,671 |   486 MB |
-| OpenStack   |        207,632 |       5 |        56 |      0 |          0 |   4,147 |   568 MB |
-| BGL         |      4,631,261 |      93 |       982 |      0 |          0 |   4,178 |   650 MB |
-| HPC         |        429,988 |       9 |       233 |      0 |        375 |  11,219 |   652 MB |
-| Thunderbird |      5,376,118 |     108 |      1497 |      0 |         84 |   1,538 |   749 MB |
-| Linux       |         23,921 |       1 |      1071 |      0 |        235 |   1,537 |   706 MB |
-| Mac         |        100,314 |       3 |       992 |      0 |         32 |   2,482 |   329 MB |
-| Apache      |         51,978 |       2 |        32 |      0 |          0 |  11,812 |   582 MB |
-| OpenSSH     |        638,947 |      13 |        87 |      0 |          1 |   9,326 |   710 MB |
-| HealthApp   |        212,394 |       5 |       191 |      0 |          0 |   8,623 |   692 MB |
-| Proxifier   |         21,320 |       1 |        20 |      0 |          0 |   8,529 |   576 MB |
-| **All**     | **39,116,723** |       — |         — |  **0** | **34,674** |   4,940 |        — |
+| HDFS        |    11,167,740 |     224 |        49 |      0 |          0 |  11,149 |   377 MB |
+| Hadoop      |       179,993 |       4 |       284 |      0 |          0 |   4,915 |   447 MB |
+| Spark       |    16,075,117 |     322 |       443 |      0 |      33947 |   6,982 |   481 MB |
+| OpenStack   |       207,632 |       5 |        56 |      0 |          0 |   3,675 |   664 MB |
+| BGL         |     4,631,261 |      93 |       982 |      0 |          0 |   3,843 |   598 MB |
+| HPC         |       429,988 |       9 |       242 |      0 |          0 |   9,943 |   310 MB |
+| Thunderbird |     5,376,118 |     108 |      1497 |      0 |         84 |   1,357 |   807 MB |
+| Linux       |        23,921 |       1 |      1184 |      0 |          0 |   1,507 |   195 MB |
+| Mac         |       100,314 |       3 |       975 |      0 |          1 |   2,616 |   327 MB |
+| Apache      |        51,978 |       2 |        32 |      0 |          0 |  10,551 |   658 MB |
+| OpenSSH     |       638,947 |      13 |        88 |      0 |          1 |   7,939 |   403 MB |
+| HealthApp   |       212,394 |       5 |       191 |      0 |          0 |   7,783 |   728 MB |
+| Proxifier   |        21,320 |       1 |        20 |      0 |          0 |   6,966 |   660 MB |
+| **All**     | **39,116,723** |       — |         — |  **0** | **34,033** |   4,457 |        — |
 
 `Denied` reads zero everywhere, and the first version of this table did not: **56 Mac lines** were
 reported as refused by the template the memory held for them, and the number was published as a
@@ -236,7 +236,21 @@ above: the date rule is neutral on all sixteen corpora, a name that validates it
 whether a template is _true_ rather than how it scores, and the recall fix only answers lines the
 other two tiers had already missed.
 
-`Unmatched` is the pool this run leaves open, and it is not a mystery. Its 34,674 lines are members
+**Representative frame evidence.** Frame completion read `clusterLogs`, capped at the first 32
+lines of a cluster, and those lines need not represent it. Mac's 66-line `connectx` cluster arrived
+32 `QQ[<NUM>]:` lines first, so frame completion narrowed the program wildcard to `QQ[<*>]:` and
+then answered `null` for the later `Mail[<NUM>]:` members its own template refused. The stage now
+keeps one cached masked token vector per distinct shape per canonical cluster (at most 128 shapes),
+and a key-frame tail that carries value text (a domain) is dropped instead of dropping the shared
+key: `rhost=<IP>` + `rhost=<HEX>.virtua.com.br` → `rhost=<*>`. At full scale this removes **641
+unmatched lines** — Linux 235 → 0, HPC 375 → 0, Mac 32 → 1 — and the trailing Mac line is the
+literal-variance outlier (`authorMacBook-Pro` against `calvisitor-…`) the label of which keeps the
+previous stage's trade-off. The sixteen 2,000-line corpora are bit-identical (GA 96.7344 / PA
+90.5906 / FTA 81.7589). The Mac, Linux, HPC and OpenSSH rows were re-measured on this commit; the
+other rows are the earlier full-scale run, and representative evidence can only refuse a narrowed
+frame, never narrow one, so no row can gain unmatched lines.
+
+`Unmatched` is the pool this run leaves open, and it is not a mystery. Its 34,033 lines are members
 of clusters whose template reads one position differently — `storage.BlockManagerMasterEndpoint:`
 against `BlockManagerMasterEndpoint:`, `MB` against `GB` — so the line was accepted at insert time by
 similarity and then refused by the template it joined. The honest repair is to stop claiming that

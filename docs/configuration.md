@@ -210,6 +210,7 @@ every recorded observation agrees on, because a frame the evidence does not supp
 | Observations                     | Result                                          |
 | -------------------------------- | ----------------------------------------------- |
 | `rhost=<IP>`, `rhost=<HOSTNAME>` | `rhost=<*>`                                     |
+| `rhost=<IP>`, `rhost=<HEX>.virtua.com.br` | `rhost=<*>` — a value-text tail is dropped, not the key |
 | `<IP>,`, `<HOSTNAME>,`           | `<*>,`                                          |
 | `(<IP>)`, `(<HOSTNAME>)`         | `(<*>)`                                         |
 | `<NUM>:<NUM>`                    | `<*>` — a shape, not a frame                    |
@@ -230,6 +231,20 @@ It is deterministic and free (zero tokens). Measured over 16 corpora: PA 63.8% �
 and against sibling events before it is written, and the counters are in `pipeline.stats`
 (`frameEnriched`, `frameRefused`). It runs at the end of `parseBatch()`; `parse()` alone has no
 membership to reason from and leaves templates as Drain built them.
+
+**Evidence is one masked token vector per distinct shape.** The first version read the cluster's
+ordinary member list, which is capped at the first 32 lines that arrived, and those lines need not
+represent the cluster: Mac's 66-member `connectx` cluster held 32 `QQ[<NUM>]:` members first, so
+frame completion narrowed the program wildcard to `QQ[<*>]:` and the later `Mail[<NUM>]:` members
+were answered `null` by the template it had just written. The stage now keeps one cached masked
+token vector per distinct shape (at most 128 shapes per canonical cluster) while the line is
+parsed, so enrichment reads where the cluster actually goes without masking a member again. A
+key-frame suffix that disagrees only because one value carries word text (`rhost=<IP>` against
+`rhost=<HEX>.virtua.com.br`) is dropped instead of dropping the key. Measured at full scale on
+this commit: Mac unmatched **32 → 1**, Linux **235 → 0**, HPC **375 → 0**, OpenSSH unchanged at 1;
+all 16 scored corpora are bit-identical (GA 96.7344% / PA 90.5906% / FTA 81.7589%). The one Mac
+line left is the literal-variance outlier (`authorMacBook-Pro` against `calvisitor-…`), which is
+the stage that ships off for its benchmark cost.
 
 ### Sibling vocabulary (`layers.dataPlane.siblingVocabulary`)
 

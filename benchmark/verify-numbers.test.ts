@@ -227,6 +227,22 @@ describe('full-scale table', () => {
     expect(compareCounts(claims)).toEqual([]);
   });
 
+  it('reads a prettier-aligned table as well as the rendered one', () => {
+    // docs/evaluation.md is formatted with padded cells; the renderer emits single
+    // spaces. A gate that only accepts one of the two silently skips every row.
+    const aligned = TABLE.replace(
+      '| HDFS | 11,167,740 | 224 | 49 | 0 | 0 | 12,498 | 422 MB |',
+      '| HDFS        |     11,167,740 |     224 |        49 |      0 |          0 |  12,498 |   422 MB |',
+    ).replace(
+      '| **All** | **11,219,718** | — | — | **0** | **0** | 11,394 | — |',
+      '| **All**     | **11,219,718** | — | — | **0** | **0** | 11,394 | — |',
+    );
+    const claims = fullScaleClaims(aligned, FULL);
+    expect(claims).toHaveLength(10);
+    expect(compareCounts(claims)).toEqual([]);
+    expect(compareCounts(fullScaleTotals(aligned, FULL))).toEqual([]);
+  });
+
   it('catches a template count that drifted by one — a count is not rounded', () => {
     // The whole reason counts do not reuse the percentage comparison: 33 and 32 both
     // print as `33%`-ish one place in, and this gate must see the difference.

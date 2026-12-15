@@ -77,6 +77,30 @@ describe('frame completion', () => {
     expect(pipeline.match(KEY_FRAME_LINES[0]!)?.template).toBeDefined();
   });
 
+  it('frames on every masked shape, not the first arrival window', () => {
+    // Mac full-scale, cluster 432: 66 members, the first 32 all spell the program
+    // `QQ[10018]:`, later members spell `Mail[11203]:` for the same event. The
+    // ordinary member list is capped at 32, so frame completion saw one program
+    // shape, narrowed the wildcard to `QQ[<*>]:`, and answered `null` for the later
+    // members it had just parsed.
+    const event = (program: string, host: string, index: number): string =>
+      `Jul  3 15:47:20 ${host} ${program}[${10000 + index}]: tcp_connection_destination_perform_socket_connect ${20000 + index} connectx to 117.135.172.${(index % 250) + 1}:443@0 failed: [65] No route to host`;
+    // Two spellings of the hostname keep the program token from being the only
+    // varying position: event separation refuses to split on a discriminator when
+    // another position disagrees, so frame completion is the stage under test.
+    const host = (index: number): string =>
+      index % 2 === 0 ? 'calvisitor-10-105-160-95' : 'authorMacBook-Pro';
+    const lines = [
+      ...Array.from({ length: 36 }, (_, index) => event('QQ', host(index), index)),
+      ...Array.from({ length: 2 }, (_, index) => event('Mail', host(index), 36 + index)),
+    ];
+    const pipeline = new LogParserPipeline();
+    pipeline.parseBatch(lines);
+    for (const line of lines.slice(36)) {
+      expect(pipeline.match(line)?.template).toContain('<*>');
+    }
+  });
+
   it('survives a second batch without duplicating the frame', () => {
     const pipeline = new LogParserPipeline();
     pipeline.parseBatch(KEY_FRAME_LINES);

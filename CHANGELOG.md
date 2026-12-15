@@ -4,6 +4,26 @@
 
 ### Measured
 
+- **Frame evidence is every observed shape, not the first 32 arrivals.** Frame completion read
+  `clusterLogs`, capped at the first 32 lines of a cluster, and those lines are not
+  representative: Mac's 66-line `connectx` cluster arrived 32 `QQ[<NUM>]:` lines first, so the
+  stage narrowed the program wildcard to `QQ[<*>]:` and answered `null` for the later
+  `Mail[<NUM>]:` members its own template refused. The stage now keeps one cached masked token
+  vector per distinct shape per canonical cluster (at most 128 shapes) while parsing, and a
+  key-frame suffix that differs only by value text (a domain) drops the tail instead of the key
+  (`rhost=<IP>` + `rhost=<HEX>.virtua.com.br` → `rhost=<*>`). Full-scale unmatched falls from
+  **34,674 to 34,033** — Mac 32 → 1, Linux 235 → 0, HPC 375 → 0, OpenSSH holds at 1 — and all 16
+  scored corpora stay bit-identical at **GA 96.7344 / PA 90.5906 / PTA 81.7316 / RTA 82.0422 /
+  FTA 81.7589**; the oracle ceiling is unchanged. The single Mac line left is the literal-variance
+  outlier (`authorMacBook-Pro` against `calvisitor-…`), the documented cost of the stage that
+  ships off. Two gate defects closed with it: the full-scale table reader in `verify-numbers.ts`
+  now accepts prettier-aligned rows (it saw 1 of 13 corpora before, and the unread table hid a
+  stale Mac template count), and the full-scale table is refreshed for the four re-measured
+  corpora. Tests: `TemplateFrame.test.ts` value-text tail, `frameEnrichment.test.ts` shape-window
+  regression (red with the evidence disabled), `verify-numbers.test.ts` aligned table; core
+  **1,662 passed / 19 skipped**, core coverage **98.23 / 96.00 / 99.25 / 98.97**
+  (statements / branches / functions / lines), every package at least 95% on every dimension.
+
 - **Numbered instance names stay literal, and the hybrid clears the engine.** Run `49545018708`
   (`deepseek-chat`, commit `3d4ecab`, all 16 corpora, numbered-name switch on) reads **GA 96.7781 /
   PA 90.5875 / PTA 82.0923 / RTA 82.3555 / FTA 82.0973** at 9,783 tok/1k ($0.1495), against the

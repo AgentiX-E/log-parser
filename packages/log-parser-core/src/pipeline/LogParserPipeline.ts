@@ -391,6 +391,18 @@ export class LogParserPipeline {
    * memory for no better decision.
    */
   private readonly clusterLogs = new Map<number, string[]>();
+  /**
+   * Distinct masked shapes per cluster, with one token array each, for frame completion.
+   *
+   * `clusterLogs` is capped at the first 32 lines that arrive, which are not
+   * representative: Mac's 66-member cluster held 32 members spelling `QQ[<NUM>]:`
+   * first, so frame completion narrowed the program wildcard to `QQ[<*>]:` and the
+   * later `Mail[<NUM>]:` members it never saw were answered `null` by their own
+   * template (32 lines at full scale). Keeping one masked token array per distinct
+   * shape keeps the evidence bounded, representative and free to reuse.
+   */
+  private readonly shapeTokens = new Map<number, string[][]>();
+  private readonly shapeSignatures = new Map<number, Set<string>>();
   /** Canonical cluster id per aliased cluster id. */
   private readonly clusterAlias = new Map<number, number>();
 
@@ -644,6 +656,7 @@ export class LogParserPipeline {
     if (result.kind === 'miss' || result.widened) this.shapeRevision += 1;
 
     this.rememberMember(result.templateId, matchText);
+    this.rememberShape(result.templateId, logMessage);
 
     if (result.kind === 'match') {
       this.drainHits++;
@@ -1326,6 +1339,45 @@ export class LogParserPipeline {
     if (existing.length < MAX_MEMBERS_PER_CLUSTER) existing.push(logMessage);
   }
 
+  /**
+   * Record one line per distinct masked shape for frame completion.
+   *
+   * Bounded by the same cap as {@link clusterLogs}; a shape seen first is kept even
+   * when earlier identical lines filled the ordinary evidence list.
+   */
+  private rememberShape(clusterId: number, logMessage: string): void {
+    const canonical = this.canonicalId(clusterId);
+    const tokens = this.drain.maskedTokens(logMessage);
+    const signature = tokens.join('\u0000');
+    let shapes = this.shapeSignatures.get(canonical);
+    if (shapes === undefined) {
+      shapes = new Set();
+      this.shapeSignatures.set(canonical, shapes);
+    }
+    if (shapes.has(signature)) return;
+    let evidence = this.shapeTokens.get(canonical);
+    if (evidence === undefined) {
+      evidence = [];
+      this.shapeTokens.set(canonical, evidence);
+    }
+    if (evidence.length < MAX_MEMBERS_PER_CLUSTER * 4) {
+      shapes.add(signature);
+      evidence.push(tokens);
+    }
+  }
+
+  /** Masked-token evidence grouped under each canonical cluster id. */
+  private collectShapeEvidence(): Map<number, (readonly string[])[]> {
+    const merged = new Map<number, (readonly string[])[]>();
+    for (const [clusterId, tokens] of this.shapeTokens) {
+      const canonical = this.canonicalId(clusterId);
+      const existing = merged.get(canonical);
+      if (existing === undefined) merged.set(canonical, [...tokens]);
+      else existing.push(...tokens);
+    }
+    return merged;
+  }
+
   /** Cluster evidence, deduplicated across aliases. */
   private collectClusterEvidence(): Array<{ clusterId: number; template: string; logs: string[] }> {
     const merged = new Map<number, { template: string; logs: string[] }>();
@@ -1894,13 +1946,15 @@ export class LogParserPipeline {
 
     const shapes: EventShape[] = this.drain.shapes();
     const tokenize = (line: string): string[] => this.drain.tokenize(line);
+    const shapeEvidence = this.collectShapeEvidence();
 
     for (const candidate of this.collectClusterEvidence()) {
       const clusterId = candidate.clusterId;
       const base = this.frameBase.get(clusterId) ?? this.drain.templateOf(clusterId);
       if (base === null || base.length === 0) continue;
 
-      const members = candidate.logs.map((line) => this.drain.maskedTokens(line));
+      const members =
+        shapeEvidence.get(clusterId) ?? candidate.logs.map((line) => this.drain.maskedTokens(line));
       if (members.some((tokens) => tokens.length !== base.length)) continue;
 
       const enriched = enrichTemplateTokens(base, members, this.lexicon, {

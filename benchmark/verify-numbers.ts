@@ -345,7 +345,9 @@ export function fullScaleClaims(
   let found = 0;
   for (const verdict of verdicts) {
     const name = verdict.dataset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const row = new RegExp(`^\\| ${name} \\|(.+)\\|\\s*$`, 'm').exec(markdown);
+    // Whitespace around the name is allowed: a prettier-aligned table pads every cell,
+    // and a gate that only reads `| Name |` cannot see a single row of it.
+    const row = new RegExp(`^\\|\\s*${name}\\s*\\|(.+)\\|\\s*$`, 'm').exec(markdown);
     if (row === null) continue;
     found++;
     const cells = group(row, 1)
@@ -377,7 +379,7 @@ export function fullScaleTotals(
   markdown: string,
   verdicts: readonly FullScaleVerdict[],
 ): CountClaim[] {
-  const row = /^\| \*\*All\*\* \|(.+)\|\s*$/m.exec(markdown);
+  const row = /^\|\s*\*\*All\*\*\s*\|(.+)\|\s*$/m.exec(markdown);
   if (row === null) return [];
   const cells = group(row, 1)
     .split('|')

@@ -174,7 +174,18 @@ function keyFrame(values: readonly string[], lexicon: PlaceholderLexicon): strin
     const tail = keySuffix(remainder, lexicon);
     if (tail === null) return null;
     if (suffix === null) suffix = tail;
-    else if (suffix !== tail) return null;
+    else if (suffix !== tail) {
+      // Observations disagree about the literal after the value. A tail carrying word
+      // text is part of the value, not a closing literal of the event: Linux mixes
+      // `rhost=<IP>` with `rhost=<HEX>.virtua.com.br` and its oracle keeps `rhost=<*>`,
+      // so a domain suffix is dropped rather than taking the shared key with it. Two
+      // conflicting structural tails — `)` against `]` — share no frame at all.
+      const suffixIsText = /[A-Za-z0-9]/.test(suffix);
+      const tailIsText = /[A-Za-z0-9]/.test(tail);
+      if (suffixIsText && !tailIsText) suffix = tail;
+      else if (!suffixIsText && tailIsText) continue;
+      else return null;
+    }
   }
 
   return `${frame}<*>${suffix ?? ''}`;
