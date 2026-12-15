@@ -13,6 +13,17 @@
   bit-identical and `engine+oracle-no-narrowing` reproduces the previous ceiling exactly. A
   streaming line that does not fit the narrowed template withdraws it onto the widened one.
 
+- **Complete-evidence narrowing regressed the real model and ships off.** The opt-in run on
+  `e502229` (`deepseek-chat`, all 16 corpora) reads **GA 96.7469 / PA 89.7156 / FTA 79.7623**
+  with narrowing against **GA 96.7906 / PA 90.5375 / FTA 81.9087** without it; Hadoop −6.0,
+  Spark −6.1, Zookeeper −6.2, Mac −4.8 and Linux −4.3 FTA. Raw answers (`inspect-wrong`, run
+  `49543570204`) show the model narrowing `attempt_<NUM>_<NUM>_m_<NUM>_<NUM>: Committed`
+  (30 Spark lines) and `Server environment:java.vendor=Oracle Corporation`, which the annotation
+  masks `<*>`; complete evidence proves constancy across a cluster's lines, not that the position
+  is semantic text. Default `controlPlane.narrowOnCompleteEvidence` is now `false`; the oracle
+  ceiling ships at 85.62 / 91.14 / 97.39 and the opt-in system `engine+oracle+narrowing` keeps
+  the rejected experiment's 87.13 / 91.67 / 97.55 measured in CI.
+
 - **A keyed bracket frame is a typed switch, not a value.** Mac writes
   `platformWoWEnable: WWEN[disable]` / `WWEN[enable]` and the annotation keeps the frame literal,
   but `claimDiscriminator` refuses every keyed position. A keyed vocabulary where every spelling
@@ -101,7 +112,7 @@
   digit-bearing literal because the masker declines some numbers (`v2.`, `16K`), so a model
   answer could turn Thunderbird's `via eth1` into `via <*>` (16 DHCP rows), flatten
   `sda1 sda2 sda3 sda4` into `<*> <*> <*> <*>` and erase `vesafb0`. A lowercase word followed by
-  digits (`NUMBERED_NAME`) is excluded from the digit licence unless the masking chain itself
+  one trailing digit (`NUMBERED_NAME`) is excluded from the digit licence unless the masking chain itself
   reads it as a value; switch `controlPlane.numberedNamesAreLiterals` (default `true`), tests in
   `perClusterAdoption.test.ts` and `tuning.test.ts`, deterministic engine and oracle ceiling
   bit-identical. Hybrid ablation `engine+llm-no-numbered-names` prices the change.

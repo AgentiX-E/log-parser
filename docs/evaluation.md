@@ -284,12 +284,16 @@ pnpm verify:ceiling        # fails when a perfect answer scores below no answer
 
 | System                      |   GA |   PA |  PTA |      FTA | tokens |
 | --------------------------- | ---: | ---: | ---: | -------: | -----: |
-| log-parser (Drain only)     | 96.7 | 90.6 | 81.7 |     81.8 |      0 |
-| log-parser (hybrid, oracle) | 97.6 | 91.7 | 87.8 | **87.1** |      0 |
+| log-parser (Drain only)                 | 96.7 | 90.6 | 81.7 |     81.8 |      0 |
+| log-parser (hybrid, oracle)             | 97.4 | 91.1 | 86.3 | **85.6** |      0 |
+| log-parser (hybrid, oracle, narrowing)* | 97.5 | 91.7 | 87.8 | **87.1** |      0 |
+
+\* Opt-in: `controlPlane.narrowOnCompleteEvidence` ships off because it costs a real model
+2.15pp FTA (see "Complete evidence narrows only the oracle" below).
 
 The rows are zero-token, so the measurement runs on every push and costs nothing. What it
-buys is a bound no real run can give you: **87.1% is what this control plane can reach, and
-81.8% is what it reaches with no model at all.** A model-driven run that lands between them
+buys is a bound no real run can give you: **85.6% is what this control plane can reach with
+the shipped switches, and 81.8% is what it reaches with no model at all.** A model-driven run that lands between them
 is limited by its model; a run that lands _below_ the engine is limited by the pipeline, and
 that is a defect no prompt can fix.
 
@@ -349,28 +353,29 @@ PA +0.09pp, FTA +0.03pp** (Mac GA 83.0 → 84.4, PA 77.2 → 78.6, FTA 67.2 → 
 bit-identical. A keyed position remains refused unless the switch
 `eventSeparation.keyedBracketFrame` is on; ablation `engine-no-keyed-bracket-frame` reproduces
 the previous engine exactly (96.6469 / 90.5031 / 81.7276), and the oracle ceiling moves to
-**85.62% FTA / 91.14% PA / 97.39% GA** (PTA 86.27, RTA 85.10), and complete-evidence
-narrowing moved it to **87.13% FTA / 91.67% PA / 97.55% GA** (PTA 87.81, RTA 86.59).
+**85.62% FTA / 91.14% PA / 97.39% GA** (PTA 86.27, RTA 85.10). Complete-evidence narrowing
+moves the opt-in ceiling to **87.13% FTA / 91.67% PA / 97.55% GA** (PTA 87.81, RTA 86.59), but
+ships off by default.
 
-### Complete evidence lets a model narrow a template
+### Complete evidence narrows only the oracle
 
 Adoption has only widened since doc 24 because a bounded sample can prove a literal _appears_
 and never that it _always_ appears. There is one evidence set that is not a sample: when every
 line the cluster holds was seen and recorded, "every line carries this literal" is a fact.
-`selectAdoptionTargets` now accepts a narrower template for a sampled cluster when the evidence
-is complete and every member matches it, provided the proposal erases no literal segment — the
-literal gate still governs widening, so completeness never turns a word into a value. The
-measured case is a masked value the annotation keeps as text: `Logging to <HOSTNAME> is not
-defined` narrowed to `Logging to http.requests.mapreduce is not defined` on Mac/Hadoop. A later
-streaming line that does not fit the narrowed template withdraws it onto the widened one, so
-the parser never reports a template that denies its own member.
+`selectAdoptionTargets` accepts a narrower template for a sampled cluster when the evidence
+is complete and every member matches it, provided the proposal erases no literal segment; a later
+streaming line that does not fit the narrowed template withdraws it onto the widened one.
 
 Over 16 corpora the oracle ceiling moves **85.62% → 87.13% FTA / 91.14% → 91.67% PA /
-97.39% → 97.55% GA** (PTA 86.27 → 87.81, RTA 85.10 → 86.59), the largest controlled-path gain
-since the ceiling gate was added, at zero tokens. Ablation `engine+oracle-no-narrowing`
-reproduces the previous ceiling exactly (85.62 / 91.14 / 97.39), the deterministic engine is
-bit-identical, and the switch is `controlPlane.narrowOnCompleteEvidence`. Whether a real model
-uses the new direction is measured separately by the hybrid readbacks.
+97.39% → 97.55% GA** (PTA 86.27 → 87.81, RTA 85.10 → 86.59), at zero tokens. The same run with
+a real model reverses: `deepseek-chat` reads **81.91% FTA without narrowing and 79.76% with it**
+(−2.15pp, Hadoop −6.0, Spark −6.1, Zookeeper −6.2, Mac −4.8, Linux −4.3), because the model
+narrows **variable positions** into literals — `attempt_<NUM>_<NUM>_m_<NUM>_<NUM>: Committed`
+(30 Spark lines), `Server environment:java.vendor=Oracle Corporation` — which the annotation
+masks as `<*>`. Complete evidence proves constancy across a cluster's lines, not that a position
+is semantic text, so `controlPlane.narrowOnCompleteEvidence` defaults to **false**. The rejected
+experiment stays measurable as opt-in `engine+oracle+narrowing` / `engine+llm+narrowing`, and
+`engine+oracle-no-narrowing` / `engine+llm-no-narrowing` reproduce the shipped default.
 
 ### The same model on all sixteen, and the noise floor under it
 
@@ -546,8 +551,9 @@ so `engine+oracle` moves from 89.64 to **85.45% FTA / 90.79% PA / 97.04% GA** (P
 more to 85.31% FTA / 90.77% PA / 97.02% GA; the digit-name vocabulary below then added HPC's
 91 lines and the bound reads **85.59% FTA / 91.06% PA / 97.30% GA** (PTA 86.24, RTA 85.06), and
 the keyed bracket-frame rule added Mac's 28 lines for **85.62% FTA / 91.14% PA / 97.39% GA**
-(PTA 86.27, RTA 85.10), and complete-evidence narrowing then lifted the bound to **87.13% FTA /
-91.67% PA / 97.55% GA** (PTA 87.81, RTA 86.59).
+(PTA 86.27, RTA 85.10). Complete-evidence narrowing lifts that bound to **87.13% FTA / 91.67% PA /
+97.55% GA** (PTA 87.81, RTA 86.59) only when its opt-in switch is on; it ships off after a
+2.15pp regression on a real model.
 `pnpm verify:ceiling` still holds on all sixteen corpora on all five metrics.
 
 ## Ablation

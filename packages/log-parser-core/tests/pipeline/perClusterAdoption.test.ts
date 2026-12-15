@@ -242,6 +242,20 @@ describe('LogParserPipeline — per-cluster adoption', () => {
     expect(pipeline.match(lines[0]!)?.abstractTemplate).toBe('probe of vesafb0');
   });
 
+  it('still licenses a multi-digit identifier as a value', async () => {
+    // HPC's `storage1231` is annotated `<*>`; a numbered instance ends in one
+    // digit (`eth1`, `sda1`, `vesafb0`), so a multi-digit stem stays a value.
+    const line = 'ClusterFileSystem: There is no server for ServerFileSystem domain storage1231';
+    const answer = 'ClusterFileSystem: There is no server for ServerFileSystem domain <*>';
+    const lines = Array.from({ length: 6 }, () => line);
+    const pipeline = buildPipeline(answer, 0.9);
+    pipeline.parseBatch(lines);
+    await pipeline.flush();
+
+    expect(pipeline.stats.adoptedClusters).toBe(1);
+    expect(pipeline.match(line)?.abstractTemplate).toBe(answer);
+  });
+
   it('licenses a numbered name again when the switch is off', async () => {
     const lines = Array.from({ length: 6 }, () => 'connection established via interface eth1');
     const pipeline = new LogParserPipeline({

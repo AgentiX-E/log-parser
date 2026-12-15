@@ -78,13 +78,15 @@ const MIN_DISCRIMINATOR_MEMBERS = 3;
 const DIGIT_NAME = /^[A-Za-z][\w.-]*\d[\w.-]*$/;
 
 /**
- * A lowercase word followed by digits: a numbered instance name, not a measurement.
+ * A lowercase word followed by one digit: a numbered interface or device name.
  *
  * `eth1`, `sda1` and `vesafb0` are names the interface and device own; the annotation
  * keeps them literal. The digit licence in {@link maskerTreatsAsValue} exists for
- * numbers the masker declines (`v2.`, `16K`), not for these names.
+ * numbers the masker declines (`v2.`, `16K`), not for these names. A multi-digit
+ * stem (`storage1231`, which HPC's annotation masks as `<*>`) is a value, not a
+ * numbered instance, so the rule stays at one trailing digit.
  */
-const NUMBERED_NAME = /^[a-z]+\d+$/;
+const NUMBERED_NAME = /^[a-z]+\d$/;
 
 /**
  * A word with a bracketed frame around its variant: `WWEN[disable]`, `WWEN[enable]`.
