@@ -108,7 +108,7 @@ numbers this project compares itself to, and the reason each one is admissible:
 | UniParser                      | WWW'22  | Loghub-2k  | 71.6%     | 73.0%     | 31.7%     | LILAC Table 3          |
 | LogPPT                         | ICSE'23 | Loghub-2k  | 61.2%     | 73.6%     | 47.8%     | LILAC Table 3          |
 | LILAC                          | FSE'24  | Loghub-2k  | 92.7%     | 84.2%     | 81.0%     | LILAC Table 3          |
-| **log-parser (deterministic)** | —       | 16 corpora | **96.6%** | **90.5%** | **81.7%** | this harness, 0 tokens |
+| **log-parser (deterministic)** | —       | 16 corpora | **96.7%** | **90.6%** | **81.8%** | this harness, 0 tokens |
 
 > **A note on 0.1pp, kept for the record.** An earlier baseline read 67.4% of macro FTA where the
 > reading before it said 67.5%. The cause was abstraction: it used to rewrite _any_
@@ -284,12 +284,12 @@ pnpm verify:ceiling        # fails when a perfect answer scores below no answer
 
 | System                      |   GA |   PA |  PTA |      FTA | tokens |
 | --------------------------- | ---: | ---: | ---: | -------: | -----: |
-| log-parser (Drain only)     | 96.6 | 90.5 | 81.7 |     81.7 |      0 |
-| log-parser (hybrid, oracle) | 97.3 | 91.1 | 86.2 | **85.6** |      0 |
+| log-parser (Drain only)     | 96.7 | 90.6 | 81.7 |     81.8 |      0 |
+| log-parser (hybrid, oracle) | 97.4 | 91.1 | 86.3 | **85.6** |      0 |
 
 The rows are zero-token, so the measurement runs on every push and costs nothing. What it
 buys is a bound no real run can give you: **85.6% is what this control plane can reach, and
-81.7% is what it reaches with no model at all.** A model-driven run that lands between them
+81.8% is what it reaches with no model at all.** A model-driven run that lands between them
 is limited by its model; a run that lands _below_ the engine is limited by the pipeline, and
 that is a defect no prompt can fix.
 
@@ -329,8 +329,27 @@ while every alternative still needs `MIN_DISCRIMINATOR_OUTLIER` (two) sightings.
 "a letter and a digit anywhere" also admitted quantities and cost Zookeeper 2.9pp of FTA on
 `10000ms` / `20000ms`; digit-led tokens are refused, and the measured row is **GA +0.28pp,
 PA +0.28pp, FTA +0.29pp** (HPC GA 95.1 → 99.6, PA 94.4 → 99.0, FTA 78.7 → 83.3) with fifteen
-corpora bit-identical. Ablation: `engine-no-digit-vocabulary` reproduces the previous engine
-exactly (96.3625 / 90.2187 / 81.4395), and the switch is `eventSeparation.digitVocabulary`.
+corpora bit-identical. Ablation: `engine-no-digit-vocabulary` holds the keyed bracket frame at
+its default and differs from the engine only in digit names (96.45 / 90.31 / 81.47; the delta is
+the same +0.28 / +0.28 / +0.29), and the switch is `eventSeparation.digitVocabulary`.
+
+### A keyed bracket frame is a typed switch
+
+Mac writes `AirPort_Brcm43xx::platformWoWEnable: WWEN[disable]` and `… WWEN[enable]`, and the
+annotation keeps the spelling literal: `ARPT: <*>: <*>::platformWoWEnable: WWEN[disable]`.
+`claimDiscriminator` refuses a keyed position because a literal that belongs to a key is a value
+(`EventType: <*>`), so the whole 28-line family kept `platformWoWEnable: <*>` and lost both GA
+and PA. The exemption is the frame: a vocabulary where **every** spelling is a letter-led word
+followed by a `[`…`]` frame is a typed switch the log says out loud, not an opaque value. Every
+other gate still applies — the closed position must be unique, the majority needs
+`MIN_DISCRIMINATOR_MEMBERS` members, and every alternative needs two sightings. A keyed
+plain-word vocabulary (`EventType: CONTAINER_START|CONTAINER_STOP`) and a mixed pair
+(`WWEN[disable]` / `WWEN_off`) are both refused. Measured over 16 corpora: **GA +0.09pp,
+PA +0.09pp, FTA +0.03pp** (Mac GA 83.0 → 84.4, PA 77.2 → 78.6, FTA 67.2 → 67.7), fifteen corpora
+bit-identical. A keyed position remains refused unless the switch
+`eventSeparation.keyedBracketFrame` is on; ablation `engine-no-keyed-bracket-frame` reproduces
+the previous engine exactly (96.6469 / 90.5031 / 81.7276), and the oracle ceiling moves to
+**85.62% FTA / 91.14% PA / 97.39% GA** (PTA 86.27, RTA 85.10).
 
 ### The same model on all sixteen, and the noise floor under it
 
@@ -340,7 +359,7 @@ template-review stage it reads:
 
 | System                   |   GA |   PA |  PTA |  RTA |  **FTA** | tok/1k |    $/1k |
 | ------------------------ | ---: | ---: | ---: | ---: | -------: | -----: | ------: |
-| Drain only (engine)      | 96.6 | 90.5 | 81.7 | 82.0 | **81.7** |      0 |       0 |
+| Drain only (engine)      | 96.7 | 90.6 | 81.7 | 82.0 | **81.8** |      0 |       0 |
 | hybrid (`deepseek-chat`) | 96.7 | 90.4 | 81.9 | 82.1 | **81.9** |  9,624 | 0.00460 |
 | hybrid (oracle)          | 97.3 | 91.1 | 86.2 | 85.1 | **85.6** |      0 |       0 |
 
@@ -504,7 +523,9 @@ oracle also widens `true`/`false` (HealthApp) and `root` (Thunderbird), which th
 so `engine+oracle` moves from 89.64 to **85.45% FTA / 90.79% PA / 97.04% GA** (PTA 86.31, RTA
 84.70). Applying the same literal gate to _unsampled_ clusters (Thunderbird only) moved it once
 more to 85.31% FTA / 90.77% PA / 97.02% GA; the digit-name vocabulary below then added HPC's
-91 lines and the bound reads **85.59% FTA / 91.06% PA / 97.30% GA** (PTA 86.24, RTA 85.06).
+91 lines and the bound reads **85.59% FTA / 91.06% PA / 97.30% GA** (PTA 86.24, RTA 85.06), and
+the keyed bracket-frame rule added Mac's 28 lines for **85.62% FTA / 91.14% PA / 97.39% GA**
+(PTA 86.27, RTA 85.10).
 `pnpm verify:ceiling` still holds on all sixteen corpora on all five metrics.
 
 ## Ablation

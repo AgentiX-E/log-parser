@@ -146,6 +146,66 @@ describe('LogParserPipeline — event separation', () => {
     expect(run.match(line('ee0'))?.abstractTemplate).toContain('interface <*>');
   });
 
+  it('separates a keyed vocabulary when every spelling is a bracket frame', () => {
+    // Mac's WoW switch: the key names the field and the value is a typed frame
+    // `WWEN[disable]` / `WWEN[enable]`; the annotation keeps the spelling literal.
+    const line = (mode: string): string =>
+      `ARPT: 620702.879952: AirPort_Brcm43xx::platformWoWEnable: WWEN[${mode}]`;
+    const lines = [
+      ...Array.from({ length: 6 }, () => line('disable')),
+      ...Array.from({ length: 6 }, () => line('enable')),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(1);
+    expect(run.match(line('disable'))?.abstractTemplate).toContain('WWEN[disable]');
+    expect(run.match(line('enable'))?.abstractTemplate).toContain('WWEN[enable]');
+  });
+
+  it('refuses a keyed plain-word vocabulary of two spellings', () => {
+    const line = (kind: string): string => `event EventType: ${kind} channel alpha beta gamma`;
+    const lines = [
+      ...Array.from({ length: 6 }, () => line('CONTAINER_START')),
+      ...Array.from({ length: 6 }, () => line('CONTAINER_STOP')),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(0);
+    expect(run.match(line('CONTAINER_START'))?.abstractTemplate).toContain('EventType: <*>');
+  });
+
+  it('refuses a keyed vocabulary where only one spelling is a bracket frame', () => {
+    const line = (kind: string): string =>
+      `ARPT: 620702.879952: AirPort_Brcm43xx::platformWoWEnable: ${kind}`;
+    const lines = [
+      ...Array.from({ length: 6 }, () => line('WWEN[disable]')),
+      ...Array.from({ length: 6 }, () => line('WWEN_off')),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(0);
+  });
+
+  it('can switch the keyed bracket frame off, which is how its gain is priced', () => {
+    const line = (mode: string): string =>
+      `ARPT: 620702.879952: AirPort_Brcm43xx::platformWoWEnable: WWEN[${mode}]`;
+    const lines = [
+      ...Array.from({ length: 6 }, () => line('disable')),
+      ...Array.from({ length: 6 }, () => line('enable')),
+    ];
+    const run = new LogParserPipeline({
+      drain: { simTh: 0.7, depth: 4, maxChildren: 100 },
+      layers: { dataPlane: { eventSeparation: { enabled: true, keyedBracketFrame: false } } },
+    });
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(0);
+    expect(run.match(line('disable'))?.abstractTemplate).toContain('<*>');
+  });
+
   it('keeps the floor for digit-leading quantities below the minority floor', () => {
     // The Zookeeper shape: `10000ms` and `20000ms` are measurements, not names.
     const line = (ms: number): string => `Expiring session 0x1, timeout of ${ms}ms exceeded`;

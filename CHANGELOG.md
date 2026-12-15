@@ -4,6 +4,16 @@
 
 ### Measured
 
+- **A keyed bracket frame is a typed switch, not a value.** Mac writes
+  `platformWoWEnable: WWEN[disable]` / `WWEN[enable]` and the annotation keeps the frame literal,
+  but `claimDiscriminator` refuses every keyed position. A keyed vocabulary where every spelling
+  is a letter-led word inside a `[`…`]` frame is now read as text; plain-word keyed values
+  (`EventType: CONTAINER_START|CONTAINER_STOP`) and mixed pairs stay `<*>`. All sixteen corpora:
+  **GA 96.6469 → 96.7344, PA 90.5031 → 90.5906, FTA 81.7276 → 81.7589** (PTA 81.7063 → 81.7316,
+  RTA 82.0055 → 82.0422), Mac GA 83.0 → 84.4, PA 77.2 → 78.6, FTA 67.2 → 67.7, fifteen corpora
+  bit-identical; oracle ceiling **85.62% FTA / 91.14% PA / 97.39% GA** (PTA 86.27, RTA 85.10).
+  `engine-no-keyed-bracket-frame` reproduces the previous engine exactly.
+
 - **Hybrid refreshed on the digit-name engine.** Run `49472036529` (`deepseek-chat`, commit
   `505d998`, all sixteen corpora) reads **GA 96.7031 / PA 90.4469 / PTA 81.8803 / RTA 82.1048 /
   FTA 81.8662** at 9,624.5 tok/1k and $0.1471, against the engine's 96.6469 / 90.5031 / 81.7063 /
@@ -77,6 +87,14 @@
   measurable accuracy change.
 
 ### Fixed
+
+- **A keyed bracket-frame vocabulary was read as a value.** `platformWoWEnable: WWEN[disable|enable]`
+  lost 28 Mac lines their literal (GA/PA +1.4pp, FTA +0.5pp on that corpus) because a keyed
+  position is always refused. `claimDiscriminator` now exempts a keyed position whose every
+  spelling matches `^[A-Za-z][\w.-]*\[[\w.-]+\]$`; switch
+  `eventSeparation.keyedBracketFrame`, tests four in `eventSeparation.test.ts` (separate keyed
+  bracket frames, refuse a two-spelling keyed plain-word vocabulary, refuse a mixed pair, switch
+  off).
 
 - **A closed vocabulary of digit-bearing names was read as a value distribution.** `ee0`, `alt0`
   and `scip0` are network interfaces HPC reports one event per; the rare interface has two lines

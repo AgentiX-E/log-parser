@@ -213,6 +213,16 @@ export interface PipelineLayerConfig {
        * keeps the floor. `engine-no-digit-vocabulary` is this off.
        */
       readonly digitVocabulary: boolean;
+      /**
+       * Read a keyed vocabulary as text when every spelling is a bracket frame.
+       *
+       * Mac writes `platformWoWEnable: WWEN[disable]` and `… WWEN[enable]`, and the
+       * annotation keeps the frame literal. A keyed position is refused as a value unless
+       * every spelling is a word followed by a `[`…`]` frame, which is the log saying the
+       * field is a typed switch rather than an opaque value. `engine-no-keyed-bracket-frame`
+       * is this off.
+       */
+      readonly keyedBracketFrame: boolean;
     };
     /**
      * Merge the clusters one event was split into by rendered width.
@@ -425,6 +435,7 @@ export function defaultPipelineConfig(): PipelineLayerConfig {
         witnessLiteral: true,
         wordVocabulary: true,
         digitVocabulary: true,
+        keyedBracketFrame: true,
       },
       // On by default: without it an event the annotation writes with one greedy
       // wildcard is split once per rendered width, and grouping accuracy — the metric the

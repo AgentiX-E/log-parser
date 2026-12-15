@@ -78,6 +78,15 @@ const MIN_DISCRIMINATOR_MEMBERS = 3;
 const DIGIT_NAME = /^[A-Za-z][\w.-]*\d[\w.-]*$/;
 
 /**
+ * A word with a bracketed frame around its variant: `WWEN[disable]`, `WWEN[enable]`.
+ *
+ * Mac writes the WoW switch as `platformWoWEnable: WWEN[disable|enable]` and the
+ * annotation keeps the frame literal. A keyed position is normally a value, but a
+ * vocabulary where every spelling is a typed frame names the switch, not a measurement.
+ */
+const KEYED_BRACKET_FRAME = /^[A-Za-z][\w.-]*\[[\w.-]+\]$/;
+
+/**
  * Sightings a spelling needs when the floor is waived, because the majority spelling is
  * literal text another event keeps at the same position.
  *
@@ -1545,7 +1554,16 @@ export class LogParserPipeline {
     // annotation writes `EventType: <*>`, not `EventType: CONTAINER_REMOTE_LAUNCH`.
     // Syntax has no key, which is why `"GET` stays and `EventType:`'s value does not.
     const before = rows[0]![position - 1];
-    if (before !== undefined && /[:=]$/.test(before)) return undefined;
+    const keyed = before !== undefined && /[:=]$/.test(before);
+    // A keyed position is a value unless every spelling is a typed bracket frame: Mac's
+    // `platformWoWEnable: WWEN[disable|enable]` keeps the frame literal in the
+    // annotation, and refusing it cost 28 lines their text (GA/PA +1.4pp, FTA +0.5pp on
+    // Mac, no other corpus moved).
+    const keyedFrame =
+      keyed &&
+      this.config.dataPlane.eventSeparation.keyedBracketFrame &&
+      tokens.every((token) => KEYED_BRACKET_FRAME.test(token));
+    if (keyed && !keyedFrame) return undefined;
     // Every value must repeat, not just the majority one. Dropping this floor was
     // measured: Windows +3.3 and Proxifier +7.5, but OpenSSH −4.1, Zookeeper −2.8,
     // Linux −1.8, Thunderbird −1.4 and Hadoop −1.2 for +0.2pp of macro FTA, because a

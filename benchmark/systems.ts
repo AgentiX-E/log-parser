@@ -234,6 +234,7 @@ export interface SystemOptions {
     readonly witnessLiteral?: boolean;
     readonly wordVocabulary?: boolean;
     readonly digitVocabulary?: boolean;
+    readonly keyedBracketFrame?: boolean;
   };
   /**
    * Whether a quantity's unit is read as part of its value.
@@ -422,6 +423,7 @@ export const SYSTEM_IDS = [
   'engine-no-bracket-frame',
   'engine-no-word-vocabulary',
   'engine-no-digit-vocabulary',
+  'engine-no-keyed-bracket-frame',
   'engine+literal-variance',
   'engine+llm',
   'engine+oracle',
@@ -683,6 +685,22 @@ export function buildSystems(
             {
               ...options,
               eventSeparation: { ...options.eventSeparation, digitVocabulary: false },
+            },
+          ),
+        );
+        break;
+      case 'engine-no-keyed-bracket-frame':
+        // The keyed bracket-frame ablation: a keyed vocabulary of typed frames is refused
+        // as a value again, so Mac's `platformWoWEnable: WWEN[...]` keeps `<*>`.
+        systems.push(
+          engineSystem(
+            'engine-no-keyed-bracket-frame',
+            'log-parser (no keyed bracket frame)',
+            'deterministic',
+            FULL_SWITCHES,
+            {
+              ...options,
+              eventSeparation: { ...options.eventSeparation, keyedBracketFrame: false },
             },
           ),
         );
