@@ -20,7 +20,7 @@ export interface ControlSwitches {
   readonly partitioningMethod: 'dbscan' | 'single';
   readonly samplingMethod: 'entropy-dpp' | 'random';
   readonly selfReflection: boolean;
-  /** Allow narrowing on complete evidence. Off only for the ablation. */
+  /** Allow narrowing on complete evidence. Off by default: it regressed the real model. */
   readonly narrowOnCompleteEvidence?: boolean;
   /** Read numbered names (`eth1`, `sda1`) as literals rather than values. */
   readonly numberedNamesAreLiterals?: boolean;
@@ -47,7 +47,7 @@ export const FULL_SWITCHES: ControlSwitches = {
   partitioningMethod: 'dbscan',
   samplingMethod: 'entropy-dpp',
   selfReflection: true,
-  narrowOnCompleteEvidence: true,
+  narrowOnCompleteEvidence: false,
   numberedNamesAreLiterals: true,
 };
 
@@ -75,7 +75,7 @@ export function controlPlaneLayers(
     // LLM call and keeps the event identity, so every measured system uses it.
     looseMatchPolicy: 'adopt',
     selfReflection: { enabled: switches.selfReflection, maxIterations: 3 },
-    narrowOnCompleteEvidence: switches.narrowOnCompleteEvidence ?? true,
+    narrowOnCompleteEvidence: switches.narrowOnCompleteEvidence ?? false,
     numberedNamesAreLiterals: switches.numberedNamesAreLiterals ?? true,
     batch: {
       maxSize: 50,

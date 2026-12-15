@@ -15,7 +15,13 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { LogParserPipeline, type BenchmarkSystem } from '@agentix-e/log-parser-core';
+import {
+  LogParserPipeline,
+  defaultPipelineConfig,
+  controlPlaneLayers,
+  FULL_SWITCHES,
+  type BenchmarkSystem,
+} from '@agentix-e/log-parser-core';
 
 import { DEFAULT_TUNING } from '@agentix-e/log-parser-core';
 import { abstractOf, buildSystems, SWEEPS } from './systems.js';
@@ -59,6 +65,13 @@ describe('the benchmarked engine is the shipped engine', () => {
     const builder = only(['engine']);
     const result = await builder.run(CORPUS);
     expect(result.templates).toEqual(productTemplates());
+  });
+
+  it('builds the hybrid control plane from the shipped default configuration', () => {
+    // The hybrid row is the product's control plane with a provider attached. If the
+    // benchmark built its own copy of these switches, a default change would move the
+    // product without moving the measurement (or the reverse) with nothing failing.
+    expect(controlPlaneLayers(FULL_SWITCHES)).toEqual(defaultPipelineConfig().controlPlane);
   });
 
   it('is what a leaderboard row claims: deterministic, and no model', async () => {

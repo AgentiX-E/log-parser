@@ -62,7 +62,7 @@ class FixedTemplateProvider implements ILLMProvider, IBatchLLMProvider {
 const A_LINES = Array.from({ length: 6 }, (_unused, index) => `disk read ${index} bytes from sda`);
 const B_LINES = Array.from({ length: 6 }, (_unused, index) => `disk read ${index} bytes from sdb`);
 
-function buildPipeline(template: string, simTh = 0.9): LogParserPipeline {
+function buildPipeline(template: string, simTh = 0.9, narrow = false): LogParserPipeline {
   return new LogParserPipeline({
     llmProvider: new FixedTemplateProvider(template),
     // A high similarity threshold keeps the two shapes in *separate* clusters;
@@ -71,6 +71,9 @@ function buildPipeline(template: string, simTh = 0.9): LogParserPipeline {
     layers: {
       controlPlane: {
         enabled: true,
+        // Default off, matching the product: the tests that price the opt-in
+        // mechanism turn it on explicitly.
+        narrowOnCompleteEvidence: narrow,
         // One partition for every miss: the worst case for adoption, and the case
         // DBSCAN produced whenever two shapes shared most of their literals.
         partitioning: { method: 'single', keepNoiseAsSingletons: true },
@@ -303,7 +306,7 @@ describe('LogParserPipeline — per-cluster adoption', () => {
     // template that names it describes all of them.
     const line = 'Logging to http.requests.mapreduce is not defined';
     const lines = Array.from({ length: 6 }, () => line);
-    const pipeline = buildPipeline(line);
+    const pipeline = buildPipeline(line, 0.9, true);
     pipeline.parseBatch(lines);
     await pipeline.flush();
 
@@ -311,12 +314,41 @@ describe('LogParserPipeline — per-cluster adoption', () => {
     expect(pipeline.match(line)?.abstractTemplate).toBe(line);
   });
 
+  it("refuses the model's structured-ID narrowing under the shipped default", async () => {
+    // Spark: the model answers `attempt_<NUM>_<NUM>_m_<NUM>_<NUM>: Committed` for a
+    // cluster whose engine template is `<COMPOSITE_ID>: Committed`. Every member
+    // matches it and the evidence is complete, so the opt-in switch accepts it — and
+    // the annotation masks the whole attempt id as `<*>`, costing 30 Spark lines.
+    // That is why complete-evidence narrowing ships off.
+    const line = 'attempt_201706092018_0024_m_000004_1026: Committed';
+    const answer = 'attempt_<NUM>_<NUM>_m_<NUM>_<NUM>: Committed';
+    const lines = Array.from({ length: 6 }, () => line);
+    const pipeline = buildPipeline(answer, 0.9);
+    pipeline.parseBatch(lines);
+    await pipeline.flush();
+
+    expect(pipeline.stats.adoptedClusters).toBe(0);
+    expect(pipeline.match(line)?.abstractTemplate).toBe('<*>: Committed');
+  });
+
+  it('admits that narrowing only when the opt-in switch is turned on', async () => {
+    const line = 'attempt_201706092018_0024_m_000004_1026: Committed';
+    const answer = 'attempt_<NUM>_<NUM>_m_<NUM>_<NUM>: Committed';
+    const lines = Array.from({ length: 6 }, () => line);
+    const pipeline = buildPipeline(answer, 0.9, true);
+    pipeline.parseBatch(lines);
+    await pipeline.flush();
+
+    expect(pipeline.stats.adoptedClusters).toBe(1);
+    expect(pipeline.match(line)?.abstractTemplate).toBe('attempt_<*>_<*>_m_<*>_<*>: Committed');
+  });
+
   it('refuses that narrowing when a member spells the value differently', async () => {
     const lines = [
       ...Array.from({ length: 5 }, () => 'Logging to http.requests.mapreduce is not defined'),
       'Logging to other.host.example is not defined',
     ];
-    const pipeline = buildPipeline('Logging to http.requests.mapreduce is not defined', 0.7);
+    const pipeline = buildPipeline('Logging to http.requests.mapreduce is not defined', 0.7, true);
     pipeline.parseBatch(lines);
     await pipeline.flush();
 
@@ -356,7 +388,7 @@ describe('LogParserPipeline — per-cluster adoption', () => {
     // the pipeline itself parsed.
     const line = 'Logging to http.requests.mapreduce is not defined';
     const lines = Array.from({ length: 6 }, () => line);
-    const pipeline = buildPipeline(line, 0.7);
+    const pipeline = buildPipeline(line, 0.7, true);
     pipeline.parseBatch(lines);
     await pipeline.flush();
     expect(pipeline.match(line)?.abstractTemplate).toBe(line);

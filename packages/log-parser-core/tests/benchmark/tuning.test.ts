@@ -34,10 +34,14 @@ describe('controlPlaneLayers', () => {
     expect(layers.looseMatchPolicy).toBe('adopt');
   });
 
-  it('carries complete-evidence narrowing through a switch', () => {
-    expect(controlPlaneLayers().narrowOnCompleteEvidence).toBe(true);
+  it('carries complete-evidence narrowing through a switch, off by default', () => {
+    expect(controlPlaneLayers().narrowOnCompleteEvidence).toBe(false);
     expect(
-      controlPlaneLayers({ ...FULL_SWITCHES, narrowOnCompleteEvidence: false })
+      controlPlaneLayers({ ...FULL_SWITCHES, narrowOnCompleteEvidence: true })
+        .narrowOnCompleteEvidence,
+    ).toBe(true);
+    expect(
+      controlPlaneLayers({ ...FULL_SWITCHES, narrowOnCompleteEvidence: undefined })
         .narrowOnCompleteEvidence,
     ).toBe(false);
   });

@@ -448,6 +448,8 @@ export const SYSTEM_IDS = [
   'engine+oracle',
   'engine+oracle-no-narrowing',
   'engine+llm-no-narrowing',
+  'engine+oracle+narrowing',
+  'engine+llm+narrowing',
   'engine+llm-no-numbered-names',
 ] as const;
 
@@ -832,6 +834,39 @@ export function buildSystems(
             'hybrid',
             FULL_SWITCHES,
             { ...options, narrowOnCompleteEvidence: false },
+          ),
+        );
+        break;
+      case 'engine+oracle+narrowing':
+        // The opt-in narrowing ceiling: complete evidence may restore a literal the
+        // annotation keeps. It gains +1.51pp on the oracle (the answer is ground truth)
+        // but costs the real model 2.15pp, so it is a measured experiment, not a default.
+        systems.push(
+          engineSystem(
+            'engine+oracle+narrowing',
+            'log-parser (hybrid, oracle, narrowing)',
+            'hybrid',
+            FULL_SWITCHES,
+            {
+              ...options,
+              narrowOnCompleteEvidence: true,
+              providerFor: (corpus) => new OracleProvider(corpus),
+            },
+          ),
+        );
+        break;
+      case 'engine+llm+narrowing':
+        if (!options.provider)
+          throw new Error(
+            'engine+llm+narrowing requires DEEPSEEK_API_KEY or LOG_PARSER_BENCH_LLM_API_KEY',
+          );
+        systems.push(
+          engineSystem(
+            'engine+llm+narrowing',
+            'log-parser (hybrid, narrowing)',
+            'hybrid',
+            FULL_SWITCHES,
+            { ...options, narrowOnCompleteEvidence: true },
           ),
         );
         break;
