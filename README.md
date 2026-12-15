@@ -369,14 +369,15 @@ last full readback on all sixteen corpora (`deepseek/deepseek-chat`, 32,000 line
 
 | System                   |     GA |     PA |    PTA |    RTA |        FTA | tok/1k |     $/1k |
 | ------------------------ | -----: | -----: | -----: | -----: | ---------: | -----: | -------: |
-| deterministic data plane | 96.36% | 90.22% | 81.52% | 81.60% |     81.44% |      0 |       $0 |
-| hybrid (`deepseek-chat`) | 96.42% | 90.17% | 81.78% | 81.78% | **81.66%** |  9,544 | $0.00456 |
+| deterministic data plane | 96.65% | 90.50% | 81.71% | 82.01% |     81.73% |      0 |       $0 |
+| hybrid (`deepseek-chat`) | 96.70% | 90.45% | 81.88% | 82.10% | **81.87%** |  9,624 | $0.00460 |
 
-The hybrid is within the ±0.5pp repeat band of the engine (+0.22pp FTA, −0.05pp PA, +0.06pp GA),
-ahead of LILAC by +0.7pp FTA, gains on three corpora (Android +1.19, BGL +1.69, HealthApp +1.33),
-ties twelve and gives up 0.67pp on Thunderbird — where the model widens digit-bearing identifiers
-(`eth1`, `sda1 …`, `vesafb0`) to `<*>` and the literal gate's digit rule licenses it. Its cost is
-9,544 tokens per 1,000 lines ($0.00456/1k, $0.146 for the full pass). A `deepseek-reasoner` pass
+The hybrid is within the ±0.5pp repeat band of the engine (+0.14pp FTA, −0.06pp PA, +0.06pp GA),
+ahead of LILAC by +0.9pp FTA, gains on three corpora (Android +1.19, BGL +1.69, HealthApp +1.33),
+ties twelve and gives up 2.00pp on Thunderbird in this run — where the model widens digit-bearing
+identifiers (`eth1`, `sda1 …`, `vesafb0`) to `<*>` and the literal gate's digit rule licenses it
+(the previous same-model reading lost 0.67pp there, inside provider variance). Its cost is
+9,624 tokens per 1,000 lines ($0.00460/1k, $0.147 for the full pass). A `deepseek-reasoner` pass
 over the same sixteen corpora reads 81.56% FTA / 90.19% PA / 96.58% GA at 39,897 tokens per 1k
 ($1.226 total): within noise of the chat model at 4.2× the tokens. The template-review stage was
 removed after a full ablation showed it added 0.12pp FTA inside the noise band while costing

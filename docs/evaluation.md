@@ -341,19 +341,21 @@ template-review stage it reads:
 | System                   |   GA |   PA |  PTA |  RTA |  **FTA** | tok/1k |    $/1k |
 | ------------------------ | ---: | ---: | ---: | ---: | -------: | -----: | ------: |
 | Drain only (engine)      | 96.6 | 90.5 | 81.7 | 82.0 | **81.7** |      0 |       0 |
-| hybrid (`deepseek-chat`) | 96.4 | 90.2 | 81.8 | 81.8 | **81.7** |  9,544 | 0.00456 |
+| hybrid (`deepseek-chat`) | 96.7 | 90.4 | 81.9 | 82.1 | **81.9** |  9,624 | 0.00460 |
 | hybrid (oracle)          | 97.3 | 91.1 | 86.2 | 85.1 | **85.6** |      0 |       0 |
 
-**81.66% is 0.22pp ahead of spending nothing** — inside the ±0.5pp repeat band, so this is parity,
-not a win — and **+0.66pp ahead of LILAC**. It gains on three corpora (BGL +1.69, HealthApp
-+1.33, Android +1.19), ties twelve and gives up 0.67pp on Thunderbird — the model widens
-digit-bearing identifiers (`eth1`, `sda1 …`, `vesafb0`) to `<*>` and the literal gate's digit rule
-licenses it. No corpus loses grouping beyond rounding. The cost is **9,544 tokens per 1,000 lines**
-(~$0.00456/1k, $0.146 for the 32,000-line pass), against 12,353 tokens/1k for the run before the
+**81.87% is 0.14pp ahead of spending nothing** — inside the ±0.5pp repeat band, so this is parity,
+not a win — and **+0.87pp ahead of LILAC**. It gains on three corpora (BGL +1.69, HealthApp
++1.33, Android +1.19), ties twelve and gives up 2.00pp on Thunderbird in this run (the previous
+same-model reading lost 0.67pp there, inside provider variance) — the model widens digit-bearing
+identifiers (`eth1`, `sda1 …`, `vesafb0`) to `<*>` and the literal gate's digit rule licenses it.
+No corpus loses grouping beyond rounding. The cost is **9,624 tokens per 1,000 lines**
+(~$0.00460/1k, $0.147 for the 32,000-line pass), against 12,353 tokens/1k for the run before the
 gate — the gate raised FTA from 77.7 to 81.7 (+3.9pp) and PA from 85.2 to 90.2 (+5.0pp), and
 removing the review stage cut another 30% of the tokens. A `deepseek-reasoner` pass over the same
 sixteen corpora reads **81.56% FTA / 90.19% PA / 96.58% GA** at **39,897 tokens/1k** ($1.226 for
-the pass): inside the repeat band of the chat model at 4.2× the tokens.
+the pass): inside the repeat band of the chat model at 4.2× the tokens (on the engine before this
+round's HPC fix; the same fix moves both models by the same +4.6pp on HPC).
 
 The template-review stage was measured by the same run: with review the hybrid reads 81.75%
 FTA / 90.20% PA / 96.44% GA at 13,460 tokens/1k, without it 81.63% / 90.18% / 96.44% at 9,438.

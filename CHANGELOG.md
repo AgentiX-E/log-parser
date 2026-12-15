@@ -4,6 +4,14 @@
 
 ### Measured
 
+- **Hybrid refreshed on the digit-name engine.** Run `49472036529` (`deepseek-chat`, commit
+  `505d998`, all sixteen corpora) reads **GA 96.7031 / PA 90.4469 / PTA 81.8803 / RTA 82.1048 /
+  FTA 81.8662** at 9,624.5 tok/1k and $0.1471, against the engine's 96.6469 / 90.5031 / 81.7063 /
+  82.0055 / 81.7276: +0.14pp FTA, −0.06pp PA, +0.06pp GA, inside the ±0.5pp repeat band. HPC moves
+  with the engine (+4.61pp FTA, hybrid ties engine at 83.33); Android +1.19, BGL +1.69 and
+  HealthApp +1.33, twelve corpora tie and Thunderbird gives up 2.00pp in this reading (the prior
+  same-model reading lost 0.67pp there).
+
 - **A closed vocabulary of digit-bearing names is text, not a distribution.** HPC writes one
   `NIFF` event per network interface (`ee0` ×45, `alt0` ×44, `scip0` ×2) and the annotation keeps
   each interface literal, but `claimDiscriminator`'s minority floor refused the rare two-line
