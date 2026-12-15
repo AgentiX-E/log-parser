@@ -1571,3 +1571,33 @@ reads the stages perform on their own behalf — which is a second defect the sa
 
 If any of the four differs, the numbers are not comparable and should not be placed in the
 same table.
+
+## The best measured combination is the shipped default
+
+A leaderboard ranks systems, but a ranking by accuracy alone would choose the oracle
+ceiling (it reads the annotation) or a paid hybrid whose FTA edge sits inside the
+repeat-protocol's noise floor. Neither is a combination a user can install. The
+selection gate closes that gap: it scores only **deliverable** systems — a real
+deterministic or provider-backed run with no failed dataset — by a normalised utility
+
+```
+efficiency = 1 / (1 + tokensPer1k / costScale)
+utility    = accuracyWeight × FTA + costWeight × efficiency
+```
+
+with public defaults `accuracyWeight = 0.7`, `costWeight = 0.3`, `costScale = 10_000`
+tokens per 1k lines. Efficiency is 1 for a zero-token system and halves at the cost
+scale, so a free engine beats a paid hybrid unless the hybrid's FTA gain clears an
+explicit price. FTA is the anchor because GA saturates and PA alone rewards
+over-splitting.
+
+The gate is `pnpm verify:selection`: it reads `benchmark/results/deterministic.json`,
+excludes the oracle ceiling and any row with a failure, prints the ranking to
+`benchmark/results/selection.md`, and **fails CI if the shipped default (`engine`) is
+not the scored winner**. The weights are overridable for sensitivity tables and every
+override is printed with the table, so no ranking can be quoted without the price of
+accuracy that produced it. `benchmark/select-best.test.ts` feeds the published hybrid
+readback (+0.3pp FTA for 9,783 tokens/1k) and requires the free engine to win by that
+price; `benchmark/seam.test.ts` separately asserts that the harness `engine` is the
+behaviour of `new LogParserPipeline()`. Together they make "best measured == shipped"
+a measured fact rather than a prose claim.

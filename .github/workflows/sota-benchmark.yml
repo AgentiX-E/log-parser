@@ -112,6 +112,13 @@ jobs:
       - name: Published figures match the run
         run: pnpm verify:numbers
 
+      # The experiment's best-scoring deliverable combination must be the default
+      # the product ships. Oracle ceilings and failed runs are excluded by score,
+      # and accuracy is priced against tokens, so a free engine beats a paid hybrid
+      # whose FTA edge is inside the noise floor. A drift fails this step.
+      - name: Best measured combination is the shipped default
+        run: pnpm verify:selection
+
       # The ceiling of the model-driven path, for zero tokens: the same pipeline
       # answered by the corpus's own annotation. If a perfect answer scores below the
       # engine, the install path is rewriting or refusing answers it should have taken,

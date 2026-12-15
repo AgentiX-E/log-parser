@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Gate
+
+- **The best measured combination is now provably the shipped default.** A new
+  deterministic selector (`benchmark/select-best.ts`) scores every deliverable
+  benchmark row by normalised accuracy+cost utility — `0.7 × FTA + 0.3 × efficiency`,
+  `efficiency = 1 / (1 + tokensPer1k / 10000)` — excluding the oracle ceiling and any
+  failed row. `pnpm verify:selection` emits `benchmark/results/selection.md` and fails
+  CI when the shipped id (`engine`) is not the winner, so a leaderboard can no longer
+  drift from what users install. The published hybrid readback (+0.3pp FTA for 9,783
+  tokens/1k) is priced below the free engine by the test, and an accuracy-only
+  sensitivity run still ranks the engine first. `benchmark/select-best.test.ts`
+  (11 tests, red-before-green) covers efficiency decay, deliverability, ranking,
+  tie-breaks and the seam on the authoritative artefact. Weights are printed with
+  every table so no figure is quoted without its price.
+
 ### Measured
 
 - **Frame evidence is every observed shape, not the first 32 arrivals.** Frame completion read
