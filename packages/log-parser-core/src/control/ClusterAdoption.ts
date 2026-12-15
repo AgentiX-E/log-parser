@@ -234,7 +234,7 @@ export function opensSymbolicToken(
     if (
       !isPlaceholder(token, lexicon) &&
       !/[\p{L}\p{N}]/u.test(token) &&
-      isPlaceholder(next[index]!, lexicon)
+      hasPlaceholder(next[index]!, lexicon)
     ) {
       return true;
     }
@@ -385,13 +385,15 @@ export function collidesWithEvent(
     if (shape.clusterId === selfId) continue;
     if (shape.tokens.length !== proposed.length) continue;
 
-    // Compatible means: at every position the two agree, or the proposal is a
-    // placeholder and therefore matches whatever the sibling holds there.
+    // Compatible means: at every position the two agree, or the proposal covers
+    // whatever the sibling holds there. Coverage is the generality order, not a
+    // whole-token placeholder test: a framed placeholder (`port:<*>`) matches a
+    // sibling's `port:12345` and would swallow that event just as `<*>` does.
     let compatible = true;
     for (let index = 0; index < proposed.length; index++) {
       const mine = proposed[index]!;
       if (mine === shape.tokens[index]) continue;
-      if (!isPlaceholder(mine, lexicon)) {
+      if (!isAtLeastAsGeneralToken(mine, shape.tokens[index]!, lexicon)) {
         compatible = false;
         break;
       }

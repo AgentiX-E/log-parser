@@ -223,6 +223,29 @@ describe('collidesWithEvent', () => {
     expect(collidesWithEvent('', tokenize, shapes, 9)).toBe(false);
   });
 
+  it('reports a collision when a framed placeholder covers a sibling literal', () => {
+    // The frame keeps its key, but the placeholder still matches the sibling's
+    // concrete token: adopting `port:<*>` for another cluster swallows the event
+    // that writes `port:12345`.
+    const framed = [{ clusterId: 1, tokens: ['worker', 'port:12345', 'now'] }];
+    expect(collidesWithEvent('worker port:<*> now', tokenize, framed, 9)).toBe(true);
+  });
+
+  it('reports a collision when a framed placeholder covers a sibling placeholder', () => {
+    const framed = [{ clusterId: 1, tokens: ['worker', 'port:<NUM>', 'now'] }];
+    expect(collidesWithEvent('worker port:<*> now', tokenize, framed, 9)).toBe(true);
+  });
+
+  it('does not report a collision when framed placeholders keep different literal frames', () => {
+    const framed = [{ clusterId: 1, tokens: ['worker', 'port:12345', 'now'] }];
+    expect(collidesWithEvent('worker host:<*> now', tokenize, framed, 9)).toBe(false);
+  });
+
+  it('does not report a collision when a literal is narrower than the sibling placeholder', () => {
+    const framed = [{ clusterId: 1, tokens: ['worker', 'port:<*>', 'now'] }];
+    expect(collidesWithEvent('worker port:12345 now', tokenize, framed, 9)).toBe(false);
+  });
+
   describe('placeholder vocabulary', () => {
     it('accepts a template whose placeholder is typed with a chain name', () => {
       // `BLOCK_ID` is what the default masking chain emits, and the removed compiler
@@ -320,6 +343,16 @@ describe('selectAdoptionTargets — provenance', () => {
     expect(selectAdoptionTargets('disk read <*> bytes', duplicates, undefined, [2])).toEqual([
       1, 2,
     ]);
+  });
+
+  it('refuses to open a framed symbolic token on a cluster the answer was not asked about', () => {
+    // `****` has no word character: writing a wildcard inside its token erases a
+    // symbolic literal just as a whole-token `<*>` would, so an unsampled cluster
+    // must refuse it even when the placeholder is framed.
+    const symbolic = [
+      { clusterId: 1, members: ['fan **** status'], currentTemplate: 'fan **** status' },
+    ];
+    expect(selectAdoptionTargets('fan <*><*> status', symbolic, undefined, [9])).toEqual([]);
   });
 
   it('keeps the pre-provenance rule when no sample is named', () => {

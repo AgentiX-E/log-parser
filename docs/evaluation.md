@@ -464,7 +464,11 @@ fail both tests and the widening is refused; the template keeps its literal. The
 to per-cluster adoption and merge widening — including the registered template a merge rewrites,
 which is outside the partition's evidence; a framed placeholder (`port:<*>`) is reconciled with
 the literal it generalises through the generality order so a valid widening is not dropped as a
-conflicting second literal.
+conflicting second literal. The same framed-placeholder extension closes three further gaps: the
+collision check and the unsampled-cluster symbolic check now read a placeholder anywhere inside a
+token (`port:<*>` collides with a sibling's `port:12345`; `<*><*>` may not open `****`), and a
+typed placeholder must satisfy its compiled strict pattern on the literal it replaces
+(`port:<NUM>` covers `12345`, not `a1`).
 
 Fixing the gate exposed a second defect in the generality order itself. `isAtLeastAsGeneralToken`
 tested `tokenPattern(proposed)` against the _template text_ of `current`, so `<*>>.` could match

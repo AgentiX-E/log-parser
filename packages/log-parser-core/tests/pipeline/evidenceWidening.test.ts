@@ -280,6 +280,26 @@ describe('widenOntoEvent', () => {
     ).toBeUndefined();
   });
 
+  it('refuses a typed framed placeholder that does not match the literal it replaces', () => {
+    // The generality order reads every placeholder as `\S+`, so `port:<NUM>` looked
+    // like a widening of `port:a1` and the merge wrote a template whose strict
+    // pattern denies the target's own line (`<NUM>` matches digits only).
+    const { pipeline, ids } = pipelineWith(
+      ['worker port:a1 now', 'worker port:12345 now'],
+      ['worker port:a1 now', 'worker port:12345 now'],
+    );
+
+    expect(
+      pipeline.widenOntoEvent(
+        registered(ids[0]!, 'worker port:a1 now'),
+        'worker port:<NUM> now',
+        [{ clusterId: ids[1]!, members: ['worker port:12345 now'] }],
+        [ids[1]!],
+        (literal) => /\d/.test(literal),
+      ),
+    ).toBeUndefined();
+  });
+
   it('keeps the more specific placeholder rather than flattening to <*>', () => {
     // `<NUM>` reconciles with `85` to `<NUM>`: the literal is covered, and the
     // result matches less than `<*>` would. Flattening every disagreement to `<*>`

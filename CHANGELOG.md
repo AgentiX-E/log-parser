@@ -51,6 +51,26 @@
 
 ### Fixed
 
+- **A framed placeholder swallowed a sibling event.** `collidesWithEvent` asked `isPlaceholder`
+  per position, which recognizes whole-token placeholders only; once a merge could write
+  `port:<*>` (the doc-60 fix), the collision check compared `port:<*>` against a sibling's
+  `port:12345` as incompatible literal text and let the adoption through, collapsing the two
+  events. Coverage now uses the generality order at every position, so `port:<*>` covers
+  `port:12345` and `port:<NUM>`, while a different literal frame (`host:<*>`) or a narrower
+  literal does not collide.
+
+- **An unsampled cluster opened a framed symbolic token.** `opensSymbolicToken` had the same
+  whole-token blind spot: `****` → `<*><*>` was read as carrying no placeholder and passed.
+  It now tests `hasPlaceholder`, so a placeholder framed inside a token cannot open a symbol
+  the masking chain refused.
+
+- **A typed framed placeholder replaced a literal its strict pattern refuses.** The generality
+  order reads every placeholder as `\S+`, so a merge of `worker port:<NUM> now` onto
+  `worker port:a1 now` passed the digit licence and wrote a template whose strict pattern
+  denies the target's own line (`<NUM>` matches digits only). Merge widening now requires each
+  renamed literal token to satisfy the replacement token's compiled strict matcher; `port:<*>`
+  still covers any value and `port:<NUM>` still covers `12345`.
+
 - **A model answer could erase a word the masker never called a value.** Read against four corpora
   (`inspect-wrong.yml`, `deepseek-chat`), the hybrid's failures were mostly widenings of literals:
   `overlap:false` → `overlap:<*>` on 52 lines, `ret:false` → `ret:<*>` on 33, `com.apple.<*>:`

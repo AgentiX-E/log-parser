@@ -1106,6 +1106,16 @@ export class LogParserPipeline {
     // clusters are re-pointed at this template, so a sibling event that the
     // template happens to match is swallowed exactly as if the text had widened.
     const template = mergedTokens.join(' ');
+    // A typed placeholder must still match the literal it replaces. The generality
+    // order reads every placeholder as `\S+`, which is the adoption skeleton, but
+    // the compiler's strict tier knows types: `port:<NUM>` does not match
+    // `port:a1`, so writing it would deny the target's own line.
+    for (let index = 0; index < mergedTokens.length; index++) {
+      const before = targetTokens[index]!;
+      const after = mergedTokens[index]!;
+      if (before === after || hasPlaceholder(before, this.lexicon)) continue;
+      if (!PostProcessor.compile(after, this.lexicon)(before)) return undefined;
+    }
     // The merge target is written whether or not it is among the targets, so the
     // literal rule applies to it first. HPC: the `****` event and its numeric
     // neighbour differ in one position and are 5/6 identical, which `decide` reads as
