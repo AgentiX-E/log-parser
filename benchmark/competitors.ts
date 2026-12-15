@@ -44,6 +44,31 @@ export type ReferencePoint = Omit<CostPoint, 'fta'> & {
  * Source: LILAC, FSE 2024, Table "Average accuracy comparison"; the same 2k
  * figures are tabulated per parser in loghub-2.0's `RQ2/effectiveness_results.csv`.
  */
+/**
+ * First-party logHub-2K numbers for SCOPE, transcribed from the author's README
+ * table (`https://github.com/Fan-Dongyi/scopeLog`, 16-corpus "Average" row).
+ * Kept as data, not inlined, so the token conversion is testable and the source
+ * of every figure is a single, reviewable place.
+ */
+export const SCOPE_LOGHUB2K = {
+  fta: 0.7682,
+  ga: 0.9901,
+  pa: 0.9174,
+  /** Author-reported average LLM tokens per 2,000-line corpus. */
+  avgTokensPerCorpus: 24079.7,
+  /** Lines per corpus in the LogHub-2K release. */
+  linesPerCorpus: 2000,
+} as const;
+
+/** Convert an author-reported tokens-per-corpus figure to tokens per 1,000 lines. */
+export function tokensPerThousandFromCorpus(
+  tokensPerCorpus: number,
+  linesPerCorpus: number,
+): number {
+  if (!(linesPerCorpus > 0)) throw new Error('linesPerCorpus must be positive');
+  return (tokensPerCorpus / linesPerCorpus) * 1000;
+}
+
 export const REFERENCE_POINTS: readonly ReferencePoint[] = [
   {
     name: 'LILAC',
@@ -95,6 +120,29 @@ export const REFERENCE_POINTS: readonly ReferencePoint[] = [
     pa: 0.442,
     tokensPerThousandLines: null,
     note: "ICSE'08; GA 85.6 / PA 44.2 / FTA 25.2",
+  },
+  {
+    // SCOPE is the first published reference in this set that reports its own
+    // token consumption, so it is the only competitor that can be placed on the
+    // measured cost axis instead of the "not disclosed" gutter. Its numbers are
+    // the author's logHub-2K (2,000-line, 16-corpus) average, the same scale this
+    // harness scores. Caveat carried in the note and in docs/evaluation.md: the
+    // author's GA uses the looser loghub-2.0 evaluator definition, so its GA is
+    // not directly comparable to this harness's strict GA; FTA and PA are.
+    name: 'SCOPE',
+    kind: 'open-source',
+    url: 'https://github.com/Fan-Dongyi/scopeLog',
+    fta: SCOPE_LOGHUB2K.fta,
+    ga: SCOPE_LOGHUB2K.ga,
+    pa: SCOPE_LOGHUB2K.pa,
+    tokensPerThousandLines: tokensPerThousandFromCorpus(
+      SCOPE_LOGHUB2K.avgTokensPerCorpus,
+      SCOPE_LOGHUB2K.linesPerCorpus,
+    ),
+    note:
+      '2026, tree-based self-correcting + selective LLM fallback, open source; ' +
+      'author README logHub-2K 16-corpus average: GA 99.01 (loose loghub-2.0 definition, not comparable to our strict GA) / ' +
+      'PA 91.74 / FTA 76.82; 24,079.7 tokens per 2,000-line corpus (~12,040 tok/1k)',
   },
 ];
 

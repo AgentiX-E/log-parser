@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Measured — competitive baseline
+
+- **The accuracy-versus-cost chart now has a real adversary on the cost axis.** The published
+  reference set held five parsers from 2008–2024, all with `tokensPerThousandLines: null`, so the
+  chart's x axis measured only this project and every competitor was parked in the "cost not
+  disclosed" gutter. Added SCOPE (2026) from the author's own 16-corpus logHub-2K README table —
+  GA 99.01 / PA 91.74 / FTA 76.82 and 24,079.7 tokens per 2,000-line corpus (~12,040 tok/1k) —
+  the first published competitor to disclose a token figure at this harness's scale. A tested
+  conversion (`tokensPerThousandFromCorpus`) divides the author-reported total by the corpus line
+  count instead of inventing a price. Caveat recorded in the point and in `docs/evaluation.md`:
+  SCOPE's GA uses the looser loghub-2.0 evaluator definition and is not directly comparable to
+  this harness's strict GA; PA/FTA are comparable, and this engine leads SCOPE by +5.0pp FTA at
+  zero token cost. The older literature points stay in the not-disclosed gutter. Ten new
+  red-before-green tests in `benchmark/competitors.test.ts`; benchmark suite 108 passed.
+
 ### Gate
 
 - **The best measured combination is now provably the shipped default.** A new
