@@ -326,16 +326,19 @@ template-review stage it reads:
 | System                   |   GA |   PA |  PTA |  RTA |  **FTA** | tok/1k |    $/1k |
 | ------------------------ | ---: | ---: | ---: | ---: | -------: | -----: | ------: |
 | Drain only (engine)      | 96.4 | 90.2 | 81.5 | 81.6 | **81.4** |      0 |       0 |
-| hybrid (`deepseek-chat`) | 96.4 | 90.2 | 81.8 | 81.7 | **81.6** |  9,438 | 0.00451 |
+| hybrid (`deepseek-chat`) | 96.4 | 90.2 | 81.8 | 81.8 | **81.7** |  9,544 | 0.00456 |
 | hybrid (oracle)          | 97.0 | 90.8 | 86.1 | 84.7 | **85.3** |      0 |       0 |
 
-**81.6% is 0.2pp ahead of spending nothing** — inside the ±0.5pp repeat band, so this is parity,
-not a win — and **+0.6pp ahead of LILAC**. It gains on four corpora (BGL +0.85, HealthApp
-+1.33, Android +0.60, Mac +0.30), ties eleven and gives up 0.01pp on Thunderbird. No corpus
-loses grouping beyond rounding. The cost is **9,438 tokens per 1,000 lines** (~$0.00451/1k,
-$0.144 for the 32,000-line pass), against 12,353 tokens/1k for the run before the gate — the
-gate raised FTA from 77.7 to 81.6 (+3.9pp) and PA from 85.2 to 90.2 (+5.0pp), and removing the
-review stage cut another 30% of the tokens.
+**81.66% is 0.22pp ahead of spending nothing** — inside the ±0.5pp repeat band, so this is parity,
+not a win — and **+0.66pp ahead of LILAC**. It gains on three corpora (BGL +1.69, HealthApp
++1.33, Android +1.19), ties twelve and gives up 0.67pp on Thunderbird — the model widens
+digit-bearing identifiers (`eth1`, `sda1 …`, `vesafb0`) to `<*>` and the literal gate's digit rule
+licenses it. No corpus loses grouping beyond rounding. The cost is **9,544 tokens per 1,000 lines**
+(~$0.00456/1k, $0.146 for the 32,000-line pass), against 12,353 tokens/1k for the run before the
+gate — the gate raised FTA from 77.7 to 81.7 (+3.9pp) and PA from 85.2 to 90.2 (+5.0pp), and
+removing the review stage cut another 30% of the tokens. A `deepseek-reasoner` pass over the same
+sixteen corpora reads **81.56% FTA / 90.19% PA / 96.58% GA** at **39,897 tokens/1k** ($1.226 for
+the pass): inside the repeat band of the chat model at 4.2× the tokens.
 
 The template-review stage was measured by the same run: with review the hybrid reads 81.75%
 FTA / 90.20% PA / 96.44% GA at 13,460 tokens/1k, without it 81.63% / 90.18% / 96.44% at 9,438.
@@ -348,12 +351,12 @@ default now costs 30% less and scores the same within noise.
 | ----------- | ---------: | ---------: | ---: | --------- | ---------: | ---------: | ---: |
 | HDFS        |      100.0 |      100.0 |  0.0 | Apache    |      100.0 |      100.0 |  0.0 |
 | Hadoop      |       76.9 |       76.9 |  0.0 | OpenSSH   |       88.5 |       88.5 |  0.0 |
-| Spark       |       75.8 |       75.8 |  0.0 | Android   |       68.2 |       68.8 | +0.6 |
+| Spark       |       75.8 |       75.8 |  0.0 | Android   |       68.2 |       69.4 | +1.2 |
 | OpenStack   |       95.3 |       95.3 |  0.0 | HealthApp |       80.0 |       81.3 | +1.3 |
 | Zookeeper   |       86.6 |       86.6 |  0.0 | Proxifier |       77.8 |       77.8 |  0.0 |
-| BGL         |       85.2 |       86.1 | +0.9 | Mac       |       67.2 |       67.5 | +0.3 |
+| BGL         |       85.2 |       86.9 | +1.7 | Mac       |       67.2 |       67.2 |  0.0 |
 | HPC         |       78.7 |       78.7 |  0.0 | Windows   |       78.8 |       78.8 |  0.0 |
-| Thunderbird |       66.4 |       66.4 | −0.0 | Linux     |       77.6 |       77.6 |  0.0 |
+| Thunderbird |       66.4 |       65.8 | −0.7 | Linux     |       77.6 |       77.6 |  0.0 |
 
 The spread between samples is larger than most of the deltas this repository reports. **The same
 commit (`a31b8f1`, whose only change is this file) run twice gives HDFS 100.0% and 92.9%, and

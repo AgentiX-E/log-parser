@@ -369,14 +369,17 @@ last full readback on all sixteen corpora (`deepseek/deepseek-chat`, 32,000 line
 | System                   |     GA |     PA |    PTA |    RTA |        FTA | tok/1k |     $/1k |
 | ------------------------ | -----: | -----: | -----: | -----: | ---------: | -----: | -------: |
 | deterministic data plane | 96.36% | 90.22% | 81.52% | 81.60% |     81.44% |      0 |       $0 |
-| hybrid (`deepseek-chat`) | 96.44% | 90.18% | 81.83% | 81.67% | **81.63%** |  9,438 | $0.00451 |
+| hybrid (`deepseek-chat`) | 96.42% | 90.17% | 81.78% | 81.78% | **81.66%** |  9,544 | $0.00456 |
 
-The hybrid is within the ±0.5pp repeat band of the engine (+0.19pp FTA, −0.04pp PA, +0.08pp GA),
-ahead of LILAC by +0.6pp FTA, gains on four corpora, ties eleven and gives up 0.01pp on one.
-Its cost is 9,438 tokens per 1,000 lines ($0.00451/1k, $0.144 for the full pass). The template-review
-stage was removed after a full ablation showed it added 0.12pp FTA inside the noise band while
-costing 4,022 tokens per 1k lines (**42.6% of the tokens**); removing it kept the score and cut cost
-by 30%.
+The hybrid is within the ±0.5pp repeat band of the engine (+0.22pp FTA, −0.05pp PA, +0.06pp GA),
+ahead of LILAC by +0.7pp FTA, gains on three corpora (Android +1.19, BGL +1.69, HealthApp +1.33),
+ties twelve and gives up 0.67pp on Thunderbird — where the model widens digit-bearing identifiers
+(`eth1`, `sda1 …`, `vesafb0`) to `<*>` and the literal gate's digit rule licenses it. Its cost is
+9,544 tokens per 1,000 lines ($0.00456/1k, $0.146 for the full pass). A `deepseek-reasoner` pass
+over the same sixteen corpora reads 81.56% FTA / 90.19% PA / 96.58% GA at 39,897 tokens per 1k
+($1.226 total): within noise of the chat model at 4.2× the tokens. The template-review stage was
+removed after a full ablation showed it added 0.12pp FTA inside the noise band while costing
+4,022 tokens per 1k lines (**42.6% of the tokens**); removing it kept the score and cut cost by 30%.
 
 > Provider-agnostic. Any OpenAI-compatible endpoint works via
 > `LOG_PARSER_BENCH_LLM_URL` + `LOG_PARSER_BENCH_LLM_MODEL` + `LOG_PARSER_BENCH_LLM_API_KEY`.

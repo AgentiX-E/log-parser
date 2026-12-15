@@ -4,6 +4,14 @@
 
 ### Measured
 
+- **DBSCAN `minPoints: 2` is not better at the same tokens.** The sweep
+  (`engine+llm-minpoints2`, run `49463868061`, `deepseek-chat`, all sixteen corpora) reads
+  **GA 96.2969 / PA 89.8594 / PTA 81.4898 / RTA 81.2836 / FTA 81.2709** at 9,554.8 tok/1k
+  ($0.1460) against the same-commit default `minPoints: 3` at **96.4188 / 90.1688 / 81.7802 /
+  81.7811 / 81.6612** (9,544.0 tok/1k, $0.1458): −0.39pp FTA / −0.31pp PA at flat cost, with
+  HPC −3.45 and Hadoop −2.24. More multi-line sample groups did not make the value judgement
+  sharper, so the default stays at 3 and the sweep id stays in the harness for regression.
+
 - **The hybrid now ties the engine at 30% lower cost, after the literal gate and review
   removal.** On all sixteen corpora (`deepseek/deepseek-chat`, 32,000 lines, run `49337072912`
   on commit `fb64194`) the model-driven path reads **81.63% FTA / 90.18% PA / 96.44% GA**
