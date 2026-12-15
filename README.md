@@ -59,6 +59,7 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
   of staying silent for its warm-up (§ [docs/classification-and-aggregation.md](docs/classification-and-aggregation.md))
 - **A device name is text, not a distribution** — HPC reports one event per network interface (`ee0` ×45, `alt0` ×44, `scip0` ×2) and the annotation keeps each interface literal. A closed vocabulary of letter-led identifiers carrying a digit is a vocabulary of names, so the minority floor is waived while every alternative still needs two sightings; a quantity (`10000ms`) is digit-led and keeps the floor. **GA +0.28pp, PA +0.28pp, FTA +0.29pp**, HPC GA 95.1% → 99.6%, PA 94.4% → 99.0%, FTA 78.7% → 83.3%, fifteen corpora bit-identical; ablation `engine-no-digit-vocabulary`
 - **A keyed bracket frame is a typed switch** — Mac writes `platformWoWEnable: WWEN[disable]` / `WWEN[enable]`, and the annotation keeps the frame literal. A keyed position is normally a value, but a vocabulary where every spelling is a word inside a `[`…`]` frame names a switch, not a measurement. **GA +0.09pp, PA +0.09pp, FTA +0.03pp**, Mac GA 83.0% → 84.4%, PA 77.2% → 78.6%, FTA 67.2% → 67.7%, fifteen corpora bit-identical; ablation `engine-no-keyed-bracket-frame`
+- **Complete evidence lets a model narrow a template** — adoption normally only widens, because a bounded sample can prove a literal appears and never that it always appears. When every line a cluster holds is in the evidence and every one matches the proposal, a masked value the annotation keeps as text (`<HOSTNAME>` → `http.requests.mapreduce`) can be restored without erasing a literal. The oracle ceiling rises **85.62% → 87.13% FTA** (+0.16pp GA, +0.53pp PA, PTA +1.54, RTA +1.48), with a streaming withdrawal when a later line stops fitting the narrowed template; ablation `engine+oracle-no-narrowing` reproduces 85.62 exactly
 - **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 96.7% / PA 90.6% / FTA 81.8% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
 
 ## Documentation
@@ -393,7 +394,7 @@ removed after a full ablation showed it added 0.12pp FTA inside the noise band w
 | ------------- | ----------------------------------------- |
 | Coverage gate | 95% on all four dimensions, every package |
 | 5/7 packages  | 100% coverage all 4 dimensions            |
-| Core tests    | 1,637 passing, 19 skipped                 |
+| Core tests    | 1,652 passing, 19 skipped                 |
 | TypeScript    | strict mode, zero `@ts-nocheck` in core   |
 | Node.js/ESM   | Node ≥22, ESM-only                        |
 

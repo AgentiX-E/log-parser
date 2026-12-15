@@ -38,6 +38,14 @@ export interface ClusterEvidence {
    * second question is the one that protects accuracy.
    */
   readonly currentTemplate?: string;
+  /**
+   * True when {@link members} is every line the cluster holds, not a bounded sample.
+   *
+   * Only a complete evidence set can license a narrowing: the claim "every line of
+   * this cluster carries this literal" is then a fact rather than an induction from
+   * a sample.
+   */
+  readonly complete?: boolean;
 }
 
 /**
@@ -153,6 +161,21 @@ function concreteWitness(token: string, lexicon: PlaceholderLexicon): string {
  *   pipeline supplies a predicate built from its masking chain, so a model answer
  *   cannot trade an event word for a wildcard without evidence.
  */
+/** True when the proposal never trades a literal segment of `current` for a placeholder. */
+function erasesLiteralText(
+  proposed: string,
+  current: string,
+  lexicon: PlaceholderLexicon,
+): boolean {
+  const next = proposed.trim().split(/\s+/).filter(Boolean);
+  const before = current.trim().split(/\s+/).filter(Boolean);
+  if (next.length !== before.length) return true;
+  for (let index = 0; index < next.length; index += 1) {
+    if (erasedLiterals(before[index]!, next[index]!, lexicon).length > 0) return true;
+  }
+  return false;
+}
+
 export function isWidening(
   proposed: string,
   current: string,
@@ -286,6 +309,7 @@ export function selectAdoptionTargets(
 
   for (const cluster of evidence) {
     if (cluster.members.length === 0) continue;
+    const covered = cluster.members.every((member) => matches(member));
     if (cluster.currentTemplate !== undefined) {
       // A cluster whose own samples produced this answer may be widened: the model
       // saw a line from it, so "this literal is a value" is evidence it can give.
@@ -297,12 +321,25 @@ export function selectAdoptionTargets(
       // `<*> <*> <*> <*>` collapsed every four-token event in its partition.
       const sampled = asked === undefined || asked.has(cluster.clusterId);
       const widens = isWidening(trimmed, cluster.currentTemplate, lexicon, isValueLiteral);
+      // Complete evidence can license the one direction a sample cannot: when every
+      // line the cluster holds is in the evidence and all of them match the proposal,
+      // "this literal is constant" is verified rather than induced. The literal gate
+      // still governs the opposite direction — completeness never turns a word into
+      // a value — so a proposal that erases any literal segment is refused.
+      const narrows =
+        cluster.complete === true &&
+        covered &&
+        !erasesLiteralText(
+          trimmed,
+          cluster.currentTemplate,
+          lexicon ?? DEFAULT_PLACEHOLDER_LEXICON,
+        );
       const allowed = sampled
-        ? widens
+        ? widens || narrows
         : widens && !opensSymbolicToken(trimmed, cluster.currentTemplate, lexicon);
       if (!allowed) continue;
     }
-    if (cluster.members.every((member) => matches(member))) targets.push(cluster.clusterId);
+    if (covered) targets.push(cluster.clusterId);
   }
 
   return targets;

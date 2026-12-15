@@ -34,6 +34,14 @@ describe('controlPlaneLayers', () => {
     expect(layers.looseMatchPolicy).toBe('adopt');
   });
 
+  it('carries complete-evidence narrowing through a switch', () => {
+    expect(controlPlaneLayers().narrowOnCompleteEvidence).toBe(true);
+    expect(
+      controlPlaneLayers({ ...FULL_SWITCHES, narrowOnCompleteEvidence: false })
+        .narrowOnCompleteEvidence,
+    ).toBe(false);
+  });
+
   it('carries reflection iterations through a switch', () => {
     const off = controlPlaneLayers({ ...FULL_SWITCHES, selfReflection: false });
     expect(off.selfReflection).toEqual({ enabled: false, maxIterations: 3 });

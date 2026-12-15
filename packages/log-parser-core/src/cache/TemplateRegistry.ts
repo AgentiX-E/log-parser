@@ -251,6 +251,24 @@ export class TemplateRegistry {
   }
 
   /**
+   * Does the template registered for one cluster still match this line?
+   *
+   * The adoption path can install a template narrower than the data plane's own,
+   * and a later line may widen the cluster back. Asking the entry's compiled matcher
+   * is how the parser knows the template in memory no longer describes a member it
+   * is about to report, without searching every template in the registry.
+   */
+  matchesRegistered(clusterId: number, log: string): boolean {
+    const entry = this.byClusterId.get(clusterId);
+    if (entry === undefined) return false;
+    const text = this.normalize(log);
+    const run = this.runEntries.get(clusterId);
+    if (run !== undefined) return run.compiled.matches(text);
+    const regex = this.regexCache.get(entry.typedTemplate);
+    return regex !== undefined && regex.matchStrict(text);
+  }
+
+  /**
    * Loose-tier lookup: structure matches, at least one placeholder type does not.
    * Only consulted when the strict tier failed.
    */

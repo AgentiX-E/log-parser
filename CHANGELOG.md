@@ -4,6 +4,15 @@
 
 ### Measured
 
+- **Complete evidence lets a model narrow a template.** Adoption could only widen because a
+  bounded sample cannot prove a literal always appears; when every line a cluster holds is in
+  the evidence and every one matches the proposal, a masked value the annotation keeps as text
+  (`<HOSTNAME>` → `http.requests.mapreduce`) can be restored without erasing a literal. The
+  oracle ceiling rises from **85.62% FTA / 91.14% PA / 97.39% GA** (PTA 86.27, RTA 85.10) to
+  **87.13% FTA / 91.67% PA / 97.55% GA** (PTA 87.81, RTA 86.59); the deterministic engine is
+  bit-identical and `engine+oracle-no-narrowing` reproduces the previous ceiling exactly. A
+  streaming line that does not fit the narrowed template withdraws it onto the widened one.
+
 - **A keyed bracket frame is a typed switch, not a value.** Mac writes
   `platformWoWEnable: WWEN[disable]` / `WWEN[enable]` and the annotation keeps the frame literal,
   but `claimDiscriminator` refuses every keyed position. A keyed vocabulary where every spelling
@@ -87,6 +96,13 @@
   measurable accuracy change.
 
 ### Fixed
+
+- **A narrowed template could deny a later member of its own cluster.** Adoption narrowing is
+  licensed only on complete evidence, and the parse path withdraws the narrowed entry when a
+  later line widens the cluster or does not match the registered template; switch
+  `controlPlane.narrowOnCompleteEvidence`, tests five in `ClusterAdoption.test.ts` and four in
+  `perClusterAdoption.test.ts` (adopt, refuse on differing member, switch off, withdraw on a
+  later line, token-count guard).
 
 - **A keyed bracket-frame vocabulary was read as a value.** `platformWoWEnable: WWEN[disable|enable]`
   lost 28 Mac lines their literal (GA/PA +1.4pp, FTA +0.5pp on that corpus) because a keyed

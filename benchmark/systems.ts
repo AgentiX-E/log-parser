@@ -159,6 +159,8 @@ export interface SystemOptions {
   readonly providerFor?: (corpus: BenchmarkCorpus) => ILLMProvider;
   /** Hard spend ceiling per dataset, applied to the control plane. */
   readonly budget?: PipelineBudget;
+  /** Turn complete-evidence narrowing off (ablation). */
+  readonly narrowOnCompleteEvidence?: boolean;
   /**
    * Whether the deterministic data plane collapses spans.
    *
@@ -358,7 +360,13 @@ export function engineSystem(
             : {}),
         },
         layers: {
-          controlPlane: controlPlaneLayers(switches, tuning, options.budget),
+          controlPlane: controlPlaneLayers(
+            options.narrowOnCompleteEvidence === undefined
+              ? switches
+              : { ...switches, narrowOnCompleteEvidence: options.narrowOnCompleteEvidence },
+            tuning,
+            options.budget,
+          ),
           dataPlane: {
             ...defaultPipelineConfig().dataPlane,
             eventSeparation: {
@@ -427,6 +435,8 @@ export const SYSTEM_IDS = [
   'engine+literal-variance',
   'engine+llm',
   'engine+oracle',
+  'engine+oracle-no-narrowing',
+  'engine+llm-no-narrowing',
 ] as const;
 
 /** An ablation definition: the switch turned off and how to name it. */
@@ -779,6 +789,38 @@ export function buildSystems(
           throw new Error('engine+llm requires DEEPSEEK_API_KEY or LOG_PARSER_BENCH_LLM_API_KEY');
         systems.push(
           engineSystem('engine+llm', 'log-parser (hybrid)', 'hybrid', FULL_SWITCHES, options),
+        );
+        break;
+      case 'engine+oracle-no-narrowing':
+        // The narrowing ablation: a perfect answer may only widen, so a masked value
+        // the annotation restores as text keeps its placeholder.
+        systems.push(
+          engineSystem(
+            'engine+oracle-no-narrowing',
+            'log-parser (hybrid, oracle, no narrowing)',
+            'hybrid',
+            FULL_SWITCHES,
+            {
+              ...options,
+              narrowOnCompleteEvidence: false,
+              providerFor: (corpus) => new OracleProvider(corpus),
+            },
+          ),
+        );
+        break;
+      case 'engine+llm-no-narrowing':
+        if (!options.provider)
+          throw new Error(
+            'engine+llm-no-narrowing requires DEEPSEEK_API_KEY or LOG_PARSER_BENCH_LLM_API_KEY',
+          );
+        systems.push(
+          engineSystem(
+            'engine+llm-no-narrowing',
+            'log-parser (hybrid, no narrowing)',
+            'hybrid',
+            FULL_SWITCHES,
+            { ...options, narrowOnCompleteEvidence: false },
+          ),
         );
         break;
       default: {

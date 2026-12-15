@@ -120,7 +120,7 @@ jobs:
         run: |
           npx tsx benchmark/loghub-benchmark.ts \
             --datasets all \
-            --systems engine,engine+oracle \
+            --systems engine,engine+oracle,engine+oracle-no-narrowing \
             --out benchmark/results/ceiling.json \
             --md benchmark/results/ceiling.md
 

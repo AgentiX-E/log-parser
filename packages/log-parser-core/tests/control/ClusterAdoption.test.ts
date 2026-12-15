@@ -400,6 +400,112 @@ describe('selectAdoptionTargets — provenance', () => {
   });
 });
 
+describe('complete-evidence narrowing', () => {
+  const narrowable = [
+    {
+      clusterId: 4,
+      members: ['Logging to http.requests.mapreduce is not defined'],
+      currentTemplate: 'Logging to <HOSTNAME> is not defined',
+      complete: true,
+    },
+  ];
+
+  it('accepts a narrowing when the recorded members are the whole cluster', () => {
+    // Every line the cluster holds was seen and every one of them carries the
+    // literal; the template that names it describes all of them. A bounded sample
+    // cannot prove that, which is why the evidence has to be complete.
+    expect(
+      selectAdoptionTargets(
+        'Logging to http.requests.mapreduce is not defined',
+        narrowable,
+        undefined,
+        [4],
+      ),
+    ).toEqual([4]);
+  });
+
+  it('refuses the same narrowing when the evidence is only a sample', () => {
+    const sampled = [{ ...narrowable[0]!, complete: false }];
+    expect(
+      selectAdoptionTargets(
+        'Logging to http.requests.mapreduce is not defined',
+        sampled,
+        undefined,
+        [4],
+      ),
+    ).toEqual([]);
+  });
+
+  it('refuses narrowing an unsampled cluster even with complete evidence', () => {
+    expect(
+      selectAdoptionTargets(
+        'Logging to http.requests.mapreduce is not defined',
+        narrowable,
+        undefined,
+        [9],
+      ),
+    ).toEqual([]);
+  });
+
+  it('refuses to trade a literal for a placeholder on complete evidence', () => {
+    // The literal gate is not waived by completeness: `null` is a word the model
+    // may want to erase, and every member matching the widened template does not
+    // make that word a value.
+    const cluster = [
+      {
+        clusterId: 5,
+        members: ['OutputCommitter set in config null'],
+        currentTemplate: 'OutputCommitter set in config null',
+        complete: true,
+      },
+    ];
+    expect(
+      selectAdoptionTargets(
+        'OutputCommitter set in config <*>',
+        cluster,
+        undefined,
+        [5],
+        () => false,
+      ),
+    ).toEqual([]);
+  });
+
+  it('refuses a narrowing that changes the token count', () => {
+    // Same tokens are the unit of comparison; a proposal that regroups the line is
+    // not a narrowing of this template even when it matches every member.
+    const cluster = [
+      {
+        clusterId: 8,
+        members: ['Logging to http.requests.mapreduce is not defined'],
+        currentTemplate: 'Logging <HOSTNAME> is not defined',
+        complete: true,
+      },
+    ];
+    expect(
+      selectAdoptionTargets(
+        'Logging to http.requests.mapreduce is not defined',
+        cluster,
+        undefined,
+        [8],
+      ),
+    ).toEqual([]);
+  });
+
+  it('still requires every member to match the narrowed template', () => {
+    const cluster = [
+      {
+        clusterId: 6,
+        members: ['timeout of 10000ms exceeded', 'timeout of 20000ms exceeded'],
+        currentTemplate: 'timeout of <NUM>ms exceeded',
+        complete: true,
+      },
+    ];
+    expect(selectAdoptionTargets('timeout of 10000ms exceeded', cluster, undefined, [6])).toEqual(
+      [],
+    );
+  });
+});
+
 describe('hasPlaceholder', () => {
   it('finds whole and framed placeholders but not literal angle runs', () => {
     expect(hasPlaceholder('<*>')).toBe(true);

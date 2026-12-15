@@ -340,6 +340,17 @@ export interface PipelineLayerConfig {
     };
     /** Behaviour when only the loose tier matches. Default `adopt`. */
     readonly looseMatchPolicy: LooseMatchPolicy;
+    /**
+     * May a sampled answer narrow a template when its evidence is the whole cluster?
+     *
+     * A bounded sample can prove a literal *appears* and never that it *always*
+     * appears, which is why adoption normally only widens. When every line the
+     * cluster holds is in the evidence and every one matches the narrower template,
+     * the claim is verified for the cluster: a masked `<HOSTNAME>` that is really a
+     * config key can be restored to text without erasing any literal. Off only for
+     * the ablation.
+     */
+    readonly narrowOnCompleteEvidence: boolean;
     /** Optional hard budget for LLM spend. */
     readonly budget?: PipelineBudget;
   };
@@ -495,6 +506,7 @@ export function defaultPipelineConfig(): PipelineLayerConfig {
       sampling: { method: 'entropy-dpp', samplesPerBatch: 5 },
       selfReflection: { enabled: true, maxIterations: 3 },
       looseMatchPolicy: 'adopt',
+      narrowOnCompleteEvidence: true,
     },
     // Off, and it was documented as on while nothing read it. A knob that changes
     // nothing is worse than no knob: a CJK user turns it on, sees no change, and

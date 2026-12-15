@@ -637,7 +637,23 @@ export class LogParserPipeline {
     if (result.kind === 'match') {
       this.drainHits++;
       const canonical = this.canonicalId(result.templateId);
-      const known = this.registry.getByClusterId(canonical);
+      let known = this.registry.getByClusterId(canonical);
+      if (
+        known !== undefined &&
+        (result.widened || !this.registry.matchesRegistered(canonical, text))
+      ) {
+        // A narrowed template must not deny a line the pipeline itself parsed: a
+        // later line either widened the data-plane cluster or carries a value the
+        // narrowed template names as a literal, so the template is withdrawn onto
+        // the widened one.
+        this.registry.register({
+          clusterId: canonical,
+          typedTemplate: result.template,
+          id: known.id,
+        });
+        this.shapeRevision += 1;
+        known = this.registry.getByClusterId(canonical);
+      }
       return {
         logId,
         template: known?.typedTemplate ?? result.template,
@@ -1261,9 +1277,15 @@ export class LogParserPipeline {
       if (clusterId === undefined || seen.has(clusterId)) continue;
       seen.add(clusterId);
       const current = this.drain.templateOf(clusterId);
+      const members = this.clusterLogs.get(clusterId) ?? [event.logMessage];
+      const drainCluster = this.drain.miner.drain.idToCluster.get(clusterId);
       evidence.push({
         clusterId,
-        members: this.clusterLogs.get(clusterId) ?? [event.logMessage],
+        members,
+        complete:
+          this.config.controlPlane.narrowOnCompleteEvidence &&
+          drainCluster !== undefined &&
+          drainCluster.size <= members.length,
         // The template in force is half of the adoption question: an answer may
         // replace it only by widening it (see isWidening).
         ...(current === null ? {} : { currentTemplate: current.join(' ') }),

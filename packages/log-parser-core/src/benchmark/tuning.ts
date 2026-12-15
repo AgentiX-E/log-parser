@@ -20,6 +20,8 @@ export interface ControlSwitches {
   readonly partitioningMethod: 'dbscan' | 'single';
   readonly samplingMethod: 'entropy-dpp' | 'random';
   readonly selfReflection: boolean;
+  /** Allow narrowing on complete evidence. Off only for the ablation. */
+  readonly narrowOnCompleteEvidence?: boolean;
 }
 
 /** How finely each mechanism runs. */
@@ -43,6 +45,7 @@ export const FULL_SWITCHES: ControlSwitches = {
   partitioningMethod: 'dbscan',
   samplingMethod: 'entropy-dpp',
   selfReflection: true,
+  narrowOnCompleteEvidence: true,
 };
 
 /**
@@ -69,6 +72,7 @@ export function controlPlaneLayers(
     // LLM call and keeps the event identity, so every measured system uses it.
     looseMatchPolicy: 'adopt',
     selfReflection: { enabled: switches.selfReflection, maxIterations: 3 },
+    narrowOnCompleteEvidence: switches.narrowOnCompleteEvidence ?? true,
     batch: {
       maxSize: 50,
       maxWaitMs: 5000,
