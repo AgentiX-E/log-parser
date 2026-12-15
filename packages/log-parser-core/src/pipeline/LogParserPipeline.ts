@@ -784,6 +784,27 @@ export class LogParserPipeline {
       .join('').length;
   }
 
+  /**
+   * The most specific Drain cluster whose template matches a line.
+   *
+   * `drain.match` breaks a similarity tie arbitrarily, and a placeholder-only
+   * cluster matches every line of its arity at similarity one, so it can hide the
+   * literal cluster a line already belongs to. This scan picks the matching
+   * template with the most literal text; it runs only when the registry hit had
+   * no literal weight at all.
+   */
+  private specificDrainMatch(text: string): { clusterId: number; template: string } | null {
+    let best: { clusterId: number; template: string; weight: number } | null = null;
+    for (const [clusterId, cluster] of this.drain.miner.drain.idToCluster.entries()) {
+      const template = cluster.logTemplateTokens.join(' ');
+      const weight = this.literalWeight(template);
+      if (weight === 0 || (best !== null && weight <= best.weight)) continue;
+      if (!PostProcessor.compile(template, this.lexicon)(text)) continue;
+      best = { clusterId, template, weight };
+    }
+    return best === null ? null : { clusterId: best.clusterId, template: best.template };
+  }
+
   /** Inference mode: classify logs without modifying state. */
   match(logMessage: string): LogParseResult | null {
     const result = this.matchSync(logMessage);
@@ -801,12 +822,16 @@ export class LogParserPipeline {
       // renamed 105 lines that four-token clusters of their own.
       if (this.literalWeight(strict.typedTemplate) === 0) {
         const drained = this.drain.match(text);
-        if (drained !== null && this.literalWeight(drained.template) > 0) {
+        const landed =
+          drained !== null && this.literalWeight(drained.template) > 0
+            ? { clusterId: drained.templateId, template: drained.template }
+            : this.specificDrainMatch(text);
+        if (landed !== null) {
           return {
             logId: String(this.nextLogId++),
-            template: drained.template,
-            abstractTemplate: toAbstractTemplate(drained.template, { lexicon: this.lexicon }),
-            templateId: this.canonicalId(drained.templateId),
+            template: landed.template,
+            abstractTemplate: toAbstractTemplate(landed.template, { lexicon: this.lexicon }),
+            templateId: this.canonicalId(landed.clusterId),
             parameters: [],
             source: 'drain-strict',
           };

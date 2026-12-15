@@ -114,8 +114,9 @@ describe('LogParserPipeline — per-cluster adoption', () => {
       (_unused, index) => `[ib_sm_sweep.c:${1450 + index}]: No topology change`,
     );
     const crons = Array.from({ length: 6 }, () => '(root) CMD (run-parts /etc/cron.hourly)');
+    const irqs = Array.from({ length: 6 }, (_unused, index) => `IRQ${index} used by override.`);
     const pipeline = buildPipeline('<*> <*> <*> <*>', 0.9);
-    pipeline.parseBatch([...devices, ...sweeps, ...crons]);
+    pipeline.parseBatch([...devices, ...sweeps, ...crons, ...irqs]);
     await pipeline.flush();
 
     expect(pipeline.match('[ib_sm_sweep.c:1455]: No topology change')?.abstractTemplate).toBe(
@@ -123,6 +124,11 @@ describe('LogParserPipeline — per-cluster adoption', () => {
     );
     expect(pipeline.match('(root) CMD (run-parts /etc/cron.hourly)')?.abstractTemplate).toBe(
       '(root) CMD (run-parts <*>)',
+    );
+    // `drain.match` returns the placeholder-only cluster on a similarity tie; the
+    // fallback must still find the literal cluster this line already belongs to.
+    expect(pipeline.match('IRQ0 used by override.')?.abstractTemplate).toBe(
+      'IRQ0 used by override.',
     );
   });
 

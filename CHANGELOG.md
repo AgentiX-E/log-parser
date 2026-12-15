@@ -67,10 +67,12 @@
   from the registry's wildcard bucket outranked the narrower Drain template a line already
   had, so 105 Thunderbird lines were reported as one collapsed event. `matchSync` now
   falls back to Drain's event when the registry template carries zero literal weight and
-  Drain holds one that carries literal text. Adoption is still allowed (the oracle keeps
-  such answers); only the stealing is stopped. Tests: the unsampled literal gate and
-  narrowing refusal in `ClusterAdoption.test.ts`, and a pipeline test with three
-  same-arity clusters in `perClusterAdoption.test.ts`.
+  Drain holds one that carries literal text; when `drain.match` itself returns the
+  placeholder-only cluster on a similarity tie (three `IRQ<n> used by override.` lines in
+  Thunderbird), a scan picks the matching template with the most literal text. Adoption
+  is still allowed (the oracle keeps such answers); only the stealing is stopped. Tests:
+  the unsampled literal gate and narrowing refusal in `ClusterAdoption.test.ts`, and a
+  pipeline test with four same-arity clusters in `perClusterAdoption.test.ts`.
 
 - **A failed provider published a zero-token hybrid row.** A dispatch that passed
   `deepseek/deepseek-reasoner` as the model id reached the API as
