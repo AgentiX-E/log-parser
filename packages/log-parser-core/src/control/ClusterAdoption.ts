@@ -289,12 +289,17 @@ export function selectAdoptionTargets(
     if (cluster.currentTemplate !== undefined) {
       // A cluster whose own samples produced this answer may be widened: the model
       // saw a line from it, so "this literal is a value" is evidence it can give.
-      // A cluster that only *matched* the answer has given no such evidence, and the
-      // one thing that must not happen to it is losing a literal it already holds.
+      // A cluster that only *matched* the answer has given no such evidence: it may
+      // receive a wider template only when every literal it erases is licensed by
+      // the same value predicate (and never a symbolic token), and it may not be
+      // narrowed at all. Without the value gate a model answer for one event erased
+      // the words of a sibling it was never asked about — Thunderbird's
+      // `<*> <*> <*> <*>` collapsed every four-token event in its partition.
       const sampled = asked === undefined || asked.has(cluster.clusterId);
+      const widens = isWidening(trimmed, cluster.currentTemplate, lexicon, isValueLiteral);
       const allowed = sampled
-        ? isWidening(trimmed, cluster.currentTemplate, lexicon, isValueLiteral)
-        : !opensSymbolicToken(trimmed, cluster.currentTemplate, lexicon);
+        ? widens
+        : widens && !opensSymbolicToken(trimmed, cluster.currentTemplate, lexicon);
       if (!allowed) continue;
     }
     if (cluster.members.every((member) => matches(member))) targets.push(cluster.clusterId);

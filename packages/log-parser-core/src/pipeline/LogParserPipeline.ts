@@ -770,6 +770,20 @@ export class LogParserPipeline {
     );
   }
 
+  /**
+   * How much literal text a template carries, ignoring placeholder syntax.
+   *
+   * A placeholder-only template weighs zero; it is a shape rather than an event.
+   */
+  private literalWeight(template: string): number {
+    return this.drain
+      .tokenize(template)
+      .map((token) => literalSkeleton(token, this.lexicon))
+      .join('')
+      .split('\u0000')
+      .join('').length;
+  }
+
   /** Inference mode: classify logs without modifying state. */
   match(logMessage: string): LogParseResult | null {
     const result = this.matchSync(logMessage);
@@ -781,6 +795,23 @@ export class LogParserPipeline {
     const text = this.normalizeText(logMessage);
     const strict = this.registry.matchStrict(text);
     if (strict) {
+      // A placeholder-only template has no literal anchor and matches every line
+      // of its arity. When Drain already holds a more specific event for this
+      // line, report that event: a learned `<*> <*> <*> <*>` in Thunderbird
+      // renamed 105 lines that four-token clusters of their own.
+      if (this.literalWeight(strict.typedTemplate) === 0) {
+        const drained = this.drain.match(text);
+        if (drained !== null && this.literalWeight(drained.template) > 0) {
+          return {
+            logId: String(this.nextLogId++),
+            template: drained.template,
+            abstractTemplate: toAbstractTemplate(drained.template, { lexicon: this.lexicon }),
+            templateId: this.canonicalId(drained.templateId),
+            parameters: [],
+            source: 'drain-strict',
+          };
+        }
+      }
       return {
         logId: String(this.nextLogId++),
         template: strict.typedTemplate,

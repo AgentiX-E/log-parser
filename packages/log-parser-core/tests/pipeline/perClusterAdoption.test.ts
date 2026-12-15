@@ -101,6 +101,31 @@ describe('LogParserPipeline — per-cluster adoption', () => {
     );
   });
 
+  it('does not let a placeholder-only answer rename a sibling cluster', async () => {
+    // Thunderbird's reasoner run: the answer for `sda1 sda2 sda3 sda4` was
+    // `<*> <*> <*> <*>`. Every digit-bearing literal is a value the literal gate
+    // licenses, so the answer was accepted into its own cluster — and the
+    // placeholder-only template then matched every other 4-token line, turning
+    // 105 correct lines into one collapsed event. A shape with no literal anchor
+    // must not outrank a template Drain already holds for the line.
+    const devices = Array.from({ length: 6 }, () => 'sda1 sda2 sda3 sda4');
+    const sweeps = Array.from(
+      { length: 6 },
+      (_unused, index) => `[ib_sm_sweep.c:${1450 + index}]: No topology change`,
+    );
+    const crons = Array.from({ length: 6 }, () => '(root) CMD (run-parts /etc/cron.hourly)');
+    const pipeline = buildPipeline('<*> <*> <*> <*>', 0.9);
+    pipeline.parseBatch([...devices, ...sweeps, ...crons]);
+    await pipeline.flush();
+
+    expect(pipeline.match('[ib_sm_sweep.c:1455]: No topology change')?.abstractTemplate).toBe(
+      '[ib_sm_sweep.c:<*>]: No topology change',
+    );
+    expect(pipeline.match('(root) CMD (run-parts /etc/cron.hourly)')?.abstractTemplate).toBe(
+      '(root) CMD (run-parts <*>)',
+    );
+  });
+
   it('refuses to unify two clusters by erasing a literal word the masker leaves alone', async () => {
     // The answer covers both clusters — every member matches it — but the only
     // thing it changes is `sda`/`sdb`, which the masking chain does not read as a

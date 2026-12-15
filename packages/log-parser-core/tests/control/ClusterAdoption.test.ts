@@ -358,6 +358,46 @@ describe('selectAdoptionTargets — provenance', () => {
   it('keeps the pre-provenance rule when no sample is named', () => {
     expect(selectAdoptionTargets('Fan speeds ( <*> <*> <*> <*> <*> <*> )', fans)).toEqual([18, 19]);
   });
+
+  it('holds an unsampled cluster to the literal gate too', () => {
+    // Thunderbird: the model answered `<*> <*> <*> <*>` for the four-token event
+    // `sda1 sda2 sda3 sda4`, and the partition carried 4-token neighbours it was
+    // never asked about. The symbolic-token rule saw words in `CMD`, `No`,
+    // `topology` and let the answer erase them, collapsing every 4-token event
+    // into one. The literal gate is the same licence for sampled and unsampled
+    // clusters: digits and masked values may be widened, words may not.
+    const members = [
+      { clusterId: 1, members: ['sda1 sda2 sda3 sda4'], currentTemplate: 'sda1 sda2 sda3 sda4' },
+      {
+        clusterId: 2,
+        members: ['(root) CMD (run-parts /etc/cron.hourly)'],
+        currentTemplate: '(root) CMD (run-parts /etc/cron.hourly)',
+      },
+      {
+        clusterId: 3,
+        members: ['[ib_sm_sweep.c:1455]: No topology change'],
+        currentTemplate: '[ib_sm_sweep.c:<NUM>]: No topology change',
+      },
+    ];
+    const isValue = (literal: string): boolean => /\d/.test(literal);
+    expect(selectAdoptionTargets('<*> <*> <*> <*>', members, undefined, [1], isValue)).toEqual([1]);
+  });
+
+  it('refuses a narrowing answer for a cluster it was not asked about', () => {
+    // An unsampled cluster may only be adopted as a duplicate (or a licensed
+    // widening); an answer that trades its wildcard for one sample's spelling is
+    // narrowing on no evidence at all.
+    const cluster = [
+      {
+        clusterId: 5,
+        members: ['disk read 10 bytes from sdb'],
+        currentTemplate: 'disk <*> bytes from <*>',
+      },
+    ];
+    expect(
+      selectAdoptionTargets('disk read 10 bytes from sdb', cluster, undefined, [9], () => true),
+    ).toEqual([]);
+  });
 });
 
 describe('hasPlaceholder', () => {

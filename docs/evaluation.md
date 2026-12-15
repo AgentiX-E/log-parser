@@ -285,16 +285,16 @@ pnpm verify:ceiling        # fails when a perfect answer scores below no answer
 | System                      |   GA |   PA |  PTA |      FTA | tokens |
 | --------------------------- | ---: | ---: | ---: | -------: | -----: |
 | log-parser (Drain only)     | 96.4 | 90.2 | 81.5 |     81.4 |      0 |
-| log-parser (hybrid, oracle) | 97.0 | 90.8 | 86.3 | **85.4** |      0 |
+| log-parser (hybrid, oracle) | 97.0 | 90.8 | 86.1 | **85.3** |      0 |
 
 The rows are zero-token, so the measurement runs on every push and costs nothing. What it
-buys is a bound no real run can give you: **85.4% is what this control plane can reach, and
+buys is a bound no real run can give you: **85.3% is what this control plane can reach, and
 81.4% is what it reaches with no model at all.** A model-driven run that lands between them
 is limited by its model; a run that lands _below_ the engine is limited by the pipeline, and
 that is a defect no prompt can fix.
 
 That distinction earned its place here. The first measurement of this row read **64.6%**, not
-85.4%: the repair stage turned `<*>:<*>` into `<*>`, `uid=<*>` into `<*>`, and
+85.3%: the repair stage turned `<*>:<*>` into `<*>`, `uid=<*>` into `<*>`, and
 `NameSystem.addStoredBlock:` into `<HOSTNAME>`, so a perfect answer arrived at the adoption
 gate unrecognisable — 13,558 gold token positions across the corpora are written in the
 shapes it erased. With the repairs narrowed to what the evidence licenses, the ceiling moved
@@ -327,7 +327,7 @@ template-review stage it reads:
 | ------------------------ | ---: | ---: | ---: | ---: | -------: | -----: | ------: |
 | Drain only (engine)      | 96.4 | 90.2 | 81.5 | 81.6 | **81.4** |      0 |       0 |
 | hybrid (`deepseek-chat`) | 96.4 | 90.2 | 81.8 | 81.7 | **81.6** |  9,438 | 0.00451 |
-| hybrid (oracle)          | 97.0 | 90.8 | 86.3 | 84.7 | **85.4** |      0 |       0 |
+| hybrid (oracle)          | 97.0 | 90.8 | 86.1 | 84.7 | **85.3** |      0 |       0 |
 
 **81.6% is 0.2pp ahead of spending nothing** — inside the ±0.5pp repeat band, so this is parity,
 not a win — and **+0.6pp ahead of LILAC**. It gains on four corpora (BGL +0.85, HealthApp
@@ -482,8 +482,10 @@ Replayed against the same recorded answers on the four corpora, the gate turns m
 55.0 → 68.6, HDFS 100.0), with grouping essentially flat. The price is visible in the ceiling: the
 oracle also widens `true`/`false` (HealthApp) and `root` (Thunderbird), which the gate now refuses,
 so `engine+oracle` moves from 89.64 to **85.45% FTA / 90.79% PA / 97.04% GA** (PTA 86.31, RTA
-84.70). `pnpm verify:ceiling` still holds on all sixteen corpora on all five metrics, and the
-zero-token engine's numbers are unchanged.
+84.70). Applying the same literal gate to _unsampled_ clusters (Thunderbird only) moves it once
+more to **85.31% FTA / 90.77% PA / 97.02% GA** (PTA 86.07, RTA 84.66). `pnpm verify:ceiling`
+still holds on all sixteen corpora on all five metrics, and the zero-token engine's numbers
+are unchanged.
 
 ## Ablation
 

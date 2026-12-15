@@ -51,6 +51,27 @@
 
 ### Fixed
 
+- **An unsampled cluster was outside the literal gate.** `selectAdoptionTargets` held a
+  cluster that contributed no sample to `opensSymbolicToken` only, so a sibling's answer
+  could erase ordinary event words: in Thunderbird's reasoner run the answer
+  `<*> <*> <*> <*>` (for `sda1 sda2 sda3 sda4`) rewrote `(root) CMD (run-parts …)` and
+  `[ib_sm_sweep.c:1455]: No topology change`, whose words carry no digits. An unsampled
+  cluster now has to pass the same widening and literal gate as a sampled one, plus the
+  symbolic-token rule; a narrowing answer is refused there too. Oracle ceiling moves only
+  on Thunderbird (FTA 78.64 → 76.41) because the oracle also erases those words — the
+  trade the literal gate was built to take — and fifteen corpora are unchanged:
+  **85.31% FTA / 90.77% PA / 97.02% GA**; engine bit-identical.
+
+- **A placeholder-only template renamed every line of its arity.** A learned answer with
+  no literal anchor (`<*> <*> <*> <*>`) matches every line of that token count; matching it
+  from the registry's wildcard bucket outranked the narrower Drain template a line already
+  had, so 105 Thunderbird lines were reported as one collapsed event. `matchSync` now
+  falls back to Drain's event when the registry template carries zero literal weight and
+  Drain holds one that carries literal text. Adoption is still allowed (the oracle keeps
+  such answers); only the stealing is stopped. Tests: the unsampled literal gate and
+  narrowing refusal in `ClusterAdoption.test.ts`, and a pipeline test with three
+  same-arity clusters in `perClusterAdoption.test.ts`.
+
 - **A failed provider published a zero-token hybrid row.** A dispatch that passed
   `deepseek/deepseek-reasoner` as the model id reached the API as
   `deepseek/deepseek/deepseek-reasoner`; every call failed, the pipeline degraded to the
