@@ -941,3 +941,140 @@ describe('OpenAICompatibleProvider batch contract', () => {
     expect(() => provider(1.5)).toThrow('maxOutputTokens must be a positive integer');
   });
 });
+
+describe('OpenAICompatibleProvider.adjudicatePositions', () => {
+  const requests = [
+    { template: 'Changing <*> acls to: yarn,curi', samples: ['Changing view acls to: yarn,curi'] },
+    { template: 'Server <*>', samples: ['Server environment:user.dir=/'] },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns no results for an empty request list without calling the model', async () => {
+    const result = await new OpenAICompatibleProvider({
+      provider: 'ollama',
+      model: 'q',
+    }).adjudicatePositions([]);
+    expect(result.results).toEqual([]);
+    expect(gObj).not.toHaveBeenCalled();
+  });
+
+  it('aligns structured answers by id and drops invalid indexes', async () => {
+    gObj.mockResolvedValueOnce(
+      mockObj({
+        object: {
+          results: [
+            { id: 1, variables: [1, 99, 1.5] },
+            { id: 0, variables: [1, 4, 1] },
+            { id: 0, variables: [0] },
+            { id: 5, variables: [0] },
+          ],
+        },
+        usage: { promptTokens: 100, completionTokens: 20 },
+      }) as never,
+    );
+
+    const result = await new OpenAICompatibleProvider({
+      provider: 'ollama',
+      model: 'q',
+    }).adjudicatePositions(requests);
+
+    expect(result.results).toEqual([{ variablePositions: [1, 4] }, { variablePositions: [1] }]);
+    expect(result.usage).toEqual({ promptTokens: 100, completionTokens: 20 });
+    expect(gObj).toHaveBeenCalledWith(
+      expect.objectContaining({
+        system: expect.stringContaining('position classifier'),
+        temperature: 0,
+      }),
+    );
+  });
+
+  it('rethrows an aborted call instead of retrying as text', async () => {
+    gObj.mockRejectedValueOnce(
+      Object.assign(new Error('request timed out'), { name: 'AbortError' }),
+    );
+    const model = new OpenAICompatibleProvider({ provider: 'ollama', model: 'q' });
+    await expect(model.adjudicatePositions(requests)).rejects.toThrow('request timed out');
+    expect(gTxt).not.toHaveBeenCalled();
+  });
+
+  it('falls back to text output when structured output is unsupported and remembers it', async () => {
+    gObj.mockRejectedValueOnce(Object.assign(new Error('unsupported'), { statusCode: 400 }));
+    gTxt.mockResolvedValue({
+      text: '{"results":[{"id":0,"variables":[4]},{"id":1,"variables":[1]}]}',
+      usage: { promptTokens: 40, completionTokens: 10 },
+      finishReason: 'stop',
+    } as never);
+
+    const model = new OpenAICompatibleProvider({
+      provider: 'ollama',
+      model: 'q',
+      maxOutputTokens: 256,
+    });
+    const first = await model.adjudicatePositions(requests);
+    expect(first.results).toEqual([{ variablePositions: [4] }, { variablePositions: [1] }]);
+    expect(first.usage).toEqual({ promptTokens: 40, completionTokens: 10 });
+
+    const second = await model.adjudicatePositions(requests);
+    expect(second.results).toHaveLength(2);
+    expect(gObj).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps empty answers for truncated, payload-less or malformed text replies', async () => {
+    gObj.mockRejectedValue(new Error('unsupported'));
+    const model = new OpenAICompatibleProvider({ provider: 'ollama', model: 'q' });
+
+    gTxt.mockResolvedValueOnce({ text: '{"results":[{"id":0', finishReason: 'length' } as never);
+    expect((await model.adjudicatePositions(requests)).results).toEqual([
+      { variablePositions: [] },
+      { variablePositions: [] },
+    ]);
+
+    gTxt.mockResolvedValueOnce({ text: 'no json here', finishReason: 'stop' } as never);
+    expect((await model.adjudicatePositions(requests)).results).toEqual([
+      { variablePositions: [] },
+      { variablePositions: [] },
+    ]);
+
+    gTxt.mockResolvedValueOnce({ text: '{broken}', finishReason: 'stop' } as never);
+    expect((await model.adjudicatePositions(requests)).results).toEqual([
+      { variablePositions: [] },
+      { variablePositions: [] },
+    ]);
+
+    gTxt.mockResolvedValueOnce({ text: '{"answer":1}', finishReason: 'stop' } as never);
+    expect((await model.adjudicatePositions(requests)).results).toEqual([
+      { variablePositions: [] },
+      { variablePositions: [] },
+    ]);
+  });
+
+  it('tolerates answers without variables or id and passes the output budget', async () => {
+    gObj.mockResolvedValueOnce(
+      mockObj({
+        object: { results: [{ id: 0 }, { variables: [1] }] },
+        usage: { promptTokens: 5, completionTokens: 1 },
+      }) as never,
+    );
+    const result = await new OpenAICompatibleProvider({
+      provider: 'ollama',
+      model: 'q',
+      maxOutputTokens: 512,
+    }).adjudicatePositions(requests);
+    expect(result.results).toEqual([{ variablePositions: [] }, { variablePositions: [] }]);
+    expect(gObj).toHaveBeenCalledWith(expect.objectContaining({ maxOutputTokens: 512 }));
+  });
+
+  it('handles an empty template as having no token positions', async () => {
+    gObj.mockResolvedValueOnce(
+      mockObj({ object: { results: [{ id: 0, variables: [0] }] } }) as never,
+    );
+    const result = await new OpenAICompatibleProvider({
+      provider: 'ollama',
+      model: 'q',
+    }).adjudicatePositions([{ template: '   ', samples: [] }]);
+    expect(result.results).toEqual([{ variablePositions: [] }]);
+  });
+});

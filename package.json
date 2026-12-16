@@ -35,7 +35,8 @@
     "benchmark:self-consistency": "npx tsx benchmark/self-consistency.ts --datasets all --max-failures 0",
     "benchmark:full": "npx tsx benchmark/full-scale.ts --datasets all --dir .cache/full --chunk 50000",
     "pack:verify": "node scripts/verify-pack.mjs",
-    "typecheck:tests": "pnpm -r run typecheck:tests"
+    "typecheck:tests": "pnpm -r run typecheck:tests",
+    "semantic-judge": "npx tsx benchmark/semantic-judge-cli.ts --datasets all --runs 1 --out benchmark/results/semantic-judge.json --md benchmark/results/semantic-judge.md"
   },
   "engines": {
     "node": ">=22.0.0",
@@ -73,7 +74,8 @@
       "@vitest/mocker": "^4.1.12",
       "esbuild": ">=0.28.1",
       "ai": ">=5.0.52",
-      "@ai-sdk/provider-utils": ">=3.0.98"
+      "@ai-sdk/provider-utils": ">=3.0.98",
+      "semver": ">=7.8.6"
     }
   }
 }

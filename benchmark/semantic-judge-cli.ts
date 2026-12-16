@@ -1,0 +1,103 @@
+/**
+ * CLI for the semantic position adjudication probe.
+ *
+ * Usage:
+ *   npx tsx benchmark/semantic-judge-cli.ts --datasets all --runs 3 \
+ *     --out benchmark/results/semantic-judge.json \
+ *     --md benchmark/results/semantic-judge.md
+ *
+ * Requires DEEPSEEK_API_KEY or ZHIPU_API_KEY; exits 2 without one.
+ */
+
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+
+import { isPositionAdjudicator } from '@agentix-e/log-parser-core';
+import { loadCorpora, selectSpecs } from './corpora.js';
+import { resolveProvider } from './provider.js';
+import {
+  SHARED_14,
+  SEMANTIC_FTA_TARGET,
+  judgeFamilies,
+  renderSemanticReport,
+  scoreCorpora,
+  selectWrongFamilies,
+  summarizeRun,
+  type SemanticCorpus,
+} from './semantic-judge.js';
+import { buildSystems } from './systems.js';
+
+function flag(argv: readonly string[], name: string, fallback: string): string {
+  const withEquals = argv.find((arg) => arg.startsWith(`${name}=`));
+  if (withEquals !== undefined) return withEquals.slice(name.length + 1);
+  const index = argv.indexOf(name);
+  return index >= 0 ? (argv[index + 1] ?? fallback) : fallback;
+}
+
+async function main(): Promise<void> {
+  const argv = process.argv.slice(2);
+  const datasets = flag(argv, '--datasets', 'all');
+  const runs = Math.max(1, Number(flag(argv, '--runs', '1')));
+  const batchSize = Math.max(1, Number(flag(argv, '--batch', '25')));
+  const out = flag(argv, '--out', 'benchmark/results/semantic-judge.json');
+  const md = flag(argv, '--md', 'benchmark/results/semantic-judge.md');
+  const cacheDir = flag(argv, '--cache-dir', '.cache/loghub');
+
+  const resolved = resolveProvider();
+  if (resolved === null || !isPositionAdjudicator(resolved.provider)) {
+    console.error('semantic-judge needs DEEPSEEK_API_KEY or ZHIPU_API_KEY');
+    process.exit(2);
+  }
+  const adjudicator = resolved.provider;
+
+  const [system] = buildSystems(['engine']);
+  if (system === undefined) throw new Error('engine system is unavailable');
+  const corpora = await loadCorpora(selectSpecs(datasets), {
+    cacheDir,
+    refresh: false,
+  });
+
+  const inputs: SemanticCorpus[] = [];
+  for (const corpus of corpora) {
+    const run = await system.run(corpus);
+    inputs.push({
+      dataset: corpus.name,
+      lines: corpus.lines,
+      oracle: corpus.oracle,
+      parsed: run.templates,
+    });
+  }
+  const selections = inputs.map((corpus) => selectWrongFamilies(corpus));
+  const families = selections.flatMap((selection) => selection.families);
+  console.error(
+    `${inputs.length} corpora, ${families.length} answerable wrong families ` +
+      `(${selections.reduce((sum, s) => sum + s.ineligibleFamilies, 0)} skipped)`,
+  );
+
+  const reports = [];
+  for (let run = 1; run <= runs; run++) {
+    const judged = await judgeFamilies(adjudicator, families, { batchSize });
+    const scores = scoreCorpora(inputs, selections, judged.decisions);
+    reports.push(
+      summarizeRun(resolved.label, run, scores, {
+        promptTokens: judged.promptTokens,
+        completionTokens: judged.completionTokens,
+        calls: judged.calls,
+      }),
+    );
+  }
+
+  const payload = {
+    model: resolved.label,
+    target: SEMANTIC_FTA_TARGET,
+    sharedCorpora: SHARED_14,
+    runs: reports,
+  };
+  await mkdir(dirname(out), { recursive: true });
+  await writeFile(out, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+  await mkdir(dirname(md), { recursive: true });
+  await writeFile(md, renderSemanticReport(resolved.label, reports), 'utf8');
+  console.error(`wrote ${out} and ${md}`);
+}
+
+await main();

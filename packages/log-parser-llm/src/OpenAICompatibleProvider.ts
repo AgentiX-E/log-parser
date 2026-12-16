@@ -4,10 +4,19 @@ import { z } from 'zod';
 import type {
   BatchExtractionOptions,
   IBatchLLMProvider,
+  IPositionAdjudicator,
   LlmBatchExtractionResult,
   LlmTemplateResult,
+  PositionAdjudicationRequest,
+  PositionAdjudicationResponse,
+  PositionAdjudicationResult,
 } from '@agentix-e/log-parser-core';
-import { PromptBuilder } from '@agentix-e/log-parser-core';
+import {
+  POSITION_ADJUDICATION_SYSTEM_PROMPT,
+  PromptBuilder,
+  buildPositionAdjudicationPrompt,
+  normalizeVariablePositions,
+} from '@agentix-e/log-parser-core';
 
 /**
  * Supported provider types for OpenAI-compatible LLM backends.
@@ -108,6 +117,21 @@ const batchResultSchema = z.object({
       }),
     )
     .describe('One entry per input group'),
+});
+
+/**
+ * Schema for position adjudication: one entry per request id, listing the
+ * zero-based token indexes the model reads as variables.
+ */
+const positionResultSchema = z.object({
+  results: z
+    .array(
+      z.object({
+        id: z.number().int().min(0).describe('The request id this answer belongs to'),
+        variables: z.array(z.number().int()).describe('Zero-based variable token indexes'),
+      }),
+    )
+    .describe('One entry per input request'),
 });
 
 /**
@@ -346,7 +370,7 @@ function isUnsupportedStructuredOutput(error: unknown): boolean {
   return /response_format|json_schema|structured output/i.test(message);
 }
 
-export class OpenAICompatibleProvider implements IBatchLLMProvider {
+export class OpenAICompatibleProvider implements IBatchLLMProvider, IPositionAdjudicator {
   readonly modelId: string;
   /** Batching capability marker; see {@link IBatchLLMProvider}. */
   readonly supportsBatching = true as const;
@@ -584,6 +608,112 @@ export class OpenAICompatibleProvider implements IBatchLLMProvider {
       return { templates: groups.map(empty), usage };
     }
   }
+
+  /**
+   * Classify the tokens of several templates in one round-trip.
+   *
+   * The answer is a list of variable token indexes per request id, never a rewritten
+   * template, so a model cannot restructure the template it was asked about. An
+   * invalid or out-of-range index is dropped by {@link normalizeVariablePositions};
+   * a missing or duplicated request id keeps its empty answer rather than borrowing
+   * a neighbour's classification.
+   */
+  async adjudicatePositions(
+    requests: readonly PositionAdjudicationRequest[],
+  ): Promise<PositionAdjudicationResponse> {
+    if (requests.length === 0) return { results: [] };
+
+    const tokenCounts = requests.map((request) => {
+      const trimmed = request.template.trim();
+      return trimmed.length === 0 ? 0 : trimmed.split(/\s+/).length;
+    });
+    const prompt = buildPositionAdjudicationPrompt(requests);
+    const empty = (): PositionAdjudicationResult[] =>
+      requests.map(() => ({ variablePositions: [] }));
+
+    if (this.structuredOutput === 'unknown') {
+      try {
+        const result = await this.bounded((abortSignal) =>
+          generateObject({
+            model: this.model,
+            schema: positionResultSchema,
+            system: POSITION_ADJUDICATION_SYSTEM_PROMPT,
+            prompt,
+            temperature: 0,
+            abortSignal,
+            ...(this.maxOutputTokens === undefined
+              ? {}
+              : { maxOutputTokens: this.maxOutputTokens }),
+          }),
+        );
+
+        return {
+          results: alignPositionResults(result.object.results, tokenCounts),
+          usage: readUsage(result.usage),
+        };
+      } catch (error) {
+        if (isAbortError(error)) throw error;
+        if (isUnsupportedStructuredOutput(error)) this.structuredOutput = 'unsupported';
+      }
+    }
+
+    const textResult = await this.bounded((abortSignal) =>
+      generateText({
+        model: this.model,
+        system: POSITION_ADJUDICATION_SYSTEM_PROMPT + '\nRespond ONLY with a valid JSON object.',
+        prompt,
+        temperature: 0,
+        abortSignal,
+        ...(this.maxOutputTokens === undefined ? {} : { maxOutputTokens: this.maxOutputTokens }),
+      }),
+    );
+
+    const usage = readUsage(textResult.usage);
+    if (textResult.finishReason === 'length') {
+      return { results: empty(), usage };
+    }
+
+    const payload = jsonPayload(textResult.text);
+    if (payload === undefined) {
+      return { results: empty(), usage };
+    }
+
+    try {
+      const parsed = JSON.parse(payload) as {
+        results?: Array<{ id?: number; variables?: unknown }>;
+      };
+      const entries = Array.isArray(parsed.results) ? parsed.results : [];
+      return { results: alignPositionResults(entries, tokenCounts), usage };
+    } catch {
+      return { results: empty(), usage };
+    }
+  }
+}
+
+/**
+ * Place position answers onto their requests by declared id.
+ *
+ * Out-of-range ids, duplicate ids and non-integer indexes are dropped, and an
+ * unanswered request keeps an empty list (every token constant) rather than the
+ * previous request's answer.
+ */
+function alignPositionResults(
+  entries: readonly { readonly id?: number; readonly variables?: unknown }[],
+  tokenCounts: readonly number[],
+): PositionAdjudicationResult[] {
+  const results: PositionAdjudicationResult[] = tokenCounts.map(() => ({ variablePositions: [] }));
+  const filled = new Set<number>();
+
+  for (const entry of entries) {
+    const id = entry.id;
+    if (typeof id !== 'number' || !Number.isInteger(id)) continue;
+    if (id < 0 || id >= tokenCounts.length || filled.has(id)) continue;
+    filled.add(id);
+    const raw = Array.isArray(entry.variables) ? (entry.variables as number[]) : [];
+    results[id] = { variablePositions: normalizeVariablePositions(raw, tokenCounts[id]!) };
+  }
+
+  return results;
 }
 
 /**

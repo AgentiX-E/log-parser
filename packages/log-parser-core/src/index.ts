@@ -10,6 +10,21 @@ export type {
 } from './llm/ILLMProvider.js';
 export { supportsBatching } from './llm/ILLMProvider.js';
 
+// ── Semantic position adjudication (optional provider capability) ──
+export type {
+  IPositionAdjudicator,
+  PositionAdjudicationRequest,
+  PositionAdjudicationResult,
+  PositionAdjudicationUsage,
+  PositionAdjudicationResponse,
+} from './llm/PositionAdjudicator.js';
+export {
+  POSITION_ADJUDICATION_SYSTEM_PROMPT,
+  buildPositionAdjudicationPrompt,
+  isPositionAdjudicator,
+  normalizeVariablePositions,
+} from './llm/PositionAdjudicator.js';
+
 // ── Embedding interfaces ──
 export type { IEmbeddingProvider } from './embedding/IEmbeddingProvider.js';
 
