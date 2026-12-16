@@ -12,8 +12,10 @@ import {
   perCorpusClaims,
   referenceRowClaims,
   sectionOf,
+  sharedDenominatorClaims,
   tableRowClaims,
 } from './verify-numbers.js';
+import { VARPARSER_PER_CORPUS_2K } from './varparser-ledger.js';
 
 /**
  * A stand-in system row. The readers only need `macro` and `datasets`, so the
@@ -147,6 +149,49 @@ describe('delta', () => {
     expect(
       deltaClaim('at equal cost, by **+38.4pp of macro FTA**.', 'r', ENGINE, undefined),
     ).toEqual([]);
+  });
+});
+
+describe('shared 14-corpus denominator', () => {
+  const rows = VARPARSER_PER_CORPUS_2K.map((r) => ({
+    dataset: r.dataset,
+    ga: 0.9,
+    pa: 0.9,
+    fta: 0.8,
+  }));
+
+  it('reads the three figures from the shared-denominator sentence', () => {
+    const md =
+      'On the shared 14-corpus denominator the engine reads **GA 90.00% / PA 90.00% / FTA 80.00%**';
+    const claims = sharedDenominatorClaims(md, 'evaluation', rows);
+    expect(claims).toHaveLength(3);
+    expect(claims.map((claim) => claim.where)).toEqual([
+      'evaluation: 14-corpus GA',
+      'evaluation: 14-corpus PA',
+      'evaluation: 14-corpus FTA',
+    ]);
+    expect(compareClaims(claims)).toEqual([]);
+  });
+
+  it('catches a stale 14-corpus claim against the measured shared-corpus means', () => {
+    const md =
+      'On the shared 14-corpus denominator the engine reads **GA 96.98% / PA 90.41% / FTA 82.94%**';
+    const mismatches = compareClaims(sharedDenominatorClaims(md, 'evaluation', rows));
+    expect(mismatches.map((m) => m.claim)).toEqual(['96.98%', '90.41%', '82.94%']);
+  });
+
+  it('returns no claims when the sentence is absent', () => {
+    expect(sharedDenominatorClaims('no sentence here', 'evaluation', rows)).toEqual([]);
+  });
+
+  it('throws when the artefact is missing one of the 14 shared corpora', () => {
+    expect(() =>
+      sharedDenominatorClaims(
+        'On the shared 14-corpus denominator the engine reads **GA 90.00% / PA 90.00% / FTA 80.00%**',
+        'evaluation',
+        rows.slice(0, 13),
+      ),
+    ).toThrow(/14 shared corpora/);
   });
 });
 

@@ -23,6 +23,8 @@
 
 import { readFile } from 'node:fs/promises';
 
+import { VARPARSER_PER_CORPUS_2K } from './varparser-ledger.js';
+
 /** The six numbers one system is scored on, as ratios in `[0, 1]`. */
 interface Metrics {
   readonly ga: number;
@@ -55,7 +57,7 @@ export interface ScoredSystem {
   readonly macro: Metrics;
   readonly datasets: readonly {
     readonly dataset: string;
-    readonly metrics: { readonly fta: number };
+    readonly metrics: { readonly fta: number; readonly ga?: number; readonly pa?: number };
   }[];
 }
 
@@ -215,6 +217,61 @@ export function referenceRowClaims(markdown: string, where: string, engine: Scor
       claim: ratio(group(match, 4)),
       measured: engine.macro.fta,
       places: 1,
+    },
+  ];
+}
+
+/** One corpus row on the shared 14-corpus denominator, with all three metrics. */
+export interface SharedDenominatorRow {
+  readonly dataset: string;
+  readonly ga: number;
+  readonly pa: number;
+  readonly fta: number;
+}
+
+/**
+ * The shared 14-corpus sentence: `On the shared 14-corpus denominator the engine reads
+ * **GA 96.98% / PA 90.41% / FTA 82.94%**`.
+ *
+ * The 16-corpus macro and the literature's 14-corpus macro are different denominators;
+ * a reader that only checked the 16-corpus headline would let the like-for-like claim
+ * drift. The measured side is the mean over exactly the fourteen VarParser corpora.
+ */
+export function sharedDenominatorClaims(
+  markdown: string,
+  where: string,
+  rows: readonly SharedDenominatorRow[],
+): Claim[] {
+  const match =
+    /On the shared 14-corpus denominator the engine reads \*\*GA ([\d.]+)% \/ PA ([\d.]+)% \/ FTA ([\d.]+)%\*\*/.exec(
+      markdown,
+    );
+  if (match === null) return [];
+  const names = new Set(VARPARSER_PER_CORPUS_2K.map((row) => row.dataset));
+  const shared = rows.filter((row) => names.has(row.dataset));
+  if (shared.length !== names.size) {
+    throw new Error(`expected ${names.size} shared corpora, got ${shared.length}`);
+  }
+  const mean = (metric: 'ga' | 'pa' | 'fta'): number =>
+    shared.reduce((sum, row) => sum + row[metric], 0) / shared.length;
+  return [
+    {
+      where: `${where}: 14-corpus GA`,
+      claim: ratio(group(match, 1)),
+      measured: mean('ga'),
+      places: 2,
+    },
+    {
+      where: `${where}: 14-corpus PA`,
+      claim: ratio(group(match, 2)),
+      measured: mean('pa'),
+      places: 2,
+    },
+    {
+      where: `${where}: 14-corpus FTA`,
+      claim: ratio(group(match, 3)),
+      measured: mean('fta'),
+      places: 2,
     },
   ];
 }
@@ -533,11 +590,22 @@ async function main(): Promise<void> {
   const evaluation = await readFile(evaluationPath, 'utf8');
 
   const benchmarkSection = sectionOf(readme, '### Deterministic, zero tokens');
+  const sharedRows: SharedDenominatorRow[] = [];
+  for (const row of engine.datasets) {
+    if (row.metrics.ga === undefined || row.metrics.pa === undefined) continue;
+    sharedRows.push({
+      dataset: row.dataset,
+      ga: row.metrics.ga,
+      pa: row.metrics.pa,
+      fta: row.metrics.fta,
+    });
+  }
 
   const claims: Claim[] = [
     ...headlineClaims(readme, readmePath, engine),
     ...tableRowClaims(readme, readmePath, engine),
     ...referenceRowClaims(evaluation, evaluationPath, engine),
+    ...sharedDenominatorClaims(evaluation, evaluationPath, sharedRows),
     ...perCorpusClaims(benchmarkSection, `${readmePath} §deterministic`, engine, baseline),
     ...deltaClaim(benchmarkSection, `${readmePath} §deterministic`, engine, baseline),
   ];

@@ -123,6 +123,14 @@ jobs:
       - name: Per-corpus head-to-head ledger
         run: pnpm head-to-head
 
+      # Per-corpus head-to-head against VarParser on the shared 14-corpus
+      # denominator (Android and Windows excluded). Regenerates the SVG the
+      # evaluation doc embeds and fails if the transcribed rows stop reconstructing
+      # the paper's printed averages — including the 0.09pp FTA gap that is
+      # recorded rather than smoothed over.
+      - name: Shared 14-corpus VarParser ledger
+        run: pnpm varparser-ledger
+
       # The experiment's best-scoring deliverable combination must be the default
       # the product ships. Oracle ceilings and failed runs are excluded by score,
       # and accuracy is priced against tokens, so a free engine beats a paid hybrid
@@ -336,6 +344,13 @@ jobs:
             --json benchmark/results/pa-diagnosis.json \
             --md benchmark/results/pa-diagnosis.md
 
+      # The diagnostics numbers are pasted into README.md and docs/evaluation.md by
+      # hand and drifted once (3,130/1,149 and 3,398/3,231 survived after the engine
+      # read 3,011/1,030). This reads the artefacts back and fails on any mismatch,
+      # and cross-checks the two taxonomies against each other.
+      - name: Published diagnostics match the run
+        run: pnpm verify:diagnostics
+
       # Rare-group stratification (TAILOR cut: oracle template < 5 instances).
       # Zero tokens: applies the same TA-Eval-Rep metrics to rare and frequent
       # oracle groups so the macro average can no longer hide the long tail.
@@ -350,7 +365,7 @@ jobs:
       - name: Publish job summary
         if: always()
         run: |
-          for report in deterministic head-to-head masking-ablation span-collapse event-evidence measured-units sibling-vocabulary witness-frame word-vocabulary value-run literal-variance self-consistency pa-diagnosis rare-group token-ceiling reachability annotation-claims annotation-conventions alpha-date; do
+          for report in deterministic head-to-head varparser-ledger masking-ablation span-collapse event-evidence measured-units sibling-vocabulary witness-frame word-vocabulary value-run literal-variance self-consistency pa-diagnosis rare-group token-ceiling reachability annotation-claims annotation-conventions alpha-date; do
             if [ -f "benchmark/results/$report.md" ]; then
               cat "benchmark/results/$report.md" >> "$GITHUB_STEP_SUMMARY"
               echo '' >> "$GITHUB_STEP_SUMMARY"

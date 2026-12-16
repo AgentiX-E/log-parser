@@ -270,9 +270,15 @@ Switch: `eventSeparation.wordVocabulary`; ablation system `engine-no-word-vocabu
 
 | Gap            |                              Size | Cause                                                                                                                                                                                                                                            |
 | -------------- | --------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Grouping (GA)  | **+3.7pp ahead** of LILAC (92.7%) | five corpora at 100.0%, ten at or above 99.0% and thirteen at or above 96.0%; the ones below are Linux (81.2%, one 909-line family the annotation writes in a shape no line contains), Mac (84.4%) and Android (90.1%)                           |
-| Parsing (PA)   | **+6.0pp ahead** of LILAC (84.2%) | measured, not guessed: of 3,231 wrong lines, 1,978 differ in token _count_, 659 differ in an aligned literal word, 448 mask a literal the oracle keeps, 146 keep a literal the oracle masks                                                      |
-| Template (FTA) | **+0.3pp ahead** of LILAC (81.0%) | a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
+| Grouping (GA)  | **+4.3pp ahead** of LILAC (92.7%) | on the shared 14-corpus denominator (engine GA 96.98%): five corpora at 100.0%, eleven at or above 99.0% and thirteen at or above 96.0%; the ones below are Linux (81.2%, one 909-line family the annotation writes in a shape no line contains), Mac (84.4%) and Android (90.1%) |
+| Parsing (PA)   | **+6.2pp ahead** of LILAC (84.2%) | on the same 14 corpora (engine PA 90.41%); measured, not guessed: of 3,011 wrong lines, 1,978 differ in token _count_, 558 differ in an aligned literal word, 329 mask a literal the oracle keeps, 146 keep a literal the oracle masks |
+| Template (FTA) | **+1.9pp ahead** of LILAC (81.0%) | on the same 14 corpora (engine FTA 82.94%); a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
+
+The same 14-corpus denominator is the one the LLM-parser papers report. Against **VarParser**
+(WWW'26, the strongest training-free LLM parser there), `pnpm varparser-ledger` records the engine
+winning **9** corpora to **5**, a paired macro margin of **+0.43pp** FTA (**+0.34pp** against the
+paper's printed average). The paper's fourteen printed per-corpus FTA cells average **82.51%**, not
+its printed **82.6%** — a 0.09pp gap the ledger's transcription guard records rather than smooths over.
 
 The last row used to end with a stronger claim — that those families are annotations _no_
 line-preserving template can satisfy. `benchmark/token-ceiling.ts` measures that claim and refutes
@@ -280,10 +286,10 @@ it: a line-preserving parser that is allowed to **collapse a run** of tokens int
 (`0 bytes sent,` → `<*>,`) can reach `PA` 100.0% on Proxifier and Linux 69.2%, for a macro ceiling of
 **98.1% against the 90.2% measured**.
 
-The 3,398 wrong lines split in two, and the split lines up with the taxonomy exactly: **all 1,978
+The 3,011 wrong lines split in two, and the split lines up with the taxonomy exactly: **all 1,978
 `shape` lines are outside** what a one-token-per-wildcard template can reach — their annotations drop
-text no member line has — while **every** `over-mask` line (449), **every** `under-mask` line (166) and
-**802 of 805** `literal` lines are inside it. The three exceptions are annotations that invent a
+text no member line has — while **every** `over-mask` line (329), **every** `under-mask` line (146) and
+**555 of 558** `literal` lines are inside it. The three exceptions are annotations that invent a
 wildcard instead of dropping one (`vibrate=[]` written `vibrate=[<*>]`). That ledger is
 `benchmark/reachability.ts`. Four of the readings that would close part of the reachable half were
 measured against the same annotations _before_ being written as code, and all four cost more than
@@ -394,7 +400,7 @@ removed after a full ablation showed it added 0.12pp FTA inside the noise band w
 | Metric        | Value                                     |
 | ------------- | ----------------------------------------- |
 | Coverage gate | 95% on all four dimensions, every package |
-| 3/7 packages  | 100% coverage all 4 dimensions (node, webllm, cli) |
+| 4/7 packages  | 100% coverage all 4 dimensions (browser, cli, node, webllm) |
 | Core tests    | 1,712 passing, 19 skipped                 |
 | TypeScript    | strict mode, zero `@ts-nocheck` in core   |
 | Node.js/ESM   | Node ≥22, ESM-only                        |

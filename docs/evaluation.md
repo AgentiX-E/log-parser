@@ -109,6 +109,7 @@ numbers this project compares itself to, and the reason each one is admissible:
 | LogPPT                         | ICSE'23 | Loghub-2k  | 61.2%     | 73.6%     | 47.8%     | LILAC Table 3          |
 | LILAC                          | FSE'24  | Loghub-2k  | 92.7%     | 84.2%     | 81.0%     | LILAC Table 3          |
 | SCOPE\*                        | 2026    | Loghub-2k  | 99.0%†    | 91.7%     | 76.8%     | author README          |
+| VarParser††                    | WWW'26  | 14 corpora | 92.2%     | 92.7%     | 82.6%     | arXiv 2601.22676 Table 1 |
 | **log-parser (deterministic)** | —       | 16 corpora | **96.7%** | **90.6%** | **81.8%** | this harness, 0 tokens |
 
 \* SCOPE is the only reference here that discloses its own cost — 24,079.7 LLM tokens per
@@ -121,6 +122,9 @@ template/message-level and are comparable: on FTA this engine leads SCOPE by **+
 token cost**. Numbers are transcribed from the author's 16-corpus "Average" row
 ([source](https://github.com/Fan-Dongyi/scopeLog)); SOTA2/WizWand lists SCOPE as a per-corpus
 leader on several Loghub-2.0 datasets but is a third-party aggregate, not a primary source.
+†† VarParser is reported on the 14-corpus Loghub-2k denominator (Android and Windows excluded).
+Its printed Average row reads GA 92.2% / PA 92.7% / FTA 82.6%; the fourteen printed per-corpus FTA
+cells recompute to 82.51%, a 0.09pp gap the ledger below records rather than smooths over.
 
 ### Per-corpus head-to-head: where the macro hides the wins and losses
 
@@ -174,6 +178,38 @@ used as a reference for a 2k run — they have their own leaderboard, below.
 LILAC covers 14 datasets; Loghub-2.0 does not annotate Android or Windows, which this harness
 scores from the original Loghub labels. Both macros are therefore reported, and the 14-corpus
 row is the like-for-like one.
+
+### The shared 14-corpus denominator: VarParser, and a printed average that does not reconstruct
+
+On the shared 14-corpus denominator the engine reads **GA 96.98% / PA 90.41% / FTA 82.94%**
+(the 16-corpus macro is GA 96.73% / PA 90.59% / FTA 81.76%). Against VarParser's printed averages
+(GA 92.2% / PA 92.7% / FTA 82.6%) that is +4.8pp GA, −2.3pp PA and +0.34pp FTA. VarParser is the
+strongest training-free LLM parser on this denominator (arXiv 2601.22676, WWW'26).
+
+The per-corpus ledger — regenerated from the deterministic artefact by `pnpm varparser-ledger` in
+CI — pairs the same fourteen corpora and records the verdicts per corpus: the engine wins **9**,
+VarParser wins **5**, with **0** ties, and a median per-corpus FTA margin of **+2.20pp**.
+
+- The engine's largest leads are Apache **+10.30pp**, Thunderbird **+8.55pp**, Mac **+6.97pp**,
+  BGL **+6.83pp** and Linux **+6.69pp**.
+- VarParser leads on **Proxifier (−22.22pp FTA, −47.45pp PA)**, Zookeeper **(−8.20pp)**, Spark
+  **(−3.64pp)**, OpenSSH **(−3.44pp)** and OpenStack **(−0.45pp)**. Proxifier is the same 947-line
+  shape family the SCOPE ledger exposes; 83% of the paired macro gap sits in that one corpus.
+- The asymmetry inside a win repeats: on **Linux** the engine leads VarParser by **+6.69pp FTA**
+  yet trails by **−28.90pp PA**, which is why FTA, not PA, is this project's primary target.
+
+**The printed average does not reconstruct from the printed rows.** VarParser's Average row reports
+**82.6% FTA**, but its own fourteen per-corpus FTA cells average **82.51%** — a 0.09pp gap that
+one-decimal rounding (±0.05pp) cannot explain; its PA average reconstructs exactly (92.7%) and GA
+rounds to the printed 92.2% (recomputed 92.15%). The ledger therefore reports both margins:
+**+0.43pp against the paired per-corpus rows** and **+0.34pp against the printed average**. The
+transcription guard in `benchmark/varparser-ledger.ts` pins the per-corpus mean and the gap, so a
+shifted column or a quiet "fix" of the rows fails CI.
+
+![Per-corpus template F1: engine versus VarParser (14 corpora, 2k)](./assets/varparser-head-to-head.svg)
+
+(dark bar = engine, light bar = VarParser, red = engine ahead, green = engine behind; the signed
+delta is printed beside every pair).
 
 ![FTA against tokens per 1,000 lines](./assets/accuracy-cost.svg)
 
@@ -987,7 +1023,7 @@ work splits:
 _which of these could another reading win_, and _which of these no reading can win_.
 
 A wrong line is **reachable** when its oracle template can be laid over the line's own tokens with one
-wildcard per token. On this release that is **1,149 of 3,130 wrong lines (36.7%)** — an upper bound on
+wildcard per token. On this release that is **1,030 of 3,011 wrong lines (34.2%)** — an upper bound on
 what one more masking rule could recover. The other 1,978 are outside the class, and the reason is not
 one thing:
 
@@ -1003,9 +1039,9 @@ one-wildcard-per-token reading can only do neither. The third row is measured ra
 it is zero — which is worth knowing, because "the annotation is wrong" is the easiest explanation to
 reach for and the corpora do not support it.
 
-The reachable remainder is small families, not one mechanism: the largest is 45 lines and the median
-family is under ten (HPC's `via interface ee0` against `alt0`, Linux's `user=guest`, Android's
-`Intent { … }` lines). Each is a position where the annotation keeps a literal the engine wildcards
+The reachable remainder is small families, not one mechanism: the largest is 39 lines and the median
+family is under ten (Android's `updateClipping` family, Mac's file stamp, OpenStack's event UUID,
+Linux's `user=guest`). Each is a position where the annotation keeps a literal the engine wildcards
 because the same position varies elsewhere in the corpus — a judgement about _meaning_ rather than
 about shape, which is why the deterministic plan stops here instead of adding one rule per family.
 
@@ -1570,29 +1606,29 @@ with one wildcard per token, and the rest need an annotation that no member line
 | ------------ | --------: | --------: | -----: | -----: |
 | Linux        |       954 |        43 |  52.3% |  77.6% |
 | Proxifier    |       949 |         2 |  52.5% |  77.8% |
-| Mac          |       456 |       404 |  77.2% |  67.2% |
+| Mac          |       428 |       376 |  78.6% |  67.7% |
 | Android      |       298 |       266 |  85.1% |  68.2% |
 | Thunderbird  |       126 |       111 |  93.7% |  66.4% |
-| HPC          |       111 |       105 |  94.5% |  78.7% |
 | Hadoop       |        62 |        62 |  96.9% |  76.9% |
 | OpenStack    |        37 |        37 |  98.2% |  95.3% |
 | HealthApp    |        35 |        35 |  98.3% |  80.0% |
 | BGL          |        31 |        24 |  98.5% |  85.2% |
 | Windows      |        29 |        23 |  98.6% |  78.8% |
 | Zookeeper    |        24 |        21 |  98.8% |  86.6% |
+| HPC          |        20 |        14 |  99.0% |  83.3% |
 | Spark        |        13 |        13 |  99.4% |  75.8% |
 | OpenSSH      |         5 |         3 |  99.8% |  88.5% |
 | HDFS, Apache |         0 |         0 | 100.0% | 100.0% |
-| **All**      | **3,130** | **1,149** |        |        |
+| **All**      | **3,011** | **1,030** |        |        |
 
-**1,149 of 3,130 wrong lines (36.7%) are reachable**, and the split between the two error taxonomies
+**1,030 of 3,011 wrong lines (34.2%) are reachable**, and the split between the two error taxonomies
 is exact rather than approximate — the cross-tab is printed by the tool itself
 (`benchmark/results/reachability.md`), so it cannot drift from the score:
 
 | Kind         | Wrong | Reachable | Where the rest goes                                                                    |
 | ------------ | ----: | --------: | -------------------------------------------------------------------------------------- |
 | `shape`      | 1,978 |     **0** | the annotation drops text no member line has, or writes a field narrower than the line |
-| `over-mask`  |   448 |   **448** | a name the annotation keeps that masking replaced                                      |
+| `over-mask`  |   329 |   **329** | a name the annotation keeps that masking replaced                                      |
 | `under-mask` |   146 |   **146** | a literal masking kept that the annotation replaced                                    |
 | `literal`    |   558 |   **555** | the same number of tokens, a different literal frame                                   |
 
@@ -1600,7 +1636,9 @@ The second table is the same tool at the current commit; the first is history. A
 ledger read 1,590 of 3,571, and the 173 lines the closer fixed are exactly the drop in `literal`
 (975 → 805) with `shape` untouched. The namespace and selector readings moved the other two
 under-mask and over-mask buckets and `literal` again (805 → 659) — 167 lines; the qualifier reading
-took another 101 out of `literal` (659 → 558) — and `shape` is still untouched at 1,978.
+took another 101 out of `literal` (659 → 558). The later evidence-gated readings (witnessed literal,
+bracket frame, narrowing) took 119 lines out of `over-mask` (448 → 329, total wrong 3,130 → 3,011) —
+and `shape` is still untouched at 1,978.
 
 The three that fall outside are the annotations that _invent_ a wildcard rather than drop one: Mac
 writes `-_continuousScroll` as `<*>-_continuousScroll`, and Android writes an empty `vibrate=[]` as
@@ -1610,11 +1648,12 @@ taxonomy the diagnosis already used says which half of the remainder is a maskin
 Three families are worth naming with their numbers, because the ledger counts all three as reachable
 and only one of them can be reached by a rule that survives the other corpora:
 
-- **HPC's 105 lines are reachable one at a time and not together.** `via interface alt0|ee0|scip0` is
+- **HPC's 105 lines were reachable one at a time and not together.** At that snapshot `via interface alt0|ee0|scip0` was
   a closed vocabulary of names in which the annotation keeps every spelling; `Failed password for
 root|uucp|ftp` is a closed vocabulary of names in which the annotation masks every spelling. No
   token, no count and no statistic distinguishes them, so the per-line ledger says reachable while the
-  joint template that would reach them says otherwise. The rule that would split HPC was measured
+  joint template that would reach them says otherwise. The later evidence-gated readings cut HPC to
+  **20 wrong / 14 reachable** lines (PA 99.0% / FTA 83.3%). The rule that would split HPC was measured
   across all 16 corpora: **GA 96.36 → 95.07, PA 88.84 → 87.64, FTA 80.59 → 79.82**, with HPC
   **+4.55/+4.61** and OpenSSH **−19.15/−11.27**, Zookeeper **−2.00/−2.92**, Hadoop **−1.95/−1.44**,
   BGL **−0.90/−0.71**.

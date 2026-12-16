@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 606" width="960" height="606" role="img" aria-label="Per-corpus template F1: engine versus VarParser">
+<rect width="960" height="606" fill="#ffffff"/>
+<text x="150" y="30" font-family="system-ui, sans-serif" font-size="17" font-weight="600" fill="#212529">Per-corpus template F1 — engine vs VarParser (14 corpora, 2k)</text>
+<text x="150" y="52" font-family="system-ui, sans-serif" font-size="12" fill="#495057">Dark bar = engine · light bar = VarParser. Engine 82.94% vs VarParser 82.51% paired macro (+0.43pp).</text>
+<rect x="848" y="18" width="14" height="10" fill="#343a40"/>
+<text x="866" y="27" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">engine</text>
+<rect x="848" y="34" width="14" height="10" fill="#adb5bd"/>
+<text x="866" y="43" font-family="system-ui, sans-serif" font-size="11" fill="#495057">VarParser</text>
+<line x1="150.0" y1="70" x2="150.0" y2="546" stroke="#e9ecef" stroke-width="1"/>
+<text x="150.0" y="562" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">0%</text>
+<line x1="322.5" y1="70" x2="322.5" y2="546" stroke="#e9ecef" stroke-width="1"/>
+<text x="322.5" y="562" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">25%</text>
+<line x1="495.0" y1="70" x2="495.0" y2="546" stroke="#e9ecef" stroke-width="1"/>
+<text x="495.0" y="562" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">50%</text>
+<line x1="667.5" y1="70" x2="667.5" y2="546" stroke="#e9ecef" stroke-width="1"/>
+<text x="667.5" y="562" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">75%</text>
+<line x1="840.0" y1="70" x2="840.0" y2="546" stroke="#e9ecef" stroke-width="1"/>
+<text x="840.0" y="562" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">100%</text>
+<text x="142" y="83" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">Apache</text>
+<rect x="150" y="70" width="690.0" height="11" fill="#343a40"/>
+<rect x="150" y="84" width="618.9" height="11" fill="#adb5bd"/>
+<text x="848" y="85" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#d62728">+10.30pp</text>
+<text x="142" y="117" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">Thunderbird</text>
+<rect x="150" y="104" width="458.5" height="11" fill="#343a40"/>
+<rect x="150" y="118" width="399.5" height="11" fill="#adb5bd"/>
+<text x="848" y="119" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#d62728">+8.55pp</text>
+<text x="142" y="151" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">Mac</text>
+<rect x="150" y="138" width="466.9" height="11" fill="#343a40"/>
+<rect x="150" y="152" width="418.8" height="11" fill="#adb5bd"/>
+<text x="848" y="153" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#d62728">+6.97pp</text>
+<text x="142" y="185" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">BGL</text>
+<rect x="150" y="172" width="588.1" height="11" fill="#343a40"/>
+<rect x="150" y="186" width="541.0" height="11" fill="#adb5bd"/>
+<text x="848" y="187" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#d62728">+6.83pp</text>
+<text x="142" y="219" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">Linux</text>
+<rect x="150" y="206" width="535.3" height="11" fill="#343a40"/>
+<rect x="150" y="220" width="489.2" height="11" fill="#adb5bd"/>
+<text x="848" y="221" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#d62728">+6.69pp</text>
+<text x="142" y="253" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">Hadoop</text>
+<rect x="150" y="240" width="530.8" height="11" fill="#343a40"/>
+<rect x="150" y="254" width="515.4" height="11" fill="#adb5bd"/>
+<text x="848" y="255" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#d62728">+2.22pp</text>
+<text x="142" y="287" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">HDFS</text>
+<rect x="150" y="274" width="690.0" height="11" fill="#343a40"/>
+<rect x="150" y="288" width="674.8" height="11" fill="#adb5bd"/>
+<text x="848" y="289" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#d62728">+2.20pp</text>
+<text x="142" y="321" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">HPC</text>
+<rect x="150" y="308" width="575.0" height="11" fill="#343a40"/>
+<rect x="150" y="322" width="574.1" height="11" fill="#adb5bd"/>
+<text x="848" y="323" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#d62728">+0.13pp</text>
+<text x="142" y="355" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">HealthApp</text>
+<rect x="150" y="342" width="552.0" height="11" fill="#343a40"/>
+<rect x="150" y="356" width="551.3" height="11" fill="#adb5bd"/>
+<text x="848" y="357" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#d62728">+0.10pp</text>
+<text x="142" y="389" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">OpenStack</text>
+<rect x="150" y="376" width="657.9" height="11" fill="#343a40"/>
+<rect x="150" y="390" width="661.0" height="11" fill="#adb5bd"/>
+<text x="848" y="391" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#2ca02c">-0.45pp</text>
+<text x="142" y="423" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">OpenSSH</text>
+<rect x="150" y="410" width="610.4" height="11" fill="#343a40"/>
+<rect x="150" y="424" width="634.1" height="11" fill="#adb5bd"/>
+<text x="848" y="425" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#2ca02c">-3.44pp</text>
+<text x="142" y="457" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">Spark</text>
+<rect x="150" y="444" width="522.7" height="11" fill="#343a40"/>
+<rect x="150" y="458" width="547.9" height="11" fill="#adb5bd"/>
+<text x="848" y="459" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#2ca02c">-3.64pp</text>
+<text x="142" y="491" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">Zookeeper</text>
+<rect x="150" y="478" width="597.5" height="11" fill="#343a40"/>
+<rect x="150" y="492" width="654.1" height="11" fill="#adb5bd"/>
+<text x="848" y="493" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#2ca02c">-8.20pp</text>
+<text x="142" y="525" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">Proxifier</text>
+<rect x="150" y="512" width="536.7" height="11" fill="#343a40"/>
+<rect x="150" y="526" width="690.0" height="11" fill="#adb5bd"/>
+<text x="848" y="527" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#2ca02c">-22.22pp</text>
+<text x="150" y="588" font-family="system-ui, sans-serif" font-size="11" fill="#868e96">Engine 9 wins · VarParser 5 wins · 0 ties · source: arXiv 2601.22676 Table 1</text>
+</svg>

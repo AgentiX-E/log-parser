@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### Added — shared 14-corpus VarParser ledger and published-average guard
+
+- **Per-corpus ledger against VarParser on the 14-corpus Loghub-2k denominator.** `benchmark/varparser-ledger.ts`
+  transcribes the fourteen per-corpus rows from arXiv 2601.22676 Table 1, pairs them with the
+  deterministic artefact, and emits JSON, Markdown and `docs/assets/varparser-head-to-head.svg`
+  via `pnpm varparser-ledger` (wired into both `pnpm ci` and the SOTA Benchmark deterministic
+  job). The engine leads **9–5** on FTA with a paired macro margin of **+0.43pp**
+  (82.94% vs 82.51%).
+- **The transcription guard records a real paper-internal inconsistency.** VarParser's printed
+  Average row reports 82.6% FTA while its fourteen printed per-corpus FTA cells average 82.51%
+  — a 0.09pp gap that one-decimal rounding cannot explain. The guard pins the recomputed mean
+  and the gap; the ledger reports both margins (+0.43pp paired, +0.34pp vs printed average).
+  `pnpm verify:numbers` now also checks the shared 14-corpus sentence in `docs/evaluation.md`.
+- **Stale diagnostics numbers reconciled with the current engine.** The "Where the remaining
+  gap is" table in `README.md` and the reachability section of `docs/evaluation.md` still
+  carried pre-fix counts (3,130 / 3,398 wrong lines, 448 over-mask lines, 3,231 taxonomy sum).
+  They now read the current artefacts: **3,011 wrong lines / 1,030 reachable (34.2%)**, shape
+  1,978, over-mask 329, under-mask 146, literal 558 (555 reachable), and the LILAC margins on
+  the shared 14-corpus denominator (+4.3pp GA, +6.2pp PA, +1.9pp FTA).
+
 ## [1.1.0] — 2026-12-16
 
 First minor release of the stable line. Adds a host-extensible persistence contract owned by

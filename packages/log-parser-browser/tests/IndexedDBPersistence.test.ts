@@ -225,4 +225,81 @@ describe('IndexedDBPersistence — failure paths', () => {
     await expect(persistence.init()).rejects.toThrow(/Request failed: unknown error/);
     expect(persistence.isInitialized()).toBe(false);
   });
+
+  it('propagates a failed write request as a readable error', async () => {
+    // The write path was uncovered: every test opened a real database and wrote
+    // successfully, so the rejection branch of `promisifyRequest` never ran.
+    const requestFake = (error: DOMException | null): IDBRequest<IDBValidKey> => {
+      const request = {
+        onsuccess: null as unknown as ((ev: Event) => void) | null,
+        onerror: null as unknown as ((ev: Event) => void) | null,
+        result: undefined as unknown as IDBValidKey,
+        error,
+      };
+      queueMicrotask(() => request.onerror?.(new Event('error')));
+      return request as unknown as IDBRequest<IDBValidKey>;
+    };
+
+    const fakeDb = {
+      transaction: () => ({
+        objectStore: () => ({
+          put: () => requestFake(new DOMException('Quota exceeded', 'QuotaExceededError')),
+        }),
+      }),
+    };
+    const factory = {
+      open: () => {
+        const request = {
+          onsuccess: null as unknown as ((ev: Event) => void) | null,
+          onerror: null as unknown as ((ev: Event) => void) | null,
+          onupgradeneeded: null as unknown as ((ev: Event) => void) | null,
+          result: fakeDb,
+          error: null,
+        };
+        queueMicrotask(() => request.onsuccess?.(new Event('success')));
+        return request as unknown as IDBOpenDBRequest;
+      },
+    } as unknown as IDBFactory;
+
+    const persistence = new IndexedDBPersistence(factory);
+    await persistence.init();
+    await expect(persistence.saveState(new Uint8Array([1]))).rejects.toThrow(
+      /Request failed: Quota exceeded/,
+    );
+  });
+
+  it('propagates a failed read request with a fallback message when error is null', async () => {
+    const requestFake = (): IDBRequest<unknown> => {
+      const request = {
+        onsuccess: null as unknown as ((ev: Event) => void) | null,
+        onerror: null as unknown as ((ev: Event) => void) | null,
+        result: null,
+        error: null,
+      };
+      queueMicrotask(() => request.onerror?.(new Event('error')));
+      return request as unknown as IDBRequest<unknown>;
+    };
+    const fakeDb = {
+      transaction: () => ({
+        objectStore: () => ({ get: () => requestFake() }),
+      }),
+    };
+    const factory = {
+      open: () => {
+        const request = {
+          onsuccess: null as unknown as ((ev: Event) => void) | null,
+          onerror: null as unknown as ((ev: Event) => void) | null,
+          onupgradeneeded: null as unknown as ((ev: Event) => void) | null,
+          result: fakeDb,
+          error: null,
+        };
+        queueMicrotask(() => request.onsuccess?.(new Event('success')));
+        return request as unknown as IDBOpenDBRequest;
+      },
+    } as unknown as IDBFactory;
+
+    const persistence = new IndexedDBPersistence(factory);
+    await persistence.init();
+    await expect(persistence.loadState()).rejects.toThrow(/Request failed: unknown error/);
+  });
 });
