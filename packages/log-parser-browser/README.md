@@ -81,19 +81,21 @@ adapter.getLines().forEach((line) => {
 import { IndexedDBPersistence } from '@agentix-e/log-parser-browser';
 import { LogParserPipeline } from '@agentix-e/log-parser-core';
 
-// IndexedDBPersistence implements the drain-ts PersistenceHandler interface
+// IndexedDBPersistence implements the core IPersistenceProvider contract
 const persistence = new IndexedDBPersistence();
 await persistence.init();
 
-// Use with DrainDataPlane for persistent template state
-const pipeline = new LogParserPipeline({
-  drain: { persistence },
-});
+// Inject the provider at the top level (not under `drain`).
+// The core contract is structurally compatible with drain-ts PersistenceHandler.
+const pipeline = new LogParserPipeline({ persistence });
 
-// Parse logs as usual -- state is automatically persisted
+// Restore a previous session on startup, then parse as usual.
+await pipeline.restore();
 pipeline.parse('ERROR Connection refused on port 5432');
 
-// After a page reload, previous templates are restored from IndexedDB
+// Persist the full pipeline state (drain + templates + counters) when ready.
+await pipeline.persist();
+// After a page reload, `restore()` brings the templates back from IndexedDB.
 ```
 
 ### Web Worker Offloading
@@ -148,7 +150,7 @@ self.addEventListener('message', (event) => {
 
 ### `IndexedDBPersistence`
 
-Implements `PersistenceHandler` from `@agentix-e/drain-ts`. Stores Drain state snapshots in the browser's IndexedDB.
+Implements `IPersistenceProvider` from `@agentix-e/log-parser-core`. Stores serialized pipeline state in the browser's IndexedDB. Because the contract is structurally identical to drain-ts `PersistenceHandler`, instances can also be passed directly to a drain-ts `TemplateMiner`.
 
 | Method | Description |
 |--------|-------------|

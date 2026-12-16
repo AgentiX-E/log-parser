@@ -26,7 +26,6 @@
     "typecheck:tests": "tsc -p tsconfig.tests.json"
   },
   "dependencies": {
-    "@agentix-e/drain-ts": "^1.1.2",
     "@agentix-e/log-parser-core": "workspace:*"
   },
   "devDependencies": {

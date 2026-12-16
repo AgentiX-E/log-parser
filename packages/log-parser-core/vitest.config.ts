@@ -12,6 +12,7 @@ export default defineConfig({
         'src/**/tokenizers/ITokenizer.ts',
         'src/**/embedding/IEmbeddingProvider.ts',
         'src/**/llm/ILLMProvider.ts',
+        'src/**/persistence/IPersistenceProvider.ts',
         // Declaration-only modules: they emit no statements, so V8 reports 0% for
         // them and they would drag every average down without measuring anything.
         'src/aggregation/types.ts',

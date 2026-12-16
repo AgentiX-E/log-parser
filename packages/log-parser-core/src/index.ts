@@ -13,6 +13,9 @@ export { supportsBatching } from './llm/ILLMProvider.js';
 // ── Embedding interfaces ──
 export type { IEmbeddingProvider } from './embedding/IEmbeddingProvider.js';
 
+// ── Persistence interface ──
+export type { IPersistenceProvider } from './persistence/IPersistenceProvider.js';
+
 // ── Pipeline types ──
 export type {
   DrainResult,

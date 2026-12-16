@@ -7,7 +7,7 @@
 
 ## Overview
 
-`@agentix-e/log-parser-node` provides Node.js-specific I/O adapters for ingesting log data into the log-parser pipeline. It handles streaming large files line-by-line (without loading them into memory), reading from stdin for pipe workflows, and distributing parsing across multiple CPU cores.
+`@agentix-e/log-parser-node` provides Node.js-specific I/O adapters for ingesting log data into the log-parser pipeline. It handles streaming large files line-by-line (without loading them into memory), reading from stdin for pipe workflows, distributing parsing across multiple CPU cores, and persisting pipeline state to disk or memory via providers that implement the core `IPersistenceProvider` contract.
 
 Combine with `@agentix-e/log-parser-core` for the parsing engine and `@agentix-e/log-parser-llm` for LLM-enhanced parsing.
 
@@ -106,6 +106,27 @@ await processFiles(['/var/log/app1.log', '/var/log/app2.log', '/var/log/app3.log
 - **Line filtering** -- automatically skips blank lines
 - **Encoding** -- defaults to UTF-8, configurable via the underlying stream options
 - **Memory** -- constant memory usage regardless of file size (tested with 10GB+ files)
+
+### Persistence Providers
+
+Zero-dependency implementations of the core `IPersistenceProvider` contract, using only `node:fs` / `node:path`:
+
+```typescript
+import { LogParserPipeline } from '@agentix-e/log-parser-core';
+import { FilePersistence, MemoryPersistence } from '@agentix-e/log-parser-node';
+
+const pipeline = new LogParserPipeline({ persistence: new FilePersistence('/var/lib/myapp/state.bin') });
+await pipeline.restore();   // no-op on a cold start (no file yet)
+pipeline.parse('ERROR connection refused');
+await pipeline.persist();   // creates parent dirs and writes the snapshot
+```
+
+| Provider         | Backend                | Use case                                    |
+| ---------------- | ---------------------- | ------------------------------------------- |
+| `FilePersistence` | Local filesystem       | Durable single-node state, cold-start resume |
+| `MemoryPersistence` | In-process memory    | Tests, transient sessions, reference impl    |
+
+`FilePersistence` returns `null` when the snapshot file is absent (normal cold start). Both providers are structurally compatible with drain-ts `PersistenceHandler`. For remote stores, implement `IPersistenceProvider` directly (async `saveState`/`loadState`).
 
 ## Related Packages
 

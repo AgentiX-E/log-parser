@@ -90,10 +90,11 @@ const [llm, persistence] = await Promise.all([
 
 const pipeline = new LogParserPipeline({
   llmProvider: llm,
-  drain: { persistence },
+  persistence,
 });
+await pipeline.restore();
 
-// Parse logs. Templates survive page reloads via IndexedDB.
+// Parse logs, then `await pipeline.persist()` to keep templates across reloads via IndexedDB.
 // LLM inference is local. No network. No API keys. Zero cost.
 ```
 

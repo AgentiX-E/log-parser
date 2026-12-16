@@ -1,4 +1,5 @@
 import { DrainDataPlane, type DrainDataPlaneConfig } from '../data/DrainDataPlane.js';
+import type { IPersistenceProvider } from '../persistence/IPersistenceProvider.js';
 import type { ILLMProvider } from '../llm/ILLMProvider.js';
 import type { IEmbeddingProvider } from '../embedding/IEmbeddingProvider.js';
 import { MultiLangTokenizer } from '../preprocessing/MultiLangTokenizer.js';
@@ -273,6 +274,14 @@ export interface LogParserPipelineConfig {
   readonly classifier?: VariableTypeClassifier;
   /** Drain engine configuration (drain-ts v1.1+). */
   readonly drain?: DrainDataPlaneConfig;
+  /**
+   * Optional persistence provider for `persist()` / `restore()`.
+   *
+   * The contract lives in core; implementations (browser IndexedDB, Node file,
+   * or any host-supplied remote/embedded store) are injected by the caller.
+   * When absent, persistence methods are safe no-ops.
+   */
+  readonly persistence?: IPersistenceProvider;
   /** Price table used for cost estimation in stats. Merged over the defaults. */
   readonly pricing?: Readonly<Record<string, ModelPricing>>;
   /** Detailed ledger capacity (ring buffer). Default 1000. */
@@ -362,6 +371,7 @@ export class LogParserPipeline {
   private readonly embeddingProvider?: IEmbeddingProvider;
   private readonly classifier: VariableTypeClassifier | undefined;
   private readonly modelRouter?: ModelRouter;
+  private readonly persistence?: IPersistenceProvider;
 
   // Control plane (wired when an LLM provider is present and enabled)
   private readonly accumulator?: MissAccumulator;
@@ -497,6 +507,7 @@ export class LogParserPipeline {
 
     this.classifier = pipelineConfig.classifier;
     this.adapter = pipelineConfig.adapter;
+    this.persistence = pipelineConfig.persistence;
     this.config = mergeLayerConfig(pipelineConfig.layers);
     // An injected tokenizer wins; otherwise the `tokenization` layer decides. Both
     // are opt-in, so the default path stays a whitespace split.
@@ -2515,6 +2526,47 @@ export class LogParserPipeline {
   static deserialize(json: string, config?: LogParserPipelineConfig): LogParserPipeline {
     const pipeline = new LogParserPipeline(config);
     pipeline.importState(json);
+    return pipeline;
+  }
+
+  /**
+   * Persist this pipeline's full state through the injected provider.
+   *
+   * Serializes the same state as `serializeState()` (drain snapshot + registry +
+   * ledger + counters), UTF-8 encodes it and hands the bytes to the provider.
+   * Awaiting the result makes synchronous (IndexedDB/file/memory) and asynchronous
+   * (remote database) backends behave identically. With no provider configured
+   * this is a safe no-op, so the default benchmark path pays nothing.
+   */
+  async persist(): Promise<void> {
+    if (this.persistence === undefined) return;
+    const bytes = new TextEncoder().encode(this.serializeState());
+    await this.persistence.saveState(bytes);
+  }
+
+  /**
+   * Restore this pipeline's state from the injected provider.
+   *
+   * @returns `true` when state was loaded and applied, `false` when the provider
+   *   held no state or no provider was configured (leaving this pipeline intact).
+   */
+  async restore(): Promise<boolean> {
+    if (this.persistence === undefined) return false;
+    const bytes = await this.persistence.loadState();
+    if (bytes === null) return false;
+    this.importState(new TextDecoder().decode(bytes));
+    return true;
+  }
+
+  /**
+   * Construct a pipeline and restore its state from the provider before returning.
+   *
+   * The async factory exists because `loadState()` may be a network call; a normal
+   * constructor cannot await it. Use this at startup to resume a prior session.
+   */
+  static async restored(config?: LogParserPipelineConfig): Promise<LogParserPipeline> {
+    const pipeline = new LogParserPipeline(config);
+    await pipeline.restore();
     return pipeline;
   }
 }

@@ -1,4 +1,4 @@
-import type { PersistenceHandler } from '@agentix-e/drain-ts';
+import type { IPersistenceProvider } from '@agentix-e/log-parser-core';
 
 /** Name of the IndexedDB database used for persistence. */
 const DB_NAME = 'log-parser-persistence';
@@ -27,10 +27,13 @@ function promisifyRequest<T>(request: IDBRequest<T>): Promise<T> {
 }
 
 /**
- * IndexedDB-based persistence handler implementing the drain-ts PersistenceHandler interface.
- * Stores Drain state snapshots in the browser's IndexedDB for offline-capable log parsing.
+ * IndexedDB-based persistence provider implementing the core IPersistenceProvider contract.
+ * Stores serialized pipeline state in the browser's IndexedDB for offline-capable log parsing.
+ *
+ * The core contract is structurally identical to drain-ts's PersistenceHandler,
+ * so this same class can also be handed directly to a drain-ts TemplateMiner.
  */
-export class IndexedDBPersistence implements PersistenceHandler {
+export class IndexedDBPersistence implements IPersistenceProvider {
   #db: IDBDatabase | null = null;
   #initialized = false;
 

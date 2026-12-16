@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Added — host-extensible persistence provider contract
+
+- **Storage backends are now a first-class, host-extensible contract owned by core.** Core defines
+  `IPersistenceProvider` (`saveState`/`loadState` over `Uint8Array`, sync or async) and exports it;
+  `LogParserPipeline` accepts it via `persistence` and exposes `persist()` / `restore()` plus an
+  async `LogParserPipeline.restored()` factory. `persist()` saves the full pipeline state (drain
+  snapshot + templates + ledger + counters); no provider means a safe no-op. The contract is
+  structurally identical to drain-ts `PersistenceHandler`, so existing handlers drop in with no
+  adapter and host-supplied remote (Postgres/Redis/S3) or embedded stores work unchanged.
+- **Environment implementations are now symmetric.** `@agentix-e/log-parser-node` ships
+  `FilePersistence` (only `node:fs`/`node:path`, creates parent dirs, cold-start returns `null`)
+  and `MemoryPersistence`; `@agentix-e/log-parser-browser`'s `IndexedDBPersistence` now implements
+  the core contract and re-exports it, dropping its direct drain-ts dependency. Fixed two README
+  examples that used a non-existent `drain: { persistence }` option (a compile error) — the
+  correct injection point is the top-level `persistence` field. No parsing engine change,
+  benchmark bit-identical, 14 red-before-green tests, node coverage 100% on four dimensions.
+
 ### Added — per-corpus head-to-head ledger against SCOPE
 
 - **The "engine leads SCOPE by 5pp" claim is now auditable at the corpus level, not just a macro.**

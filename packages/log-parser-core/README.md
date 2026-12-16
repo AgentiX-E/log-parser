@@ -9,7 +9,7 @@
 
 `@agentix-e/log-parser-core` is the engine room of the log-parser framework. It composes the **data plane** (drain-ts), optional **control plane** (LLM), and built-in **TF-IDF embedding fallback** into a single `LogParserPipeline` entry point. All other packages (node, browser, llm, webllm, server, cli) depend on this package.
 
-The package is **platform-agnostic** -- it has zero Node.js or browser-specific APIs. It only defines abstract interfaces (`ILLMProvider`, `IEmbeddingProvider`) and ships concrete implementations for everything except LLM backends.
+The package is **platform-agnostic** -- it has zero Node.js or browser-specific APIs. It only defines abstract interfaces (`ILLMProvider`, `IEmbeddingProvider`, `IPersistenceProvider`) and ships concrete implementations for everything except LLM backends and storage engines. The persistence contract is structurally compatible with drain-ts `PersistenceHandler`, so any existing drain-ts handler works unchanged, while host-supplied remote (Postgres/Redis/S3) or embedded (file/IndexedDB/memory) stores are likewise accepted.
 
 **Key capabilities:**
 
@@ -115,7 +115,30 @@ console.log(sim); // ~0.92 -- very similar (same template, different port)
 | `parseBatch(logs: string[])`    | Parse multiple log lines in batch                 |
 | `calibrateGranularity(samples)` | HITL calibration with 32 labeled samples          |
 | `stats`                         | Current pipeline statistics (`PipelineStats`)     |
+| `persist()`                     | Persist full state through the injected provider  |
+| `restore()`                     | Restore state from the injected provider          |
+| `LogParserPipeline.restored(c)` | Async factory: construct and restore before return |
 | `dispose()`                     | Release resources (LLM connections, caches)       |
+
+### Persistence
+
+Core defines `IPersistenceProvider` only; concrete stores are injected by the host:
+
+```typescript
+import { LogParserPipeline, type IPersistenceProvider } from '@agentix-e/log-parser-core';
+
+class MyStore implements IPersistenceProvider {
+  saveState(state: Uint8Array): void | Promise<void> { /* file, IndexedDB, Postgres, Redis, S3 ... */ }
+  loadState(): Uint8Array | null | Promise<Uint8Array | null> { /* ... */ }
+}
+
+const pipeline = new LogParserPipeline({ persistence: new MyStore() });
+await pipeline.restore();      // resume a prior session (no-op if none)
+pipeline.parse('ERROR disk full');
+await pipeline.persist();      // drain + templates + counters + ledger
+```
+
+`persist()` / `restore()` are safe no-ops when no provider is injected, so the default path pays nothing. Both accept sync and async providers; use `LogParserPipeline.restored(config)` to load remote state before the pipeline is returned. Ready-made providers ship in `@agentix-e/log-parser-node` (`FilePersistence`, `MemoryPersistence`) and `@agentix-e/log-parser-browser` (`IndexedDBPersistence`). The contract is structurally identical to drain-ts `PersistenceHandler`, so existing drain-ts handlers work with no adapter.
 
 ### `DrainDataPlane`
 

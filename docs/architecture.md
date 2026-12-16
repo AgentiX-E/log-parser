@@ -98,7 +98,7 @@ Everything is constructor-injected; nothing is imported as a singleton.
 | language tokenisation  | an `ITokenizer`                                                             |
 | variable typing        | a `VariableTypeClassifier`                                                  |
 | classification         | `SeverityClassifier`, `CategoryClassifier` (extensible rules)               |
-| persistence            | your own store over `serializeState()` / `importState()`                    |
+| persistence            | an `IPersistenceProvider` (sync or async: file, IndexedDB, Postgres, Redis, S3) via `persist()` / `restore()` |
 
 The core package imports no Node built-ins, so the same pipeline runs in a browser, a
 worker, Deno and Bun. Platform I/O lives in the sibling packages (`node`, `browser`,
