@@ -37,6 +37,11 @@ export interface RunUsage {
   readonly completionTokens?: number;
   readonly totalTokens?: number;
   readonly llmCalls?: number;
+  /**
+   * Exact USD already priced per model by a ledger, for a run that spends on
+   * more than one model. Single-model systems omit it and are priced from `model`.
+   */
+  readonly exactUsd?: number;
 }
 
 /** What a system returns for one dataset. */

@@ -150,6 +150,14 @@ export interface SystemOptions {
   /** Provider used by the hybrid systems; without one they degrade to `engine`. */
   readonly provider?: ILLMProvider;
   /**
+   * Dedicated provider for self-reflection repairs only (LibreLog RQ6). When set,
+   * the cheap primary extracts and this stronger, more expensive model is spent
+   * only on groups that failed verification. Omitted = the primary is reused for
+   * repairs, preserving the shipped default. Independent of `provider`, so a
+   * paid run can price extraction and repair at their separate model rates.
+   */
+  readonly reflectionProvider?: ILLMProvider;
+  /**
    * Provider built per corpus, for a system whose answers depend on the corpus.
    *
    * Only the oracle uses it, and it is an option rather than a second system
@@ -268,9 +276,18 @@ export interface SystemOptions {
 }
 
 /** Token and call accounting for one corpus run. */
-function usageOf(pipeline: LogParserPipeline): RunUsage {
+function usageOf(pipeline: LogParserPipeline, exactCost = false): RunUsage {
   const stats = pipeline.stats;
-  return { totalTokens: stats.llmTokensConsumed, llmCalls: stats.llmCalls };
+  const usage: RunUsage = { totalTokens: stats.llmTokensConsumed, llmCalls: stats.llmCalls };
+  // A single-model run is priced from `model` as before (bit-identical). A
+  // two-model run (cheap extractor + strong reflector) already has an exact
+  // per-model price in the ledger; passing it avoids labelling reasoner tokens
+  // at the chat rate or publishing an unpriced row.
+  if (exactCost) {
+    const usd = pipeline.ledger.estimatedCostUsd();
+    if (usd !== null) return { ...usage, exactUsd: usd };
+  }
+  return usage;
 }
 
 /** Abstract form of a parse result, falling back to the typed template. */
@@ -327,15 +344,24 @@ export function engineSystem(
   options: SystemOptions = {},
   tuning: ControlTuning = DEFAULT_TUNING,
 ): BenchmarkSystem {
+  // With a dedicated reflector the system uses two models. Keep both in the
+  // label so a published row cannot claim one price for another model's tokens:
+  // the ledger attributes repair tokens to the reflector's modelId, and the
+  // label names it alongside the extractor's.
+  const model =
+    options.reflectionProvider && options.provider
+      ? `${options.provider.modelId}+reflect:${options.reflectionProvider.modelId}`
+      : (options.provider?.modelId ?? (options.providerFor ? 'oracle' : undefined));
   return {
     id,
     label,
     family,
-    model: options.provider?.modelId ?? (options.providerFor ? 'oracle' : undefined),
+    model,
     async run(corpus: BenchmarkCorpus): Promise<ParseRunResult> {
       const provider = options.providerFor?.(corpus) ?? options.provider;
       const pipeline = new LogParserPipeline({
         llmProvider: provider,
+        reflectionLlmProvider: options.reflectionProvider,
         drain: {
           ...drainConfigFor(corpus.name),
           absorbClosingBracket: options.absorbClosingBracket ?? true,
@@ -418,7 +444,10 @@ export function engineSystem(
         );
       }
 
-      return { templates: rematch(pipeline, corpus), usage: usageOf(pipeline) };
+      return {
+        templates: rematch(pipeline, corpus),
+        usage: usageOf(pipeline, options.reflectionProvider !== undefined),
+      };
     },
   };
 }
@@ -445,6 +474,7 @@ export const SYSTEM_IDS = [
   'engine-no-keyed-bracket-frame',
   'engine+literal-variance',
   'engine+llm',
+  'engine+llm+strong-reflection',
   'engine+oracle',
   'engine+oracle-no-narrowing',
   'engine+llm-no-narrowing',
@@ -803,6 +833,26 @@ export function buildSystems(
           throw new Error('engine+llm requires DEEPSEEK_API_KEY or LOG_PARSER_BENCH_LLM_API_KEY');
         systems.push(
           engineSystem('engine+llm', 'log-parser (hybrid)', 'hybrid', FULL_SWITCHES, options),
+        );
+        break;
+      case 'engine+llm+strong-reflection':
+        // LibreLog (ACM TOSEM 2026) RQ6: extract with the cheap model, spend the
+        // strong model only on groups that fail verification. Requires a dedicated
+        // reflection provider; without one the run fails instead of silently
+        // degrading to `engine+llm` and publishing a number the strong model never
+        // produced. The primary and reflector are distinct by construction.
+        if (!options.provider || !options.reflectionProvider)
+          throw new Error(
+            'engine+llm+strong-reflection requires a primary provider and LOG_PARSER_BENCH_REFLECTION_MODEL',
+          );
+        systems.push(
+          engineSystem(
+            'engine+llm+strong-reflection',
+            'log-parser (hybrid, strong reflection)',
+            'hybrid',
+            FULL_SWITCHES,
+            options,
+          ),
         );
         break;
       case 'engine+oracle-no-narrowing':

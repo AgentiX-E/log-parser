@@ -28,7 +28,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { formatPercent, runSuite, type SystemResult } from '@agentix-e/log-parser-core';
 import { loadCorpora, selectSpecs } from './corpora.js';
-import { resolveProvider } from './provider.js';
+import { resolveProvider, resolveReflectionProvider } from './provider.js';
 import { renderRepeatMarkdown, summariseRepeats, type RepeatRunInput } from './repeat-protocol.js';
 import { buildSystems } from './systems.js';
 
@@ -82,12 +82,17 @@ async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const specs = selectSpecs(args.datasets);
   const resolved = resolveProvider();
-  const systems = buildSystems(args.systems, { provider: resolved?.provider });
+  const reflection = resolveReflectionProvider();
+  const systems = buildSystems(args.systems, {
+    provider: resolved?.provider,
+    reflectionProvider: reflection?.provider,
+  });
 
   console.log(
     `repeat protocol: ${specs.length} corpora, ${systems.length} systems, ${args.runs} runs`,
   );
   console.log(`  provider: ${resolved?.label ?? 'none (deterministic only)'}`);
+  if (reflection) console.log(`  reflection provider: ${reflection.label}`);
 
   const corpora = await loadCorpora(
     specs,
@@ -135,6 +140,7 @@ async function main(): Promise<void> {
       generatedAt: new Date().toISOString(),
       node: process.version,
       provider: resolved?.label ?? null,
+      reflectionProvider: reflection?.label ?? null,
       runs: args.runs,
       elapsedMs,
       protocol:

@@ -40,6 +40,13 @@ export interface CostInput {
   readonly model?: string;
   /** Price table override, e.g. an enterprise contract. */
   readonly pricingTable?: Readonly<Record<string, ModelPricing>>;
+  /**
+   * Exact USD already computed by a per-model ledger, for runs that spend on
+   * more than one model (cheap extractor + strong reflector). When finite it
+   * wins over the single-model `model` × token approximation; token arithmetic
+   * is unchanged. Omitted by every single-model caller, so those stay identical.
+   */
+  readonly exactUsd?: number;
 }
 
 /** Zeroed breakdown, used when a system performs no paid work. */
@@ -134,10 +141,15 @@ export function estimateCost(input: CostInput): CostBreakdown {
   const { promptTokens, completionTokens, totalTokens } = splitTokens(input);
   const pricing = resolvePricing(input.model, input.pricingTable);
 
-  const usd = pricing
+  const approximatedUsd = pricing
     ? (promptTokens / 1_000_000) * pricing.inputPerMillion +
       (completionTokens / 1_000_000) * pricing.outputPerMillion
     : 0;
+  // A per-model ledger already priced each model at its own rate. A finite exact
+  // figure wins; NaN/undefined are ignored so a broken ledger can never publish
+  // a NaN price. Single-model callers omit it and see the identical number.
+  const exactUsd = Number.isFinite(input.exactUsd) ? (input.exactUsd as number) : undefined;
+  const usd = exactUsd ?? approximatedUsd;
 
   const perThousand = (value: number): number => (lines > 0 ? (value * 1000) / lines : 0);
 
@@ -151,6 +163,6 @@ export function estimateCost(input: CostInput): CostBreakdown {
     // A run that consumed no tokens costs exactly zero at any price, so it is
     // priced even when the model has no table entry. Reporting `n/a` there would
     // make a free system look unmeasured.
-    priced: pricing !== undefined || totalTokens === 0,
+    priced: pricing !== undefined || exactUsd !== undefined || totalTokens === 0,
   };
 }

@@ -52,7 +52,7 @@ import { CHART_METRICS, CONFIGURED_CHART_TITLE, chartPathFor } from './charts.js
 import { REFERENCE_POINTS, undisclosedFootnote } from './competitors.js';
 import { loadCorpora, selectSpecs } from './corpora.js';
 import { ABLATIONS, buildSystems } from './systems.js';
-import { resolveProvider } from './provider.js';
+import { resolveProvider, resolveReflectionProvider } from './provider.js';
 
 /** Parsed command line. */
 interface CliArgs {
@@ -132,9 +132,13 @@ async function main(): Promise<void> {
   const specs = selectSpecs(args.datasets);
 
   const resolved = resolveProvider();
+  const reflection = resolveReflectionProvider();
   let systems: BenchmarkSystem[];
   try {
-    systems = buildSystems(args.systems, { provider: resolved?.provider });
+    systems = buildSystems(args.systems, {
+      provider: resolved?.provider,
+      reflectionProvider: reflection?.provider,
+    });
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(2);
@@ -143,6 +147,7 @@ async function main(): Promise<void> {
   console.log(`loghub benchmark: ${specs.length} corpora, ${systems.length} systems`);
   if (resolved) console.log(`  provider: ${resolved.label}`);
   else if (args.systems.some((id) => id.includes('llm'))) console.log('  provider: none');
+  if (reflection) console.log(`  reflection provider: ${reflection.label}`);
 
   const corpora = await loadCorpora(
     specs,
@@ -218,6 +223,7 @@ async function main(): Promise<void> {
       generatedAt: new Date().toISOString(),
       node: process.version,
       provider: resolved?.label ?? null,
+      reflectionProvider: reflection?.label ?? null,
       elapsedMs: Date.now() - startedAt,
       protocol: 'Content -> EventTemplate, TA-Eval-Rep metrics, macro average',
     },

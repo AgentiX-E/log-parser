@@ -167,4 +167,36 @@ describe('estimateCost', () => {
 
     expect(cost.usd).toBeCloseTo(2, 10);
   });
+
+  it('uses an exact per-model USD when the run prices more than one model', () => {
+    // A cheap extractor plus a strong reflector cannot be priced by a single
+    // `model` label: the ledger already split tokens by model and priced each at
+    // its own rate. When the caller supplies that exact figure it must win over
+    // the single-model approximation, and the run is still marked priced.
+    const cost = estimateCost({
+      lines: 2000,
+      totalTokens: 10_000,
+      model: 'deepseek/deepseek-chat+reflect:deepseek/deepseek-reasoner',
+      exactUsd: 0.0342,
+    });
+
+    expect(cost.usd).toBeCloseTo(0.0342, 10);
+    expect(cost.priced).toBe(true);
+    expect(cost.usdPerThousandLines).toBeCloseTo(0.0171, 10);
+    // Token arithmetic is unchanged: only the price source is overridden.
+    expect(cost.totalTokens).toBe(10_000);
+    expect(cost.tokensPerThousandLines).toBeCloseTo(5000, 10);
+  });
+
+  it('ignores a non-finite exact USD instead of publishing NaN', () => {
+    const cost = estimateCost({
+      lines: 2000,
+      totalTokens: 10_000,
+      model: 'deepseek-chat',
+      exactUsd: Number.NaN,
+    });
+    expect(Number.isFinite(cost.usd)).toBe(true);
+    // Falls back to the deepseek-chat single-model price: 7500 in + 2500 out.
+    expect(cost.usd).toBeCloseTo((7500 / 1_000_000) * 0.27 + (2500 / 1_000_000) * 1.1, 10);
+  });
 });
