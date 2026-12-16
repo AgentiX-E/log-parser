@@ -161,8 +161,10 @@ column once produced a plausible-looking "0 wins" and is now impossible to publi
 
 Every figure on this page is checked against the artefact that produced it.
 `benchmark/verify-numbers.ts` reads the headline sentence, the benchmark table, this table's
-`log-parser` row and the per-corpus pairs out of `benchmark/results/deterministic.json`, and the
-SOTA job fails when any of them has stopped being true. It exists because this table was found two
+`log-parser` row, the shared 14-corpus sentence and the per-corpus pairs out of
+`benchmark/results/deterministic.json`, and the SOTA job fails when any of them has stopped being
+true; the reachability and parsing-accuracy tables are checked the same way by
+`benchmark/verify-diagnostics.ts`. It exists because this table was found two
 rounds stale — it still said 87.2% / 78.8% while the engine read 89.9% / 81.3% — and two
 per-corpus sentences still carried the FTA of a corpus before the mechanism that fixed it. Nothing
 there was a lie; every number was correct when it was typed. A published number that no run can
@@ -1024,7 +1026,8 @@ _which of these could another reading win_, and _which of these no reading can w
 
 A wrong line is **reachable** when its oracle template can be laid over the line's own tokens with one
 wildcard per token. On this release that is **1,030 of 3,011 wrong lines (34.2%)** — an upper bound on
-what one more masking rule could recover. The other 1,978 are outside the class, and the reason is not
+what one more masking rule could recover. The other 1,981 are outside the class (1,978 `shape` plus
+three literal annotation-invented exceptions), and the reason is not
 one thing:
 
 | Mechanism                          | Lines | Example                                                                                     |
