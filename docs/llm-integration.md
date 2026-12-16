@@ -250,18 +250,29 @@ tokens are booked under the reflector's `modelId` and the run reports an exact p
 instead of pricing a reasoner token at the chat rate. Omitting `reflection_model` keeps every
 existing run — and the shipped default — unchanged.
 
-This is a capability, not a measured win **for this project**: LibreLog's +3.2pp is their number
-on full datasets. Our own readback (below) still shows the reasoning model behind the engine on
-the 2k macro; the dedicated reflection provider makes that experiment possible at a controlled
-cost, it does not by itself change the score.
+This is a capability, and its effect depends on **where** the strong model is spent. Two distinct
+experiments, both on our harness, must not be confused:
 
-**Measured, and the table above is a hypothesis it did not confirm.** On Android — 2,000 lines,
-one corpus, the same pipeline — replacing `deepseek-chat` with `deepseek-reasoner` moved FTA from
-51.8% to 49.7% while deterministic stays at 66.7%, at **185,137 tokens per 1,000 lines** (13×, and
-19 minutes of wall clock against 43 seconds for four corpora on the chat model). The interface is
-provider-agnostic and the contract holds; what the reasoning model cannot do is fix a mechanism
-whose only admissible move — widening — merges events. A stronger model does not buy a better
-answer when the answer that would help is the one the safety gate refuses.
+- **Replacing the primary model everywhere** with `deepseek-reasoner` is the expensive, weaker
+  case (see the Android measurement below) — a stronger model is wasted on the 99% of groups the
+  deterministic path already decides, and cannot buy back a answer the safety gate refuses.
+- **Spending it only on reflection** — the LibreLog RQ6 mechanism this option implements — is
+  the measured win: on the full 16-corpus 2k macro, `engine+llm+strong-reflection` reads
+  **82.65% FTA** against **82.03%** for the identical `deepseek-chat` control (+0.62pp) and
+  **81.76%** for the zero-token engine (+0.89pp), at 18,972 tok/1k (2.0×) and $0.0296/1k (6.6×).
+  Under the shipped selector `0.7×FTA + 0.3×efficiency` the free engine still wins
+  (0.8723 > 0.7285 > 0.6821), so the engine remains the default; strong reflection is an opt-in
+  for a reader willing to pay 6.6× for +0.9pp. The +0.62pp is a single-run reading just outside
+  the ±0.5pp band, pending a `repeat=3` median. See `docs/evaluation.md` for the full table.
+
+**An earlier all-reasoner run, kept as a contrast — not the reflection result.** On Android —
+2,000 lines, one corpus, the same pipeline but with the *primary* model replaced —
+`deepseek-reasoner` moved FTA from 51.8% to 49.7% while deterministic stays at 66.7%, at
+**185,137 tokens per 1,000 lines** (13×, and 19 minutes of wall clock against 43 seconds for four
+corpora on the chat model). That experiment asked a strong model to redecide every group; the
+reflection result above asks it only to repair groups that failed verification. The interface is
+provider-agnostic in both; a stronger model does not buy a better answer when the answer that
+would help is the one the safety gate refuses.
 
 ### What a reasoning endpoint actually does differently
 

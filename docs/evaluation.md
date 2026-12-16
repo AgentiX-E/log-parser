@@ -480,7 +480,9 @@ the first controlled confirmation that a stronger model scores better here, with
 reflector provably absent from the control. The cost is **6.6×** ($0.02962/1k vs $0.00451/1k,
 2.01× the tokens), so under the shipped selector `0.7×FTA + 0.3×efficiency` strong reflection
 scores **0.6821**, below the chat hybrid (0.7285) and the engine (0.8723); the engine stays the
-default. Proxifier supplies most of the gain (+9.7pp) while Linux (−0.9) and Mac (−0.3) dip, and
+default. Against the chat control, Proxifier supplies most of the gain (+9.7pp; only 8 oracle
+templates over 2,000 lines, so one corrected template is worth 12.5pp), Hadoop +0.5, Linux
+unchanged and Mac −0.3 — the Linux −0.9 sometimes quoted is against the engine, not the control.
 +0.62pp sits only just outside the ±0.5pp single-run band — this is a direction confirmed, not a
 settled magnitude, pending a `repeat=3` median.
 
