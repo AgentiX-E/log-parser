@@ -15,6 +15,14 @@
   red-before-green tests with real in-process providers (no mocks); benchmark 125 → 134 passed.
   Engine unchanged at GA 96.7344 / PA 90.5906 / PTA 81.7316 / RTA 82.0422 / FTA 81.7589 at zero
   tokens; selector gate pass, `pnpm ci` green.
+- **`repeat=3` confirms the strong-reflection gain beyond noise.** A controlled three-pass
+  dispatch (`49745275899`, commit `757c7ca`, 16 corpora, `--strict`) reads strong reflection at
+  FTA 82.70 [82.17–82.75] median versus the identical chat control 82.04 [82.03–82.06] and the
+  engine 81.76 (zero variance). `compareSummarised` puts the +0.6634pp FTA gain beyond the
+  0.2870pp noise band (PTA +1.13pp, RTA +0.12pp, GA +0.06pp beyond noise; PA flat), upgrading
+  constraint #13 from a single-run signal to a repeat-confirmed result. Cost stays 6.81× USD
+  ($0.9227 vs $0.1355 per run) and the selector still ranks the free engine first (0.8723 vs
+  0.6845), so `engine` remains the shipped default — no experiment-to-product gap.
 
 ### Measured — training-free replication boundary and SemanticLog baseline
 

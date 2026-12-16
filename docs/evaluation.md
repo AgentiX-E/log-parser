@@ -483,8 +483,18 @@ scores **0.6821**, below the chat hybrid (0.7285) and the engine (0.8723); the e
 default. Against the chat control, Proxifier supplies most of the gain (+9.7pp; only 8 oracle
 templates over 2,000 lines, so one corrected template is worth 12.5pp), Hadoop +0.5, Linux
 unchanged and Mac −0.3 — the Linux −0.9 sometimes quoted is against the engine, not the control.
-+0.62pp sits only just outside the ±0.5pp single-run band — this is a direction confirmed, not a
-settled magnitude, pending a `repeat=3` median.
++0.62pp sat only just outside the ±0.5pp single-run band, so a `repeat=3` dispatch
+(`49745275899`, commit `757c7ca`, three passes × 16 corpora, `--strict`) was run to settle the
+magnitude. Medians `[min–max]`: strong reflection **FTA 82.70** [82.17–82.75], chat control
+**82.04** [82.03–82.06], engine **81.76** (zero variance). Using the project's own
+`compareSummarised` (`|Δ| > larger halfRange`), strong reflection beats the control by
+**+0.6634pp beyond the 0.2870pp noise band** (PTA +1.13pp, RTA +0.12pp, GA +0.06pp all
+beyond noise; PA flat) and the engine by +0.9461pp — so "a stronger model scores better" is
+now repeat-confirmed, not single-run. The gain stays narrow (Proxifier is the only large
+per-corpus repair; the 82.17 lower bound is the pass where it missed) and costs 6.81× USD
+($0.9227 vs $0.1355 per run). With repeat medians the selector still ranks the engine
+**0.8723** > chat 0.7333 > strong reflection **0.6845** (critical `accuracyWeight` 98.56%),
+so the free engine remains the shipped default.
 
 The template-review stage was measured by the same run: with review the hybrid reads 81.75%
 FTA / 90.20% PA / 96.44% GA at 13,460 tokens/1k, without it 81.63% / 90.18% / 96.44% at 9,438.
@@ -523,7 +533,9 @@ behind, beyond the 0.50pp noise band. A post-processor fix kept the closing punc
 digit token (`boot (command <*>)`), moving HPC 62.4 → 75.3 and the full run on `2c8dc68` to
 **79.2% FTA / 87.1% PA / 96.2% GA** at 13,360 tokens/1k. The literal gate and review removal
 then moved it to **81.6% / 90.2% / 96.4% at 9,438 tokens/1k**; that change is +3.9pp against the
-noise floor and a final `repeat=3` on the new commit is the remaining confirmation step.
+noise floor. The confirmation has since been run: the `repeat=3` on commit `757c7ca` (RQ6 section
+above) reads the hybrid at **82.04% FTA**, ahead of the engine's 81.76% by +0.28pp beyond the
+0.017pp noise band.
 
 The same three columns against token cost, including the deterministic engine at zero tokens,
 the hybrid at 9,438 tokens/1k, and the published reference points (LILAC, LogPPT, UniParser,
