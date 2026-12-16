@@ -219,6 +219,33 @@ const pipeline = new LogParserPipeline({
 `ModelRouter` chooses per batch, and per-model token usage is reported in
 `stats.modelStats`, so the split is measurable rather than assumed.
 
+### Spending the strong model only on repair rounds
+
+Routing chooses one model for a whole batch. A finer lever is to keep the cheap model for the
+first extraction and call a stronger model **only for self-reflection** — the repair rounds on
+groups whose first-pass template failed verification. This is LibreLog's RQ6 (ACM TOSEM 2026;
+their FTA rose 65.1 → 68.3 with a larger self-reflection model), and it is configured as a
+separate provider:
+
+```ts
+const pipeline = new LogParserPipeline({
+  llmProvider: cheapProvider,            // every first-pass extraction
+  reflectionLlmProvider: strongProvider, // only failed groups, ≤ maxIterations rounds
+  layers: { controlPlane: { selfReflection: { enabled: true, maxIterations: 3 } } },
+});
+```
+
+When `reflectionLlmProvider` is omitted, reflection reuses `llmProvider` and behaviour is
+unchanged. When supplied, both repair paths (single-group and batched) use it and every repair
+call is attributed to its `modelId` in `stats.modelStats`, so the extra spend is visible and can
+be priced per model. `BatchLLMParser` exposes the same `reflectionProvider` option directly for
+callers driving the control plane themselves.
+
+This is a capability, not a measured win **for this project**: LibreLog's +3.2pp is their number
+on full datasets. Our own readback (below) still shows the reasoning model behind the engine on
+the 2k macro; the dedicated reflection provider makes that experiment possible at a controlled
+cost, it does not by itself change the score.
+
 **Measured, and the table above is a hypothesis it did not confirm.** On Android — 2,000 lines,
 one corpus, the same pipeline — replacing `deepseek-chat` with `deepseek-reasoner` moved FTA from
 51.8% to 49.7% while deterministic stays at 66.7%, at **185,137 tokens per 1,000 lines** (13×, and

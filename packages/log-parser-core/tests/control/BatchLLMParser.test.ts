@@ -340,3 +340,77 @@ describe('reflection monotonicity', () => {
     expect(outcome!.coverage).toBeCloseTo(0.5, 6);
   });
 });
+
+/**
+ * A dedicated reflection provider (LibreLog RQ6: a larger model only for the
+ * repair rounds) is a first-class capability. The primary model extracts; the
+ * reflection model repairs only groups that fail verification, so a stronger
+ * and more expensive model is spent on the residuals instead of all traffic.
+ */
+describe('dedicated reflection provider', () => {
+  const ragged: SampleGroup = {
+    partitionId: 20,
+    samples: ['node up', 'node up', 'node up extra'],
+  };
+
+  it('calls the reflection provider, not the primary, for repair rounds', async () => {
+    // Both providers use the real unison algorithm; only their identities differ.
+    const primary = new LongestCommonPrefixProvider({ modelId: 'reference/primary' });
+    const reflector = new LongestCommonPrefixProvider({ modelId: 'reference/reflector' });
+    const ledger = new TokenLedger();
+    const parser = new BatchLLMParser(primary, ledger, {
+      reflectionProvider: reflector,
+      selfReflectionIterations: 2,
+    });
+
+    const [outcome] = await parser.parseGroups([ragged]);
+    // The ragged template fails verification so reflection must run.
+    expect(outcome!.calls).toBeGreaterThan(1);
+    // The primary produced the first pass; the reflector produced the repairs.
+    expect(primary.calls.length).toBe(1);
+    expect(reflector.calls.length).toBeGreaterThan(0);
+  });
+
+  it('attributes reflection tokens to the reflection provider in the ledger', async () => {
+    const primary = new LongestCommonPrefixProvider({ modelId: 'reference/primary' });
+    const reflector = new LongestCommonPrefixProvider({ modelId: 'reference/reflector' });
+    const ledger = new TokenLedger();
+    const parser = new BatchLLMParser(primary, ledger, {
+      reflectionProvider: reflector,
+      selfReflectionIterations: 2,
+    });
+
+    await parser.parseGroups([ragged]);
+    const byModel = ledger.totals.byModel;
+    expect(byModel.has('reference/primary')).toBe(true);
+    expect(byModel.has('reference/reflector')).toBe(true);
+    // A reflection record exists under the reflector's identity, not the primary's.
+    const reflectorRecords = ledger.entries.filter((e) => e.modelId === 'reference/reflector');
+    expect(reflectorRecords.length).toBeGreaterThan(0);
+    expect(reflectorRecords.every((e) => e.tier === 'loose')).toBe(true);
+  });
+
+  it('reuses the primary provider by default, preserving existing behaviour', async () => {
+    const primary = new LongestCommonPrefixProvider({ modelId: 'reference/primary' });
+    const ledger = new TokenLedger();
+    const parser = new BatchLLMParser(primary, ledger, { selfReflectionIterations: 2 });
+
+    await parser.parseGroups([ragged]);
+    // Without a dedicated reflector, all calls carry the primary identity.
+    expect([...ledger.totals.byModel.keys()]).toEqual(['reference/primary']);
+  });
+
+  it('uses the reflection provider on the batched repair path too', async () => {
+    const primary = new BatchEchoProvider({ modelId: 'reference/primary' });
+    const reflector = new BatchEchoProvider({ modelId: 'reference/reflector' });
+    const ledger = new TokenLedger();
+    const parser = new BatchLLMParser(primary, ledger, {
+      reflectionProvider: reflector,
+      selfReflectionIterations: 2,
+    });
+
+    await parser.parseGroups([ragged]);
+    const reflectorRecords = ledger.entries.filter((e) => e.modelId === 'reference/reflector');
+    expect(reflectorRecords.length).toBeGreaterThan(0);
+  });
+});

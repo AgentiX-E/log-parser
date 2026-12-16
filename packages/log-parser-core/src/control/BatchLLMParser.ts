@@ -105,6 +105,15 @@ export interface BatchLLMParserConfig {
   readonly selfReflectionIterations?: number;
   /** Disable self-reflection entirely (ablation switch). Default false. */
   readonly disableSelfReflection?: boolean;
+  /**
+   * Provider used only for self-reflection repair rounds. Defaults to the primary
+   * `provider`, so existing callers are unchanged. Supplying a stronger model here
+   * implements LibreLog's RQ6 (ACM TOSEM 2026): pay for the expensive model only on
+   * groups whose first-pass template failed verification, not on all traffic. The
+   * token ledger attributes every repair call to this provider's `modelId`, so the
+   * extra spend is visible and priceable per model.
+   */
+  readonly reflectionProvider?: ILLMProvider;
 }
 
 /** Rough token estimate used for packing. Four characters ≈ one token. */
@@ -181,6 +190,7 @@ export class BatchLLMParser {
   private readonly maxEstimatedTokensPerCall: number;
   private readonly selfReflectionIterations: number;
   private readonly disableSelfReflection: boolean;
+  private readonly reflectionProvider: ILLMProvider;
 
   constructor(
     private readonly provider: ILLMProvider,
@@ -191,6 +201,7 @@ export class BatchLLMParser {
     this.maxEstimatedTokensPerCall = Math.max(256, config.maxEstimatedTokensPerCall ?? 6000);
     this.selfReflectionIterations = Math.max(1, config.selfReflectionIterations ?? 3);
     this.disableSelfReflection = config.disableSelfReflection ?? false;
+    this.reflectionProvider = config.reflectionProvider ?? provider;
   }
 
   /**
@@ -221,13 +232,16 @@ export class BatchLLMParser {
     }
 
     // Second pass: only for groups whose template does not cover all samples.
+    // Repairs use the dedicated reflection provider when one was supplied, so a
+    // stronger model is spent on residuals alone (LibreLog RQ6). The batch shape
+    // follows the reflection provider's capability, not the primary's.
     if (!this.disableSelfReflection) {
-      const provider = this.provider;
-      if (supportsBatching(provider)) {
-        await this.reflectResiduals(groups, byPartition, { batchId, modelId }, provider);
+      const reflector = this.reflectionProvider;
+      if (supportsBatching(reflector)) {
+        await this.reflectResiduals(groups, byPartition, { batchId, modelId }, reflector);
       } else {
-        // A provider without the batch capability keeps the original shape: one
-        // group at a time, because there is no call that could carry several.
+        // A reflection provider without the batch capability keeps the original
+        // shape: one group at a time, because no call could carry several.
         for (const group of groups) {
           const current = byPartition.get(group.partitionId);
           if (!current || current.coverage >= 1 || current.error !== undefined) continue;
@@ -259,6 +273,10 @@ export class BatchLLMParser {
     context: { batchId: string; modelId: string },
     provider: IBatchLLMProvider,
   ): Promise<void> {
+    // Same attribution rule as the single-group path: keep the caller's label
+    // when reflecting with the primary, otherwise name the dedicated provider.
+    const reflectionContext =
+      provider === this.provider ? context : { ...context, modelId: provider.modelId };
     let pending = groups.filter((group) => needsReflection(byPartition.get(group.partitionId)));
 
     for (let round = 0; round < this.selfReflectionIterations && pending.length > 0; round++) {
@@ -268,7 +286,7 @@ export class BatchLLMParser {
         maxGroupsPerCall: this.maxGroupsPerCall,
         maxEstimatedTokensPerCall: this.maxEstimatedTokensPerCall,
       })) {
-        const answers = await this.reflectPack(pack, byPartition, context, provider);
+        const answers = await this.reflectPack(pack, byPartition, reflectionContext, provider);
 
         for (let index = 0; index < pack.length; index++) {
           const group = pack[index]!;
@@ -448,12 +466,18 @@ export class BatchLLMParser {
     current: GroupParseOutcome,
     context: { batchId: string; modelId: string },
   ): Promise<GroupParseOutcome> {
-    const loop = new SelfReflectionLoop(this.provider, {
+    // Attribute repair calls to the reflection provider. When it is the primary
+    // (the default), keep the caller's modelId label so existing accounting is
+    // bit-identical; with a dedicated provider, use that provider's own identity
+    // so the extra spend is visible under its own price in the ledger.
+    const reflectionModelId =
+      this.reflectionProvider === this.provider ? context.modelId : this.reflectionProvider.modelId;
+    const loop = new SelfReflectionLoop(this.reflectionProvider, {
       maxIterations: this.selfReflectionIterations,
       onCall: (result: LlmTemplateResult) => {
         const usage = result.usage ?? { promptTokens: 0, completionTokens: 0 };
         this.ledger.record({
-          modelId: context.modelId,
+          modelId: reflectionModelId,
           tier: 'loose',
           batchId: context.batchId,
           partitionId: group.partitionId,

@@ -100,6 +100,52 @@ describe('control plane — wiring', () => {
     expect(pipeline.stats.modelStats?.size).toBe(1);
     expect(local.calls.length + remote.calls.length).toBeGreaterThan(0);
   });
+
+  it('spends a dedicated reflection provider only on repair rounds, attributed by modelId', async () => {
+    // LibreLog RQ6 wiring: the primary extracts, a stronger model repairs residuals.
+    // Force a single partition whose first-pass template cannot cover every sample,
+    // so self-reflection runs and the reflector is called.
+    const primary = new LongestCommonPrefixProvider({ modelId: 'primary/model' });
+    const reflector = new LongestCommonPrefixProvider({ modelId: 'reflector/model' });
+    const pipeline = new LogParserPipeline({
+      llmProvider: primary,
+      reflectionLlmProvider: reflector,
+      layers: {
+        controlPlane: {
+          partitioning: { method: 'single', dbscan: { epsilon: 0.5, minPoints: 3 } },
+          selfReflection: { enabled: true, maxIterations: 2 },
+        },
+      },
+    });
+
+    pipeline.parseBatch(['node up', 'node up', 'node up extra', 'node up', 'node up extra']);
+    await drainControlPlane(pipeline);
+
+    const models = pipeline.stats.modelStats;
+    // The reflector must have been used and booked under its own identity, not
+    // folded into the primary's spend.
+    expect(models?.has('primary/model')).toBe(true);
+    expect(models?.has('reflector/model')).toBe(true);
+    expect(reflector.calls.length).toBeGreaterThan(0);
+  });
+
+  it('reuses the primary for reflection when no dedicated provider is configured', async () => {
+    const primary = new LongestCommonPrefixProvider({ modelId: 'primary/model' });
+    const pipeline = new LogParserPipeline({
+      llmProvider: primary,
+      layers: {
+        controlPlane: {
+          partitioning: { method: 'single', dbscan: { epsilon: 0.5, minPoints: 3 } },
+        },
+      },
+    });
+
+    pipeline.parseBatch(['node up', 'node up', 'node up extra', 'node up', 'node up extra']);
+    await drainControlPlane(pipeline);
+
+    // No second model id appears; accounting stays bit-identical to prior runs.
+    expect([...(pipeline.stats.modelStats?.keys() ?? [])]).toEqual(['primary/model']);
+  });
 });
 
 describe('control plane — budget', () => {

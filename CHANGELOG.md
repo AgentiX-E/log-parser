@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added — dedicated self-reflection provider
+
+- **A stronger model can now be spent only on self-reflection repair rounds.** `BatchLLMParser`
+  accepts `reflectionProvider` and `LogParserPipeline` accepts `reflectionLlmProvider`; when set,
+  both the single-group and batched repair paths use it while first-pass extraction stays on the
+  primary provider. This wires LibreLog's RQ6 (ACM TOSEM 2026, already cited in the reflection
+  loop): pay for the expensive model only on groups whose template failed verification. When
+  omitted, the primary is reused and behaviour is bit-identical. Repair tokens are attributed to
+  the reflection provider's `modelId` in `stats.modelStats`, so the extra spend is visible and
+  priceable per model. Four control-plane tests plus two pipeline wiring tests, all red before
+  green, using real deterministic providers (no mocks); documented in `docs/llm-integration.md`.
+
 ### Fixed — chart footnote contradicted its own data
 
 - **The cost chart's footnote hardcoded "14-corpus macros" while a plotted point is a 16-corpus

@@ -247,6 +247,14 @@ interface ClusterClaims {
 export interface LogParserPipelineConfig {
   /** LLM provider. undefined = pure drain-ts mode. */
   readonly llmProvider?: ILLMProvider;
+  /**
+   * Optional provider used only for self-reflection repair rounds. When omitted,
+   * the primary LLM provider is reused, preserving prior behaviour. Supplying a
+   * stronger model here follows LibreLog (ACM TOSEM 2026) RQ6: pay for the costly
+   * model only on groups whose first-pass template failed verification. Repair
+   * tokens are attributed to this provider's `modelId` in the ledger.
+   */
+  readonly reflectionLlmProvider?: ILLMProvider;
   /** Embedding provider. undefined = built-in TF-IDF. */
   readonly embeddingProvider?: IEmbeddingProvider;
   /** Model router for multi-model LLM selection. Auto-created if local+remote providers given. */
@@ -350,6 +358,7 @@ export class LogParserPipeline {
   private readonly drain: DrainDataPlane;
   private readonly config: PipelineLayerConfig;
   private readonly llmProvider?: ILLMProvider;
+  private readonly reflectionLlmProvider?: ILLMProvider;
   private readonly embeddingProvider?: IEmbeddingProvider;
   private readonly classifier: VariableTypeClassifier | undefined;
   private readonly modelRouter?: ModelRouter;
@@ -474,6 +483,7 @@ export class LogParserPipeline {
 
   constructor(pipelineConfig: LogParserPipelineConfig = {}) {
     this.llmProvider = pipelineConfig.llmProvider ?? pipelineConfig.localLlmProvider ?? undefined;
+    this.reflectionLlmProvider = pipelineConfig.reflectionLlmProvider;
     this.embeddingProvider = pipelineConfig.embeddingProvider;
 
     if (pipelineConfig.modelRouter) {
@@ -538,6 +548,7 @@ export class LogParserPipeline {
           maxEstimatedTokensPerCall: this.config.controlPlane.batch.maxEstimatedTokensPerCall,
           selfReflectionIterations: this.config.controlPlane.selfReflection.maxIterations,
           disableSelfReflection: !this.config.controlPlane.selfReflection.enabled,
+          reflectionProvider: this.reflectionLlmProvider,
         }),
       };
 
@@ -1029,6 +1040,7 @@ export class LogParserPipeline {
             maxEstimatedTokensPerCall: this.config.controlPlane.batch.maxEstimatedTokensPerCall,
             selfReflectionIterations: this.config.controlPlane.selfReflection.maxIterations,
             disableSelfReflection: !this.config.controlPlane.selfReflection.enabled,
+            reflectionProvider: this.reflectionLlmProvider,
           });
 
     const outcomes = await batcher.parseGroups(groups, {
