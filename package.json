@@ -15,7 +15,7 @@
     "format:check": "prettier --check 'packages/*/src/**/*.ts' 'packages/*/tests/**/*.ts' 'benchmark/*.ts' 'examples/*.mjs' 'scripts/*.mjs'",
     "example": "node examples/end-to-end.mjs && node examples/generic-text.mjs && node examples/aggregation.mjs",
     "report": "npx tsx benchmark/render-report.ts --json benchmark/results/deterministic.json --out site/index.html",
-    "ci": "pnpm build && pnpm typecheck && pnpm typecheck:tests && pnpm typecheck:benchmark && pnpm test:benchmark && pnpm lint && pnpm format:check && pnpm example && pnpm pack:verify && pnpm benchmark:ceiling && pnpm head-to-head && pnpm verify:ceiling && pnpm verify:selection && pnpm test:coverage",
+    "ci": "pnpm install --frozen-lockfile && pnpm build && pnpm typecheck && pnpm typecheck:tests && pnpm typecheck:benchmark && pnpm test:benchmark && pnpm lint && pnpm format:check && pnpm example && pnpm pack:verify && pnpm benchmark:ceiling && pnpm head-to-head && pnpm verify:ceiling && pnpm verify:selection && pnpm test:coverage",
     "clean": "pnpm -r run clean",
     "benchmark": "npx tsx benchmark/loghub-benchmark.ts --systems drain-ts-default,engine",
     "typecheck:benchmark": "tsc -p benchmark/tsconfig.json --noEmit",

@@ -71,9 +71,6 @@ importers:
 
   packages/log-parser-browser:
     dependencies:
-      '@agentix-e/drain-ts':
-        specifier: ^1.1.2
-        version: 1.1.2
       '@agentix-e/log-parser-core':
         specifier: workspace:*
         version: link:../log-parser-core
