@@ -169,17 +169,24 @@ of leaving a hardcoded "14-corpus" that contradicted the plotted SCOPE row.
 The SOTA2/WizWand Loghub-2.0 leaderboard (2026-03) lists other per-dataset leaders, but they are
 **not** added to the 2,000-line chart because they are not the same measurement. They are kept as
 data in `benchmark/competitors.ts` (`SOTA_LEADERS`, tested in `benchmark/leadership.test.ts`) so
-the claim is a baseline rather than a memory:
+the claim is a baseline rather than a memory. Each record carries an explicit `trainingRequired`
+flag: only **training-free** parsers are replication targets (what this project can learn from and
+reimplement without fine-tuning); **training-based** parsers are SOTA references, deliberately
+outside that set. `replicationTargets()` and `trainingBasedReferences()` derive the two sets from
+the data, and a test asserts they partition the leaders exactly once.
 
-| Leader | Where it leads | Primary source | Why it is not on our axis |
-| --- | --- | --- | --- |
-| LUNAR (FSE'25) | Apache PA 99.9 | [code](https://github.com/Jun-jie-Huang/LUNAR) | Headline figures are 14-corpus **full-dataset** macros (3.6M lines each, avg FTA 81.6 / GA 93.3, 131.7K+13.9K tokens and $0.086 per dataset) — a different scale and token accounting from our 2k run. |
-| LogBatcher (ASE'24) | Thunderbird GA 98.5, OpenStack FTA 95.3 | [paper](https://arxiv.org/abs/2406.06156) | Paper reports GA/MLA/ED, not the strict PA/FTA on our y axis; the "leader" labels come from the third-party SOTA2 aggregate (paper: GA 97.2 / MLA 89.5, 173 tokens/invocation). |
+| Leader | Where it leads | Primary source | Training? | Why it is not on our axis |
+| --- | --- | --- | --- | --- |
+| LUNAR (FSE'25) | Apache PA 99.9 | [code](https://github.com/Jun-jie-Huang/LUNAR) | No — replication target | Headline figures are 14-corpus **full-dataset** macros (3.6M lines each, avg FTA 81.6 / GA 93.3, 131.7K+13.9K tokens and $0.086 per dataset) — a different scale and token accounting from our 2k run. |
+| LogBatcher (ASE'24) | Thunderbird GA 98.5, OpenStack FTA 95.3 | [paper](https://arxiv.org/abs/2406.06156) | No — replication target | Paper reports GA/MLA/ED, not the strict PA/FTA on our y axis; the "leader" labels come from the third-party SOTA2 aggregate (paper: GA 97.2 / MLA 89.5, 173 tokens/invocation). |
+| SemanticLog (TSE'26) | LogHub-2.0 FTA 84.4 | [paper](https://ieeexplore.ieee.org/document/11216353/) | **Yes — reference only** | Fine-tunes LLaMA2-7B (causal mask removed, parsing as token classification) with closed weights and semantic labels. Its FTA 84.4 leads our 81.76 by 2.6pp, but supervised fine-tuning is outside this project's training-free scope and SPA is a different metric — recorded as a SOTA reference, not a target or a plotted point. |
 
 Our common anchor stays the 16-corpus / 2,000-line macro (32,000 lines). On the like-for-like
 2k FTA column this engine reads **81.8%**, ahead of LILAC (81.0%), SCOPE (76.8%) and every
 syntax-only parser in the reference table; the full-dataset leaderboard above is a separate
-measurement and is not used to claim parity.
+measurement and is not used to claim parity. The only parser above our FTA in this table —
+SemanticLog — needs supervised fine-tuning, which is why it is a reference and not something this
+training-free project claims to have matched.
 
 **One chart per published column.** The three metrics do not rank systems the same way — Drain
 groups better than UniParser and parses worse — so the published page plots GA, PA and FTA as

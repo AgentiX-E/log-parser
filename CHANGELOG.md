@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Measured — training-free replication boundary and SemanticLog baseline
+
+- **The "what we replicate" boundary is now data, not prose.** Each `SOTA_LEADERS` record carries
+  `trainingRequired`; `replicationTargets()` (training-free, learn-from-and-reimplement) and
+  `trainingBasedReferences()` (training-based, SOTA reference only) derive the two sets from that
+  flag, and a test asserts they partition the leader set exactly once. This makes the project's
+  training-free scope (replicate without model training or fine-tuning) machine-checkable instead
+  of a promise that can silently drift.
+- **Added SemanticLog (TSE'26) as a SOTA reference, not a target.** LLaMA2-7B with supervised
+  fine-tuning reports LogHub-2.0 FTA 84.4 / PA 93.6 / GA 93.3 — its FTA leads our 81.76 by 2.6pp,
+  the first recorded parser in our ledger to do so — but it needs closed-weight fine-tuning and a
+  different semantic-annotation metric, so it is explicitly outside the training-free replication
+  set and off the cost axis. Five red-before-green tests; no mock.
+
 ### Added — dedicated self-reflection provider
 
 - **A stronger model can now be spent only on self-reflection repair rounds.** `BatchLLMParser`

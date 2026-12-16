@@ -219,6 +219,14 @@ export interface SotaLeader {
   readonly leaderboardUrl: string;
   /** Always false for this set: see the type comment. */
   readonly comparableToOur2k: false;
+  /**
+   * Whether reproducing this parser needs training or fine-tuning a model.
+   * This is the replication-target boundary: only training-free parsers are
+   * candidates to learn from and reimplement (the project deliberately does
+   * not train or fine-tune). Kept as data so the boundary is testable rather
+   * than a line of prose that can silently drift.
+   */
+  readonly trainingRequired: boolean;
   /** The scale/metric mismatch, stated rather than hidden. */
   readonly note: string;
 }
@@ -237,6 +245,7 @@ export const SOTA_LEADERS: readonly SotaLeader[] = [
     primaryUrl: 'https://github.com/Jun-jie-Huang/LUNAR',
     leaderboardUrl: 'https://www.sota2.com/research/sota/log-parsing-on-apache-loghub-2-0',
     comparableToOur2k: false,
+    trainingRequired: false,
     note:
       "FSE'25 unsupervised LLM parser (LCU comparative reasoning). Paper: full-dataset macros over 14 corpora " +
       '(3.6M lines each), average FTA 81.6 / GA 93.3, 131.7K input + 13.9K output tokens and $0.086 per dataset; ' +
@@ -248,10 +257,34 @@ export const SOTA_LEADERS: readonly SotaLeader[] = [
     primaryUrl: 'https://arxiv.org/abs/2406.06156',
     leaderboardUrl: 'https://www.wizwand.com/sota/log-parsing-on-thunderbird-loghub-2-0',
     comparableToOur2k: false,
+    trainingRequired: false,
     note:
       "ASE'24 demonstration-free batch LLM parser. Paper: 16 datasets, GA 97.2 / MLA 89.5, 173 tokens per " +
       'invocation (26.4% below DivLog, 44.0% below LILAC); it reports GA/MLA/ED, not the strict PA/FTA on our y axis. ' +
       'SOTA2 lists it as the Thunderbird GA leader (98.5) and OpenStack FTA leader (95.3). Third-party aggregate ' +
       'plus a different metric definition, so it is a baseline, not a plotted point.',
   },
+  {
+    name: 'SemanticLog',
+    primaryUrl: 'https://ieeexplore.ieee.org/document/11216353/',
+    leaderboardUrl: 'https://ieeexplore.ieee.org/document/11216353/',
+    comparableToOur2k: false,
+    trainingRequired: true,
+    note:
+      "TSE'26 semantic parser (Fudan/Alibaba/Tongji). Fine-tunes LLaMA2-7B: removes the causal mask and recasts " +
+      'parsing as token classification, with multi-head cross-attention sub-word perception and a prefix-tree cache. ' +
+      'On LogHub-2.0 it reports GA 93.3 / PA 93.6 / FTA 84.4 / SPA 83.2 — its FTA leads our 81.76 by 2.6pp, but it ' +
+      'needs supervised fine-tuning with closed weights and a different semantic-annotation metric, so it is a ' +
+      'SOTA reference, not a training-free replication target and not a plotted point.',
+  },
 ];
+
+/** Training-free leaders: the set this project can learn from and reimplement without training. */
+export function replicationTargets(): readonly SotaLeader[] {
+  return SOTA_LEADERS.filter((leader) => !leader.trainingRequired);
+}
+
+/** Training-based leaders: recorded as SOTA references, explicitly outside the replication set. */
+export function trainingBasedReferences(): readonly SotaLeader[] {
+  return SOTA_LEADERS.filter((leader) => leader.trainingRequired);
+}

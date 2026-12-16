@@ -4,7 +4,9 @@ import {
   joinCorpusCounts,
   LEADERSHIP_SCALE,
   REFERENCE_POINTS,
+  replicationTargets,
   SOTA_LEADERS,
+  trainingBasedReferences,
   undisclosedFootnote,
 } from './competitors.js';
 
@@ -83,5 +85,46 @@ describe('SOTA leaders on other scales', () => {
     const logbatcher = SOTA_LEADERS.find((leader) => leader.name === 'LogBatcher');
     expect(lunar?.primaryUrl).toMatch(/arxiv|github\.com/);
     expect(logbatcher?.primaryUrl).toMatch(/arxiv|github\.com/);
+  });
+});
+
+describe('replication target boundary (training-free is the target set)', () => {
+  it('declares trainingRequired on every leader, so the boundary is data not prose', () => {
+    for (const leader of SOTA_LEADERS) {
+      expect(typeof leader.trainingRequired).toBe('boolean');
+    }
+  });
+
+  it('records SemanticLog, a fine-tuned parser that leads us on FTA', () => {
+    // TSE'26, LLaMA2-7B with token-classification fine-tuning: LogHub-2.0
+    // FTA 84.4 vs our 81.76 — a real 2.6pp lead, but only with training.
+    const semantic = SOTA_LEADERS.find((leader) => leader.name === 'SemanticLog');
+    expect(semantic).toBeDefined();
+    expect(semantic!.trainingRequired).toBe(true);
+    expect(semantic!.note).toContain('84.4');
+    expect(semantic!.primaryUrl).toMatch(/^https:\/\//);
+  });
+
+  it('keeps training-based parsers out of the replication target set', () => {
+    const names = replicationTargets().map((leader) => leader.name);
+    expect(names).toContain('LUNAR');
+    expect(names).toContain('LogBatcher');
+    expect(names).not.toContain('SemanticLog');
+  });
+
+  it('surfaces training-based pars as references, disjoint from targets', () => {
+    const targets = new Set(replicationTargets().map((leader) => leader.name));
+    for (const reference of trainingBasedReferences()) {
+      expect(reference.trainingRequired).toBe(true);
+      expect(targets.has(reference.name)).toBe(false);
+    }
+  });
+
+  it('partitions the full leader set exactly once (no leader lost or duplicated)', () => {
+    const targets = replicationTargets();
+    const references = trainingBasedReferences();
+    expect(targets.length + references.length).toBe(SOTA_LEADERS.length);
+    const all = new Set([...targets, ...references].map((leader) => leader.name));
+    expect(all.size).toBe(SOTA_LEADERS.length);
   });
 });
