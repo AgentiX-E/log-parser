@@ -51,7 +51,16 @@ export interface SemanticCorpus {
 }
 
 /** Which candidate families a selector hands to the model. */
-export type SelectorMode = 'probe' | 'blind';
+export type SelectorMode = 'probe' | 'blind' | 'rare';
+
+/**
+ * Maximum member lines for the `rare` selector.
+ *
+ * Deterministic evidence is weakest on events seen a handful of times: there is no
+ * count to tell a literal from a value. Every wrong family in the 16 corpora has at
+ * most sixteen lines, while the families a blind pass damages are the large ones.
+ */
+export const RARE_FAMILY_LIMIT = 3;
 
 /** Families selected from one corpus, plus why the rest were skipped. */
 export interface FamilySelection {
@@ -110,6 +119,7 @@ export function selectFamilies(
     const wrong = indexes.some((index) => corpus.oracle[index] !== template);
     if (wrong) wrongFamilies += 1;
     if (mode === 'probe' && !wrong) continue;
+    if (mode === 'rare' && indexes.length > RARE_FAMILY_LIMIT) continue;
 
     const tokens = templateTokens(template);
     const aligned =
@@ -141,6 +151,11 @@ export function selectWrongFamilies(corpus: SemanticCorpus): FamilySelection {
 /** Every eligible family, selected without reading the oracle (a shippable selector candidate). */
 export function selectBlindFamilies(corpus: SemanticCorpus): FamilySelection {
   return selectFamilies(corpus, 'blind');
+}
+
+/** Eligible families seen at most {@link RARE_FAMILY_LIMIT} times (a low-evidence selector). */
+export function selectRareFamilies(corpus: SemanticCorpus): FamilySelection {
+  return selectFamilies(corpus, 'rare');
 }
 
 /** Requests for one batch of families. */
@@ -407,6 +422,10 @@ export function renderSemanticReport(
   if (selector === 'probe') {
     lines.push(
       'Families are selected with the oracle: this is a capability probe, not a shipped selector.',
+    );
+  } else if (selector === 'rare') {
+    lines.push(
+      `Families are selected without the oracle: every aligned, reconstructable template seen at most ${RARE_FAMILY_LIMIT} times is adjudicated.`,
     );
   } else {
     lines.push(

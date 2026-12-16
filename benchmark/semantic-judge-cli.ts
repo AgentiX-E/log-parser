@@ -22,6 +22,7 @@ import {
   renderSemanticReport,
   scoreCorpora,
   selectBlindFamilies,
+  selectRareFamilies,
   selectWrongFamilies,
   summarizeRun,
   type SemanticCorpus,
@@ -42,8 +43,8 @@ async function main(): Promise<void> {
   const runs = Math.max(1, Number(flag(argv, '--runs', '1')));
   const batchSize = Math.max(1, Number(flag(argv, '--batch', '25')));
   const selectorArg = flag(argv, '--selector', 'probe');
-  if (selectorArg !== 'probe' && selectorArg !== 'blind') {
-    throw new Error(`--selector must be probe or blind, got "${selectorArg}"`);
+  if (selectorArg !== 'probe' && selectorArg !== 'blind' && selectorArg !== 'rare') {
+    throw new Error(`--selector must be probe, blind or rare, got "${selectorArg}"`);
   }
   const selector: SelectorMode = selectorArg;
   const out = flag(argv, '--out', 'benchmark/results/semantic-judge.json');
@@ -74,7 +75,12 @@ async function main(): Promise<void> {
       parsed: run.templates,
     });
   }
-  const select = selector === 'probe' ? selectWrongFamilies : selectBlindFamilies;
+  const select =
+    selector === 'probe'
+      ? selectWrongFamilies
+      : selector === 'rare'
+        ? selectRareFamilies
+        : selectBlindFamilies;
   const selections = inputs.map((corpus) => select(corpus));
   const families = selections.flatMap((selection) => selection.families);
   console.error(

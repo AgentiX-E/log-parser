@@ -49,9 +49,9 @@ on:
         default: 'hybrid'
         required: false
       selector:
-        description: 'Semantic family selector: probe (uses oracle, upper bound) or blind (no oracle)'
+        description: 'Semantic family selector: probe (uses oracle), blind (all templates), rare (low-evidence templates)'
         type: choice
-        options: ['probe', 'blind']
+        options: ['probe', 'blind', 'rare']
         default: 'probe'
         required: false
       model:

@@ -13,6 +13,7 @@ import {
   scoreCorpora,
   selectBlindFamilies,
   selectFamilies,
+  selectRareFamilies,
   selectWrongFamilies,
   summarizeRun,
   type PositionFamily,
@@ -108,6 +109,20 @@ describe('selectBlindFamilies', () => {
       'Changing <*> acls to: yarn,curi',
     ]);
     expect(selectFamilies(input, 'probe').families).toHaveLength(1);
+  });
+});
+
+describe('selectRareFamilies', () => {
+  it('keeps low-evidence families below the limit and excludes frequent ones', () => {
+    const input = corpus({
+      lines: ['a b c', 'a b c', 'a b c', 'a b c', 'x one y', 'x two y'],
+      oracle: ['a b c', 'a b c', 'a b c', 'a b c', 'x <*> y', 'x <*> y'],
+      parsed: ['a b c', 'a b c', 'a b c', 'a b c', 'x <*> y', 'x <*> y'],
+    });
+    const rare = selectRareFamilies(input);
+    expect(rare.families).toHaveLength(1);
+    expect(rare.families[0]!.template).toBe('x <*> y');
+    expect(rare.wrongFamilies).toBe(0);
   });
 });
 
@@ -306,5 +321,6 @@ describe('summarizeRun and renderSemanticReport', () => {
     expect(markdown).toContain('Calls: 1');
     expect(renderSemanticReport('x', [])).toContain('No runs recorded');
     expect(renderSemanticReport('x', [report], 'blind')).toContain('without the oracle');
+    expect(renderSemanticReport('x', [report], 'rare')).toContain('at most 3 times');
   });
 });
