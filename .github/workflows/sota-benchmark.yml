@@ -48,6 +48,12 @@ on:
         options: ['hybrid', 'semantic-position']
         default: 'hybrid'
         required: false
+      selector:
+        description: 'Semantic family selector: probe (uses oracle, upper bound) or blind (no oracle)'
+        type: choice
+        options: ['probe', 'blind']
+        default: 'probe'
+        required: false
       model:
         description: 'Model id override, e.g. deepseek-reasoner (empty = repository variable)'
         default: ''
@@ -509,6 +515,7 @@ jobs:
         run: |
           npx tsx benchmark/semantic-judge-cli.ts \
             --datasets "${{ inputs.datasets || 'all' }}" \
+            --selector "${{ inputs.selector || 'probe' }}" \
             --runs "${{ inputs.repeat || '1' }}" \
             --out benchmark/results/semantic-judge.json \
             --md benchmark/results/semantic-judge.md

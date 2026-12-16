@@ -11,6 +11,8 @@ import {
   macroOver,
   renderSemanticReport,
   scoreCorpora,
+  selectBlindFamilies,
+  selectFamilies,
   selectWrongFamilies,
   summarizeRun,
   type PositionFamily,
@@ -87,6 +89,25 @@ describe('selectWrongFamilies', () => {
       }),
     );
     expect(wrong.families[0]!.samples).toEqual(['a x b', 'a y b', 'a z b']);
+  });
+});
+
+describe('selectBlindFamilies', () => {
+  it('includes correct families and reports total counts without reading the oracle', () => {
+    const input = corpus({
+      lines: ['Server started', 'Changing view acls to: yarn,curi'],
+      oracle: ['Server started', 'Changing view acls to: <*>'],
+      parsed: ['Server started', 'Changing <*> acls to: yarn,curi'],
+    });
+    const blind = selectBlindFamilies(input);
+    expect(blind.totalFamilies).toBe(2);
+    expect(blind.wrongFamilies).toBe(1);
+    expect(blind.ineligibleFamilies).toBe(0);
+    expect(blind.families.map((family) => family.template)).toEqual([
+      'Server started',
+      'Changing <*> acls to: yarn,curi',
+    ]);
+    expect(selectFamilies(input, 'probe').families).toHaveLength(1);
   });
 });
 
@@ -284,5 +305,6 @@ describe('summarizeRun and renderSemanticReport', () => {
     expect(markdown).toContain('clears 83.5');
     expect(markdown).toContain('Calls: 1');
     expect(renderSemanticReport('x', [])).toContain('No runs recorded');
+    expect(renderSemanticReport('x', [report], 'blind')).toContain('without the oracle');
   });
 });

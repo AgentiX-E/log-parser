@@ -50,12 +50,17 @@ export interface SemanticCorpus {
   readonly parsed: readonly string[];
 }
 
-/** Wrong families selected from one corpus, plus why the rest were skipped. */
+/** Which candidate families a selector hands to the model. */
+export type SelectorMode = 'probe' | 'blind';
+
+/** Families selected from one corpus, plus why the rest were skipped. */
 export interface FamilySelection {
   readonly families: readonly PositionFamily[];
+  /** All produced templates in the corpus. */
+  readonly totalFamilies: number;
   /** Groups whose produced template differs from at least one oracle line. */
   readonly wrongFamilies: number;
-  /** Wrong groups skipped because a token was embedded or line widths disagreed. */
+  /** Candidate groups skipped because a token was embedded or widths disagreed. */
   readonly ineligibleFamilies: number;
 }
 
@@ -83,7 +88,10 @@ function reconstructable(token: string): boolean {
  * and every token is reconstructable. Member lines that disagree in width are not
  * adjudicated: a token-index decision has no meaning across different widths.
  */
-export function selectWrongFamilies(corpus: SemanticCorpus): FamilySelection {
+export function selectFamilies(
+  corpus: SemanticCorpus,
+  mode: SelectorMode = 'probe',
+): FamilySelection {
   const groups = new Map<string, number[]>();
   for (let index = 0; index < corpus.parsed.length; index++) {
     const template = corpus.parsed[index]!;
@@ -93,13 +101,15 @@ export function selectWrongFamilies(corpus: SemanticCorpus): FamilySelection {
   }
 
   const families: PositionFamily[] = [];
+  let totalFamilies = 0;
   let wrongFamilies = 0;
   let ineligibleFamilies = 0;
 
   for (const [template, indexes] of groups) {
+    totalFamilies += 1;
     const wrong = indexes.some((index) => corpus.oracle[index] !== template);
-    if (!wrong) continue;
-    wrongFamilies += 1;
+    if (wrong) wrongFamilies += 1;
+    if (mode === 'probe' && !wrong) continue;
 
     const tokens = templateTokens(template);
     const aligned =
@@ -120,7 +130,17 @@ export function selectWrongFamilies(corpus: SemanticCorpus): FamilySelection {
     families.push({ dataset: corpus.dataset, template, lineIndexes: indexes, samples });
   }
 
-  return { families, wrongFamilies, ineligibleFamilies };
+  return { families, totalFamilies, wrongFamilies, ineligibleFamilies };
+}
+
+/** Oracle-selected wrong families (the capability probe). */
+export function selectWrongFamilies(corpus: SemanticCorpus): FamilySelection {
+  return selectFamilies(corpus, 'probe');
+}
+
+/** Every eligible family, selected without reading the oracle (a shippable selector candidate). */
+export function selectBlindFamilies(corpus: SemanticCorpus): FamilySelection {
+  return selectFamilies(corpus, 'blind');
 }
 
 /** Requests for one batch of families. */
@@ -374,13 +394,26 @@ const pct = (value: number): string => `${(value * 100).toFixed(2)}%`;
 const pp = (value: number): string => `${value * 100 >= 0 ? '+' : ''}${(value * 100).toFixed(2)}pp`;
 
 /** Render a readable report for a list of runs (one or more repeats). */
-export function renderSemanticReport(model: string, runs: readonly SemanticRunReport[]): string {
+export function renderSemanticReport(
+  model: string,
+  runs: readonly SemanticRunReport[],
+  selector: SelectorMode = 'probe',
+): string {
   const first = runs[0];
   if (first === undefined) return '# Semantic position adjudication\n\nNo runs recorded.\n';
   const lines: string[] = [];
-  lines.push('# Semantic position adjudication (upper-bound probe)', '');
-  lines.push(`Model \`${model}\`. ${runs.length} run(s). Families are selected with the oracle:`);
-  lines.push('this is a capability probe, not a shipped selector.', '');
+  lines.push('# Semantic position adjudication', '');
+  lines.push(`Model \`${model}\`. ${runs.length} run(s). Selector: \`${selector}\`.`);
+  if (selector === 'probe') {
+    lines.push(
+      'Families are selected with the oracle: this is a capability probe, not a shipped selector.',
+    );
+  } else {
+    lines.push(
+      'Families are selected without the oracle: every aligned, reconstructable template is adjudicated.',
+    );
+  }
+  lines.push('');
   lines.push('## Macro summary', '');
   lines.push(
     '| Run | 16-corpus FTA before | after | Δ | 14-corpus FTA before | after | Δ | PA after | GA after | tokens | USD | clears 83.5 |',

@@ -21,9 +21,11 @@ import {
   judgeFamilies,
   renderSemanticReport,
   scoreCorpora,
+  selectBlindFamilies,
   selectWrongFamilies,
   summarizeRun,
   type SemanticCorpus,
+  type SelectorMode,
 } from './semantic-judge.js';
 import { buildSystems } from './systems.js';
 
@@ -39,6 +41,11 @@ async function main(): Promise<void> {
   const datasets = flag(argv, '--datasets', 'all');
   const runs = Math.max(1, Number(flag(argv, '--runs', '1')));
   const batchSize = Math.max(1, Number(flag(argv, '--batch', '25')));
+  const selectorArg = flag(argv, '--selector', 'probe');
+  if (selectorArg !== 'probe' && selectorArg !== 'blind') {
+    throw new Error(`--selector must be probe or blind, got "${selectorArg}"`);
+  }
+  const selector: SelectorMode = selectorArg;
   const out = flag(argv, '--out', 'benchmark/results/semantic-judge.json');
   const md = flag(argv, '--md', 'benchmark/results/semantic-judge.md');
   const cacheDir = flag(argv, '--cache-dir', '.cache/loghub');
@@ -67,10 +74,11 @@ async function main(): Promise<void> {
       parsed: run.templates,
     });
   }
-  const selections = inputs.map((corpus) => selectWrongFamilies(corpus));
+  const select = selector === 'probe' ? selectWrongFamilies : selectBlindFamilies;
+  const selections = inputs.map((corpus) => select(corpus));
   const families = selections.flatMap((selection) => selection.families);
   console.error(
-    `${inputs.length} corpora, ${families.length} answerable wrong families ` +
+    `${inputs.length} corpora, selector=${selector}, ${families.length} answerable families ` +
       `(${selections.reduce((sum, s) => sum + s.ineligibleFamilies, 0)} skipped)`,
   );
 
@@ -89,6 +97,7 @@ async function main(): Promise<void> {
 
   const payload = {
     model: resolved.label,
+    selector,
     target: SEMANTIC_FTA_TARGET,
     sharedCorpora: SHARED_14,
     runs: reports,
@@ -96,7 +105,7 @@ async function main(): Promise<void> {
   await mkdir(dirname(out), { recursive: true });
   await writeFile(out, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
   await mkdir(dirname(md), { recursive: true });
-  await writeFile(md, renderSemanticReport(resolved.label, reports), 'utf8');
+  await writeFile(md, renderSemanticReport(resolved.label, reports, selector), 'utf8');
   console.error(`wrote ${out} and ${md}`);
 }
 
