@@ -558,8 +558,14 @@ export const SWEEPS: readonly SweepDefinition[] = [
 /** Build the system list requested by the CLI. */
 export function buildSystems(
   requested: readonly string[],
-  options: SystemOptions = {},
+  systemOptions: SystemOptions = {},
 ): BenchmarkSystem[] {
+  // A dedicated reflector belongs to exactly one system. The CLI resolves it
+  // once so both the control and the treatment see the same configured models;
+  // spreading it into every system would silently turn `engine+llm` (the cheap
+  // control) into a second strong-model run and invalidate the A/B comparison.
+  // Strip it from the shared options and reattach it only where requested.
+  const { reflectionProvider, ...options } = systemOptions;
   const systems: BenchmarkSystem[] = [];
 
   for (const id of requested) {
@@ -840,8 +846,8 @@ export function buildSystems(
         // strong model only on groups that fail verification. Requires a dedicated
         // reflection provider; without one the run fails instead of silently
         // degrading to `engine+llm` and publishing a number the strong model never
-        // produced. The primary and reflector are distinct by construction.
-        if (!options.provider || !options.reflectionProvider)
+        // produced. The reflector is attached here only — never to the control.
+        if (!options.provider || !reflectionProvider)
           throw new Error(
             'engine+llm+strong-reflection requires a primary provider and LOG_PARSER_BENCH_REFLECTION_MODEL',
           );
@@ -851,7 +857,7 @@ export function buildSystems(
             'log-parser (hybrid, strong reflection)',
             'hybrid',
             FULL_SWITCHES,
-            options,
+            { ...options, reflectionProvider },
           ),
         );
         break;

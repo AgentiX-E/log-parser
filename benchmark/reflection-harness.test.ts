@@ -144,4 +144,27 @@ describe('engine+llm+strong-reflection harness seam', () => {
     const result = await system!.run(CORPUS);
     expect(result.usage?.exactUsd).toBeUndefined();
   });
+
+  it('does not leak the reflector into the control system when both are requested', async () => {
+    // Regression for the paid run 49710183509: sharing options across systems
+    // made `engine+llm` call the reasoner, so the A/B control was not a control.
+    const primary = new RecordingProvider('deepseek/deepseek-chat');
+    const reflector = new RecordingProvider('deepseek/deepseek-reasoner');
+    const [control, treatment] = buildSystems(['engine+llm', 'engine+llm+strong-reflection'], {
+      provider: primary,
+      reflectionProvider: reflector,
+    });
+    // The control must be labelled and priced as a single-model run.
+    expect(control?.model).toBe('deepseek/deepseek-chat');
+    expect(treatment?.model).toBe('deepseek/deepseek-chat+reflect:deepseek/deepseek-reasoner');
+
+    await control!.run(CORPUS);
+    // The reflector must be untouched by the control. This is the regression:
+    // before the fix the control silently called the reasoner for repairs.
+    expect(reflector.calls.length).toBe(0);
+    // Only the treatment carries a two-model label; the control is single-model.
+    // (That the treatment actually invokes the reflector is proved by the
+    // single-partition engineSystem test above, which isolates wiring from DBSCAN.)
+    expect(treatment?.model).toContain('reflect:');
+  });
 });

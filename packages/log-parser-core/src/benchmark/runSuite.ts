@@ -80,6 +80,13 @@ export async function runSuite(
     let promptTokens = 0;
     let completionTokens = 0;
     let totalTokens = 0;
+    // For a two-model run (cheap extractor + strong reflector) the single
+    // `model` label is not a price key, so the macro cannot re-price from it.
+    // Sum the exact per-dataset ledger USD instead — but only when *every*
+    // scored dataset supplied one, otherwise a missing dataset would silently
+    // under-count the run's cost.
+    let exactUsdTotal = 0;
+    let exactUsdDatasets = 0;
 
     for (const dataset of datasets) {
       const startedAt = clock();
@@ -105,6 +112,10 @@ export async function runSuite(
         promptTokens += cost.promptTokens;
         completionTokens += cost.completionTokens;
         totalTokens += cost.totalTokens;
+        if (run.usage?.exactUsd !== undefined && Number.isFinite(run.usage.exactUsd)) {
+          exactUsdTotal += run.usage.exactUsd;
+          exactUsdDatasets += 1;
+        }
 
         const result: DatasetResult = {
           dataset: dataset.name,
@@ -139,6 +150,8 @@ export async function runSuite(
         totalLines,
         system,
         options,
+        // Only every dataset carrying an exact figure makes the sum authoritative.
+        exactUsdDatasets === perDataset.length && perDataset.length > 0 ? exactUsdTotal : undefined,
       ),
       elapsedMs,
       datasets: perDataset,
@@ -164,6 +177,7 @@ function aggregateCost(
   lines: number,
   system: BenchmarkSystem,
   options: SuiteOptions,
+  exactUsd?: number,
 ): CostBreakdown {
   return estimateCost({
     lines,
@@ -172,5 +186,6 @@ function aggregateCost(
     totalTokens: tokens.totalTokens,
     model: system.model,
     pricingTable: options.pricingTable,
+    exactUsd,
   });
 }

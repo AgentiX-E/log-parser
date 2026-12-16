@@ -300,4 +300,54 @@ describe('runSuite', () => {
   it('exposes the alignment error type for callers that need it', () => {
     expect(new BenchmarkAlignmentError('x').name).toBe('BenchmarkAlignmentError');
   });
+
+  it('sums exact per-model USD across datasets when the model label is a two-model pair', async () => {
+    // A cheap-extract + strong-repair run is labelled with both models, which is
+    // not a pricing key. Each dataset carries its exact ledger USD; the macro cost
+    // must sum those, not re-price the combined label into $0 / unpriced.
+    const suite = await runSuite(
+      [
+        {
+          id: 'strong',
+          label: 'Strong reflection',
+          family: 'hybrid',
+          model: 'deepseek/deepseek-chat+reflect:deepseek/deepseek-reasoner',
+          run: () => ({
+            templates: ['a x <*>', 'a x <*>', 'b y <*>'],
+            usage: { totalTokens: 1000, exactUsd: 0.01 },
+          }),
+        },
+      ],
+      [CORPUS[0]!],
+    );
+
+    const cost = suite.results[0]!.cost;
+    expect(cost.usd).toBeCloseTo(0.01, 12);
+    expect(cost.priced).toBe(true);
+  });
+
+  it('does not mark a run priced when only some datasets carry exact USD', async () => {
+    const suite = await runSuite(
+      [
+        {
+          id: 'partial',
+          label: 'Partial',
+          family: 'hybrid',
+          model: 'acme/unknown-pair',
+          run: (corpus) => ({
+            templates: corpus.oracle,
+            usage:
+              corpus.name === 'Alpha'
+                ? { totalTokens: 1000, exactUsd: 0.01 }
+                : { totalTokens: 1000 },
+          }),
+        },
+      ],
+      CORPUS,
+    );
+
+    // No complete exact series and no price key: stay unpriced rather than
+    // publishing a number that silently ignored one dataset's spend.
+    expect(suite.results[0]!.cost.priced).toBe(false);
+  });
 });
