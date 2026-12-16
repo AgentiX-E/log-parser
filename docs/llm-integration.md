@@ -241,6 +241,15 @@ call is attributed to its `modelId` in `stats.modelStats`, so the extra spend is
 be priced per model. `BatchLLMParser` exposes the same `reflectionProvider` option directly for
 callers driving the control plane themselves.
 
+The benchmark harness exercises the same contract. The `engine+llm+strong-reflection` system
+extracts with the primary model and repairs with a dedicated reflector; it refuses to run unless
+both are configured. Set the primary with `LOG_PARSER_BENCH_LLM_MODEL` and the reflector with
+`LOG_PARSER_BENCH_REFLECTION_MODEL`, or dispatch the **SOTA Benchmark** workflow with
+`run_llm=true`, `model`, and `reflection_model`. The two models are priced separately: repair
+tokens are booked under the reflector's `modelId` and the run reports an exact per-model cost
+instead of pricing a reasoner token at the chat rate. Omitting `reflection_model` keeps every
+existing run — and the shipped default — unchanged.
+
 This is a capability, not a measured win **for this project**: LibreLog's +3.2pp is their number
 on full datasets. Our own readback (below) still shows the reasoning model behind the engine on
 the 2k macro; the dedicated reflection provider makes that experiment possible at a controlled

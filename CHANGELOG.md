@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Added — dispatchable strong-reflection baseline
+
+- **The strong-reflection experiment can now be dispatched and priced honestly.** The benchmark
+  harness previously could not express a dedicated reflection provider even though the product
+  supported one: added `resolveReflectionProvider` (`LOG_PARSER_BENCH_REFLECTION_MODEL`, null when
+  unset), a `reflectionProvider` option forwarded into the pipeline, the
+  `engine+llm+strong-reflection` system (which refuses to run without both a primary and a
+  reflector), and a `reflection_model` workflow dispatch input. Two-model runs carry an exact
+  per-model ledger USD through `RunUsage.exactUsd` / `estimateCost`, so reasoner repair tokens are
+  no longer priced at the chat rate; every single-model caller stays bit-identical. Nine
+  red-before-green tests with real in-process providers (no mocks); benchmark 125 → 134 passed.
+  Engine unchanged at GA 96.7344 / PA 90.5906 / PTA 81.7316 / RTA 82.0422 / FTA 81.7589 at zero
+  tokens; selector gate pass, `pnpm ci` green.
+
 ### Measured — training-free replication boundary and SemanticLog baseline
 
 - **The "what we replicate" boundary is now data, not prose.** Each `SOTA_LEADERS` record carries
