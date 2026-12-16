@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-12-16
+
+First minor release of the stable line. Adds a host-extensible persistence contract owned by
+core, a per-corpus head-to-head ledger against SCOPE, rare/frequent stratification with a
+zero-token augmenter, and a dispatchable dedicated strong-reflection provider — all with
+engine output bit-identical to 1.0.0 and zero added steady-state token cost. All seven
+`@agentix-e/log-parser-*` packages publish together at `1.1.0` to keep workspace
+dependencies consistent. See the sections below for the full audit trail.
+
 ### Fixed — documentation now matches the shipped API and metrics
 
 - **Stale status numbers and an outdated persistence path were reconciled with the code.**
