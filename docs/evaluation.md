@@ -196,7 +196,8 @@ VarParser wins **5**, with **0** ties, and a median per-corpus FTA margin of **+
   BGL **+6.83pp** and Linux **+6.69pp**.
 - VarParser leads on **Proxifier (−22.22pp FTA, −47.45pp PA)**, Zookeeper **(−8.20pp)**, Spark
   **(−3.64pp)**, OpenSSH **(−3.44pp)** and OpenStack **(−0.45pp)**. Proxifier is the same 947-line
-  shape family the SCOPE ledger exposes; 83% of the paired macro gap sits in that one corpus.
+  shape family the SCOPE ledger exposes; its −22.22pp corpus delta alone swings the 14-corpus macro
+  by 1.59pp — larger than the +0.43pp net margin the paired rows carry.
 - The asymmetry inside a win repeats: on **Linux** the engine leads VarParser by **+6.69pp FTA**
   yet trails by **−28.90pp PA**, which is why FTA, not PA, is this project's primary target.
 
