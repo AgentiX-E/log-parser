@@ -459,6 +459,31 @@ sixteen corpora reads **81.56% FTA / 90.19% PA / 96.58% GA** at **39,897 tokens/
 the pass): inside the repeat band of the chat model at 4.2× the tokens (on the engine before this
 round's HPC fix; the same fix moves both models by the same +4.6pp on HPC).
 
+### Spending the strong model only on self-reflection (LibreLog RQ6)
+
+The `engine+llm+strong-reflection` system extracts with a cheap primary model
+(`deepseek-chat`) and calls a dedicated reasoner (`deepseek-reasoner`) only for the
+self-reflection repair pass — LibreLog's RQ6 mechanism (TOSEM 2026: an 8B extractor
+with a 70B self-reflection model raised FTA from 65.1 to 68.3). A clean A/B dispatch
+(`49719389996`, commit `1ed3d8f`, 16 corpora, one pass) isolates the reflector to the
+treatment row and prices both models by their own token rates:
+
+| System                            |   GA |  FGA |   PA |  PTA |  RTA |  **FTA** | tok/1k |    $/1k |
+| --------------------------------- | ---: | ---: | ---: | ---: | ---: | -------: | -----: | ------: |
+| engine + strong reflection        | 96.8 | 94.0 | 90.6 | 83.1 | 82.3 | **82.65** | 18,972 | 0.02962 |
+| hybrid (`deepseek-chat` control)  | 96.8 | 92.7 | 90.6 | 82.0 | 82.3 | **82.03** |  9,438 | 0.00451 |
+| engine (Drain only)               | 96.7 | 92.6 | 90.6 | 81.7 | 82.0 | **81.76** |      0 |       0 |
+
+Changing **only** the repair model lifts FTA **+0.62pp** over the identical cheap-model
+control (PTA +1.09pp, FGA +1.36pp, PA flat) and **+0.89pp** over the zero-token engine —
+the first controlled confirmation that a stronger model scores better here, with the
+reflector provably absent from the control. The cost is **6.6×** ($0.02962/1k vs $0.00451/1k,
+2.01× the tokens), so under the shipped selector `0.7×FTA + 0.3×efficiency` strong reflection
+scores **0.6821**, below the chat hybrid (0.7285) and the engine (0.8723); the engine stays the
+default. Proxifier supplies most of the gain (+9.7pp) while Linux (−0.9) and Mac (−0.3) dip, and
++0.62pp sits only just outside the ±0.5pp single-run band — this is a direction confirmed, not a
+settled magnitude, pending a `repeat=3` median.
+
 The template-review stage was measured by the same run: with review the hybrid reads 81.75%
 FTA / 90.20% PA / 96.44% GA at 13,460 tokens/1k, without it 81.63% / 90.18% / 96.44% at 9,438.
 Review therefore bought **+0.12pp FTA and +0.02pp PA inside the noise band for 4,022 extra
