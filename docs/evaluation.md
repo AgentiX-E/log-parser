@@ -668,6 +668,44 @@ Only `removable` authorises deletion. That rule is not decoration: a regex-based
 stage measured exactly zero on all 16 corpora (its guard turned it into a no-op; without the
 guard it cost 6.8pp of macro PA), and it was removed rather than documented as a feature.
 
+### What the macro average hides: rare groups
+
+Every number above is line-weighted, and Loghub-2.0 is long-tailed: a few templates own
+almost every line while a large tail of templates owns a handful. TRAIL/TAILOR (arXiv
+2609.25261) defines a **rare group** as an oracle template with fewer than five instances
+and shows that parsers degrade sharply on exactly those events — the operationally
+interesting ones — while the macro average stays healthy. `benchmark/rare-group.ts`
+applies the same TA-Eval-Rep metrics to the two strata, changing no template and spending
+no tokens:
+
+```
+npx tsx benchmark/rare-group.ts --systems engine --datasets all \
+  --json benchmark/results/rare-group.json --md benchmark/results/rare-group.md
+```
+
+The engine reads **FTA 73.20% on rare oracle groups versus 85.67% on frequent ones — a
+12.47pp gap** that the published 81.76% macro cannot show. There are 906 rare templates
+(66.5% of all 1,362) but only 1,386 rare lines (4.33% of 32,000); extremes such as Spark
+(rare 57.89% vs frequent 100%) and HPC (66.67% vs 96.30%) sit entirely under the headline
+number. This is a measurement dimension, not a new score: `rare.totalLines +
+frequent.totalLines === overall.totalLines`, and the `overall` block equals
+`computeTemplateMetrics` on the unstratified input. The report is produced in the
+zero-token `deterministic` stage of the SOTA workflow and shipped in the
+`sota-deterministic` artifact.
+
+For the augmentation itself, the library exposes `augmentRareGroup` (rule-based,
+zero-token, opt-in): it derives same-category, same-width alternative values (numbers,
+IPs, hex ids) from a rare group's own lines, changing exactly one value per synthetic
+line so the surrounding template is byte-identical. Over the 906 rare groups it produces
+3,386 synthetic lines of which **95.4% strictly match their oracle template**; the
+refusals are value shapes a `<*>` matcher reads narrowly, not broken frames. A rule that
+naively advanced every digit was rejected after it rewrote version constants
+(`hadoop-metrics2`, `HttpServer3`) and dropped preservation to 92.8%. The augmenter is a
+pure function and is off by default: a per-line engine such as Drain has no candidate
+pool to enrich, and feeding the variants to a batch LLM parser would spend tokens for a
+stratum that is 4.33% of lines — so it is a library capability, not a shipped pipeline
+stage.
+
 ### What the parsing-accuracy taxonomy bought
 
 `benchmark/pa-diagnosis.ts` explains every line whose template is wrong, and the explanation is

@@ -216,6 +216,13 @@ export {
   computeTokenCeiling,
   renderCeilingMarkdown,
   tokensOf,
+  computeStratifiedMetrics,
+  isRareGroup,
+  partitionByRarity,
+  RARE_GROUP_THRESHOLD,
+  augmentRareGroup,
+  deriveValueVariants,
+  semanticCategoryOf,
 } from './evaluation/index.js';
 export type {
   ParsedLogEntry,
@@ -228,6 +235,10 @@ export type {
   CeilingReportEntry,
   LineBound,
   TokenCeiling,
+  RarityPartition,
+  StratifiedMetrics,
+  AugmentOptions,
+  SemanticCategory,
 } from './evaluation/index.js';
 
 // ── Optimization ──

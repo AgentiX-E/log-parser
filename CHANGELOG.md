@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Added — rare-group stratification and zero-token augmentation
+
+- **The macro average can no longer hide the long tail.** `computeStratifiedMetrics`
+  and `partitionByRarity` apply the TAILOR cut (oracle template < 5 instances, arXiv
+  2609.25261) to the same TA-Eval-Rep metrics, splitting rare and frequent groups with
+  `rare + frequent lines === overall lines`. `benchmark/rare-group.ts` reports it per
+  corpus and macro, and runs in the zero-token `deterministic` CI stage. Measured on the
+  shipped engine: rare FTA **73.20%** vs frequent **85.67%** (−12.47pp), 906 rare
+  templates (66.5%) over 1,386 lines (4.33%). Eleven red-before-green tests.
+- **Rule-based, zero-token template-preserving augmentation.** `augmentRareGroup`
+  derives same-category, same-width values (number/IP/hex) from a rare group's own
+  lines, changing one value per line so the template frame is byte-identical; an
+  identifier-version rule (rejecting `hadoop-metrics3`, `HttpServer4`) was found by a
+  real-data check that lifted strict template preservation from 92.8% to 95.4% over
+  906 groups / 3,386 synthetic lines. Pure, deterministic, opt-in and off by default —
+  a library capability, not a shipped pipeline stage. Fifteen red-before-green tests;
+  both new modules at 100% branch coverage; `pnpm run ci` green, engine bit-identical.
+
 ### Added — dispatchable strong-reflection baseline
 
 - **The strong-reflection experiment can now be dispatched and priced honestly.** The benchmark

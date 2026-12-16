@@ -329,10 +329,21 @@ jobs:
             --json benchmark/results/pa-diagnosis.json \
             --md benchmark/results/pa-diagnosis.md
 
+      # Rare-group stratification (TAILOR cut: oracle template < 5 instances).
+      # Zero tokens: applies the same TA-Eval-Rep metrics to rare and frequent
+      # oracle groups so the macro average can no longer hide the long tail.
+      - name: Rare-group stratification
+        run: |
+          npx tsx benchmark/rare-group.ts \
+            --systems engine \
+            --datasets all \
+            --json benchmark/results/rare-group.json \
+            --md benchmark/results/rare-group.md
+
       - name: Publish job summary
         if: always()
         run: |
-          for report in deterministic masking-ablation span-collapse event-evidence measured-units sibling-vocabulary witness-frame word-vocabulary value-run literal-variance self-consistency pa-diagnosis token-ceiling reachability annotation-claims annotation-conventions alpha-date; do
+          for report in deterministic masking-ablation span-collapse event-evidence measured-units sibling-vocabulary witness-frame word-vocabulary value-run literal-variance self-consistency pa-diagnosis rare-group token-ceiling reachability annotation-claims annotation-conventions alpha-date; do
             if [ -f "benchmark/results/$report.md" ]; then
               cat "benchmark/results/$report.md" >> "$GITHUB_STEP_SUMMARY"
               echo '' >> "$GITHUB_STEP_SUMMARY"
