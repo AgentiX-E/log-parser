@@ -41,6 +41,30 @@ interface IBatchLLMProvider extends ILLMProvider {
 `supportsBatching()` narrows at runtime, so a provider written against `ILLMProvider` alone
 keeps working — it just costs more, because every group pays for the system prompt itself.
 
+A second optional capability classifies template tokens instead of rewriting templates:
+
+```ts
+interface IPositionAdjudicator {
+  readonly modelId: string;
+  adjudicatePositions(
+    requests: readonly { template: string; samples: readonly string[] }[],
+  ): Promise<{
+    results: readonly { variablePositions: readonly number[] }[];
+    usage?: { promptTokens: number; completionTokens: number };
+  }>;
+}
+
+isPositionAdjudicator(value); // runtime narrowing without instanceof
+```
+
+The request carries a template and its member lines; the answer lists only zero-based indexes
+the model reads as variable values, so a provider cannot restructure a template and every
+index stays checkable against the template it came from. `OpenAICompatibleProvider` implements
+it, and `pnpm semantic-judge` uses it for the position-adjudication probe recorded in
+[Evaluation](./evaluation.md#semantic-position-adjudication-the-probe-passes-the-selector-does-not).
+The pipeline itself does not call it: the probe measured that oracle-selected families gain
++0.94pp but oracle-free selectors lose, so no semantic stage is shipped.
+
 ## Writing a provider
 
 ```ts

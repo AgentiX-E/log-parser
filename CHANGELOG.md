@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+### Added — semantic position adjudication contract and bounded probe
+
+- **New optional provider capability `IPositionAdjudicator`.** `packages/log-parser-core/src/llm/PositionAdjudicator.ts`
+  defines a batched token-position classification contract (constant event text vs variable
+  value), `buildPositionAdjudicationPrompt`, `normalizeVariablePositions` and a runtime
+  `isPositionAdjudicator` guard, all exported from core. `OpenAICompatibleProvider` implements
+  it with structured JSON output, the existing text fallback and the request timeout.
+- **Reproducible probe `pnpm semantic-judge` behind workflow dispatch `experiment=semantic-position`.**
+  Three selectors were measured on 16 corpora with `deepseek-chat`, `repeat=3`. The
+  oracle-selected probe lifted shared 14-corpus FTA **82.94% → 83.88% (+0.94pp)** at 10,205
+  tokens per run with all three runs bit-identical and no corpus lower. Oracle-free selectors
+  did not survive: blind (677 aligned templates) read −0.03/−0.08pp and rare (≤3 members) read
+  −0.03/−0.08pp on 14 corpora while losing more on the 16-corpus macro, because edits to
+  correct templates outweigh repairs. Per the pre-registered decision rule the shipped
+  default stays the zero-token engine at 82.94% and no semantic stage enters the pipeline.
+  `docs/evaluation.md` records all three runs and workflow run IDs.
+- **Moderate `semver` ReDoS advisory cleared.** `pnpm.overrides` pins `semver >= 7.8.6`
+  (resolved 7.8.6 in the lockfile); `pnpm audit` reports no known vulnerabilities.
+
 ### Added — shared 14-corpus VarParser ledger and published-average guard
 
 - **Per-corpus ledger against VarParser on the 14-corpus Loghub-2k denominator.** `benchmark/varparser-ledger.ts`

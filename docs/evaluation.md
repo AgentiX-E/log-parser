@@ -610,6 +610,47 @@ Drain, AEL):
 
 ![Accuracy versus token cost — parsing accuracy](./assets/hybrid.pa.svg)
 
+### Semantic position adjudication: the probe passes, the selector does not
+
+The prize list left one legitimate lever: instead of asking a model to rewrite a whole
+template (measured at +0.12pp inside the noise band for +42.6% tokens), ask it one question
+per token — constant event text, or variable value? `IPositionAdjudicator` in core defines the
+contract, `OpenAICompatibleProvider` implements it with structured-output JSON and a text
+fallback, and `pnpm semantic-judge` (workflow dispatch `experiment=semantic-position`) applies
+the answers to the aligned wrong template families and prices the result. Every run is
+`deepseek/deepseek-chat`, 16 corpora, `repeat=3`, temperature 0.
+
+| Selector | Families sent | 14-corpus FTA before → after | Δ | 16-corpus FTA | PA (14) | tok/run | $/run | clears 83.5 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
+| probe (oracle-selected wrong families, run `49843044452`) | 97 | 82.94 → **83.88** | **+0.94pp** | 81.76 → 82.58 | 90.41 → 90.47 | 10,205 | 0.0037 | yes |
+| blind (all aligned templates, run `49845129324`) | 677 | 82.94 → 82.91 / 82.86 | −0.03 / −0.08pp | 81.76 → 81.55 / 81.66 | 90.41 → 89.93 / 89.88 | 55,792 | 0.0203 | no |
+| rare (≤3-member templates, run `49847564431`) | 455 | 82.94 → 82.91 / 82.86 / 82.91 | −0.03 / −0.08 / −0.03pp | 81.76 → 81.52 / 81.48 / 81.52 | 90.41 → 90.37 | 35,277 | 0.0131 | no |
+
+**The probe clears the decision bar**: with the wrong families supplied, position-level
+judges lift macro FTA +0.94pp on the 14-corpus denominator and +0.82pp on all sixteen, with
+all three runs bit-identical (14-corpus 83.8764% / PA 90.4750% / GA 97.0143%) and no corpus
+lower. Per-corpus gains on the probe: OpenSSH +3.85pp (88.46 → 92.31), Thunderbird +3.32
+(66.45 → 69.77), Hadoop +2.72 (76.92 → 79.65), HPC +2.08 (83.33 → 85.42), Linux +0.86
+(77.59 → 78.45), Mac +0.30 (67.67 → 67.97); 35 of 97 families changed, 60 of 32,000 lines.
+That leaves 0.52pp to the supervised SemanticLog 84.4 — but only if candidate families are
+known, and the oracle is what supplied them.
+
+**Without the oracle the selectors lose.** Blind adjudication (all 677 reconstructable
+families) edited correct templates as well as wrong ones: it gained HPC +2.08 and OpenSSH
++3.85 but lost Mac −2.21, Android −2.92, Thunderbird −2.23, Hadoop −0.85 and BGL −0.84.
+Restricting to low-evidence templates seen at most three times (455 families) still lost
+−0.03/−0.08pp on 14 corpora and −0.24/−0.28pp on all sixteen: gains on HPC and OpenSSH and
+Linux did not cover Hadoop −3.47, Thunderbird −2.90, Windows −2.02 and Android −1.36. The
+bottleneck is **selection**, not adjudication: a template that looks plausible carries no
+signal that says it is wrong, and at 35–56k tokens per pass both selectors also cost 3.5–5.5×
+the probe.
+
+The decision rule recorded in doc 78 therefore triggers the frozen path: **82.94% stays the
+published zero-token claim, no semantic stage enters the shipped pipeline, and the work moves
+to paper writing**. The contract and the probe remain in the repository as an optional
+provider capability and reproducible measurement; the shipped default is unchanged and the
+sixteen deterministic corpora are bit-identical.
+
 ### When the ceiling lost on parsing accuracy, the gate was too narrow
 
 The ceiling is a bound, so it may only equal or exceed the engine. On FTA it did, on all
