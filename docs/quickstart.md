@@ -140,16 +140,14 @@ npx @agentix-e/log-parser-cli parse -i app.log --adapter json
 import { LogParserPipeline } from '@agentix-e/log-parser-core';
 import { IndexedDBPersistence } from '@agentix-e/log-parser-browser';
 
-const pipeline = new LogParserPipeline();
 const persistence = new IndexedDBPersistence();
 await persistence.init();
 
-// persist between sessions so a returning user does not re-learn their logs
-await persistence.saveState(new TextEncoder().encode(pipeline.serializeState()));
-
-const restored = new LogParserPipeline();
-const saved = await persistence.loadState();
-if (saved !== null) restored.importState(new TextDecoder().decode(saved));
+// persist between sessions so a returning user does not re-learn their logs;
+// a cold start (no saved state) is a no-op
+const pipeline = await LogParserPipeline.restored({ persistence });
+pipeline.parse('ERROR disk full on /dev/sda1');
+await pipeline.persist();
 ```
 
 The core package has no Node built-ins: tokenization, masking, clustering and scoring all

@@ -394,8 +394,8 @@ removed after a full ablation showed it added 0.12pp FTA inside the noise band w
 | Metric        | Value                                     |
 | ------------- | ----------------------------------------- |
 | Coverage gate | 95% on all four dimensions, every package |
-| 5/7 packages  | 100% coverage all 4 dimensions            |
-| Core tests    | 1,652 passing, 19 skipped                 |
+| 3/7 packages  | 100% coverage all 4 dimensions (node, webllm, cli) |
+| Core tests    | 1,712 passing, 19 skipped                 |
 | TypeScript    | strict mode, zero `@ts-nocheck` in core   |
 | Node.js/ESM   | Node ≥22, ESM-only                        |
 

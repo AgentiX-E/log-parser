@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Fixed — documentation now matches the shipped API and metrics
+
+- **Stale status numbers and an outdated persistence path were reconciled with the code.**
+  The README status table now reports the measured figures (`3/7` packages at 100% on all
+  four coverage dimensions — node, webllm, cli — and `1,712` core tests passing with 19
+  skipped). `docs/configuration.md` and `docs/quickstart.md` now lead with the first-class
+  `persistence` provider injection (`LogParserPipeline.restored({ persistence })`,
+  `persist()`/`restore()`) instead of only the manual `serializeState()` path, while keeping
+  the manual snapshot documented as the caller-managed alternative.
+
 ### Added — host-extensible persistence provider contract
 
 - **Storage backends are now a first-class, host-extensible contract owned by core.** Core defines

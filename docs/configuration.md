@@ -14,6 +14,7 @@ const pipeline = new LogParserPipeline({
   tokenizer,            // optional: segment text that has no spaces
   classifier,           // optional: attach a type to each extracted parameter
   drain: { ... },       // data-plane tuning
+  persistence,          // optional: host store for persist() / restore()
   layers: { ... },      // plane-level configuration
   ledgerCapacity: 1000, // how many call records the token ledger keeps
   pricing: { ... },     // per-model prices, used for $/1k lines
@@ -462,14 +463,33 @@ functions replace rather than merge (a tokenizer is a value, not a tree), and `u
 
 ## Persistence
 
+Persistence is a host-supplied `IPersistenceProvider` over `Uint8Array` snapshots; the
+methods are sync or async, so embedded stores (file, IndexedDB, memory) and remote ones
+(Postgres, Redis, S3) share one contract:
+
+```ts
+const pipeline = new LogParserPipeline({ persistence });
+await pipeline.restore(); // no-op on a cold start or when no provider is set
+pipeline.parse('ERROR disk full');
+await pipeline.persist(); // Drain tree, templates, aliases, ledger, counters
+```
+
+`LogParserPipeline.restored(config)` is the async factory that loads state before returning,
+which is what a remote store needs because a constructor cannot await. Ready-made providers
+ship in `@agentix-e/log-parser-node` (`FilePersistence`, `MemoryPersistence`) and
+`@agentix-e/log-parser-browser` (`IndexedDBPersistence`). With no provider injected,
+`persist()` / `restore()` are safe no-ops and the default path does no I/O.
+
+For a caller-managed snapshot instead, `serializeState()` is a string and `importState()`
+tolerates missing sections, so a snapshot from an older version still loads:
+
 ```ts
 const state = pipeline.serializeState(); // string
 const restored = LogParserPipeline.deserialize(state, config);
 ```
 
 The snapshot carries the Drain tree, template memory, cluster aliases, the ledger and the
-counters. `importState` tolerates missing sections, so a snapshot from an older version
-still loads. The aggregation detectors keep their own, separately versioned state — a baseline does not belong in
+counters. The aggregation detectors keep their own, separately versioned state — a baseline does not belong in
 a template snapshot, and `docs/classification-and-aggregation.md` documents its shape and the fields
 `fromSnapshot` refuses.
 
