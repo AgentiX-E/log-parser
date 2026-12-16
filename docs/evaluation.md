@@ -122,6 +122,30 @@ token cost**. Numbers are transcribed from the author's 16-corpus "Average" row
 ([source](https://github.com/Fan-Dongyi/scopeLog)); SOTA2/WizWand lists SCOPE as a per-corpus
 leader on several Loghub-2.0 datasets but is a third-party aggregate, not a primary source.
 
+### Per-corpus head-to-head: where the macro hides the wins and losses
+
+The `+5.0pp` macro above compresses sixteen different outcomes into one number. The
+per-corpus ledger — regenerated from the deterministic artefact by `pnpm head-to-head` in CI —
+resolves it. Against SCOPE on the same 16-corpus,
+2,000-line scale, the engine wins **12**, SCOPE wins **2**, and **2** are ties:
+
+- The engine's largest leads are BGL **+17.16pp**, OpenStack **+16.28pp**, Windows **+15.24pp** and
+  OpenSSH **+12.99pp** — corpora where syntax + the widening-licensed control plane replaces
+  paid semantic calls entirely.
+- SCOPE leads on **Proxifier (−22.22pp FTA, −47.45pp PA)** and **Spark (−0.71pp)**. Proxifier is a
+  semantic boundary case (a 947-line shape family) that a syntax-only parser does not resolve;
+  the strong-reflection experiment (doc 71) is precisely the paid mechanism that recovers most of it.
+- The macro also hides an asymmetry *within* a win: on **Linux** the engine leads SCOPE by
+  **+3.13pp FTA** yet trails by **−45.70pp PA** — grouping and template F1 come from different
+  mechanisms, which is why FTA, not PA, is this project's primary target.
+
+![Per-corpus template F1: engine versus SCOPE](./assets/head-to-head.svg)
+
+(dark bar = engine, light bar = SCOPE, red = engine ahead, green = engine behind). Two guards make the comparison auditable: the
+per-corpus rows must recompute SCOPE's published macros (FTA 76.82%, PA 91.74%) or the job fails,
+and a corpus present in only one table throws rather than being silently dropped — a shifted
+column once produced a plausible-looking "0 wins" and is now impossible to publish.
+
 > **A note on 0.1pp, kept for the record.** An earlier baseline read 67.4% of macro FTA where the
 > reading before it said 67.5%. The cause was abstraction: it used to rewrite _any_
 > angle-bracketed token to `<*>`, so a literal `<ok>` became a wildcard on both sides of the

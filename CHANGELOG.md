@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Added — per-corpus head-to-head ledger against SCOPE
+
+- **The "engine leads SCOPE by 5pp" claim is now auditable at the corpus level, not just a macro.**
+  `benchmark/head-to-head.ts` transcribes SCOPE's first-party 16-corpus logHub-2K table (the closest
+  training-free published parser, ICPC 2026) as data and pairs it with our engine's deterministic
+  artefact on FTA/PA. Result: engine wins 12 corpora, SCOPE wins 2 (Proxifier −22.22pp, Spark
+  −0.71pp), 2 ties, macro +4.94pp (81.76 vs 76.82). It also exposes a structure the macro hides —
+  on Linux the engine leads FTA by +3.13pp yet trails PA by −45.70pp. Two guards make it CI-safe:
+  the transcribed rows must recompute SCOPE's published macros (FTA 76.82, PA 91.74) or the job
+  fails, and a corpus present in only one table throws instead of silently dropping a row — a
+  column shift once produced a plausible "0 wins" and is now unpublishable. `pnpm head-to-head`
+  writes JSON/Markdown/SVG, runs in the zero-token deterministic stage, and is gated in `pnpm ci`.
+  Fourteen red-before-green tests; engine bit-identical, zero LLM cost. SCOPE GA is recorded with a
+  caveat (looser evaluator) and never used for a verdict.
+
 ### Added — rare-group stratification and zero-token augmentation
 
 - **The macro average can no longer hide the long tail.** `computeStratifiedMetrics`

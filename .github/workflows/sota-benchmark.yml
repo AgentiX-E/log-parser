@@ -116,6 +116,13 @@ jobs:
       - name: Published figures match the run
         run: pnpm verify:numbers
 
+      # Per-corpus head-to-head against SCOPE (the closest training-free published
+      # parser). Zero tokens: it reads the deterministic artefact just written and
+      # re-derives SCOPE's published macros from transcribed per-corpus rows, so a
+      # shifted column or a partial corpus set fails here instead of reaching a doc.
+      - name: Per-corpus head-to-head ledger
+        run: pnpm head-to-head
+
       # The experiment's best-scoring deliverable combination must be the default
       # the product ships. Oracle ceilings and failed runs are excluded by score,
       # and accuracy is priced against tokens, so a free engine beats a paid hybrid
@@ -343,7 +350,7 @@ jobs:
       - name: Publish job summary
         if: always()
         run: |
-          for report in deterministic masking-ablation span-collapse event-evidence measured-units sibling-vocabulary witness-frame word-vocabulary value-run literal-variance self-consistency pa-diagnosis rare-group token-ceiling reachability annotation-claims annotation-conventions alpha-date; do
+          for report in deterministic head-to-head masking-ablation span-collapse event-evidence measured-units sibling-vocabulary witness-frame word-vocabulary value-run literal-variance self-consistency pa-diagnosis rare-group token-ceiling reachability annotation-claims annotation-conventions alpha-date; do
             if [ -f "benchmark/results/$report.md" ]; then
               cat "benchmark/results/$report.md" >> "$GITHUB_STEP_SUMMARY"
               echo '' >> "$GITHUB_STEP_SUMMARY"
