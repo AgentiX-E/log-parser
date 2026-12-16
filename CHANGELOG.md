@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+### Added — journal-grade statistical evidence for the head-to-head margins
+
+- **Paired corpus-level bootstrap and exact sign-flip test.** `benchmark/paired-bootstrap.ts`
+  resamples the paired corpus deltas (engine minus competitor) 10,000 times with a fixed seed
+  (20261217), reports the percentile 95% interval, and computes the exact two-sided sign-flip
+  p-value over all 2^n sign assignments (n <= 20). `pnpm paired-bootstrap` writes JSON and
+  Markdown beside the deterministic artefact. Results on the current run: VarParser FTA
+  **+0.43pp [-4.14, +4.27], p = 0.8600**; VarParser PA −2.29pp [-11.81, +5.83], p = 0.6992;
+  SCOPE FTA **+4.94pp [+0.10, +9.18], p = 0.0623**; SCOPE PA −1.15pp [−10.94, +6.43], p = 0.7805.
+  The document states plainly that the VarParser margin is directional rather than separable at
+  the corpus level and the SCOPE edge is borderline. `verify:numbers` reconstructs the four
+  table rows from `paired-bootstrap.json` and fails on any bound, p-value or missing row.
+- **Independent recomputation with the official TA-Eval-Rep evaluator.** `pnpm verify:official`
+  exports one predicted template per line for all 16 corpora (`benchmark/export-predictions.ts`)
+  and scores them with the official Loghub-2.0 evaluator at the pinned commit `ac4aad2`
+  (`benchmark/validation/official_recompute.py`, downloaded at run time and never vendored:
+  upstream is GPL-3.0). Every per-corpus GA/PA/FTA agrees with the TypeScript implementation to
+  a maximum absolute difference of **2.22e-16**; macros match at 16-corpus GA 96.73 / PA 90.59 /
+  FTA 81.76 and shared 14-corpus GA 96.98 / PA 90.41 / FTA 82.94. Added to the SOTA Benchmark
+  deterministic job with a pinned Python setup; `pnpm ci` also runs `paired-bootstrap`.
+- **Evaluation document records the evidence.** `docs/evaluation.md` gains the "Statistical
+  evidence" subsection with the interval table, the sign-flip p-values, and the official
+  evaluator agreement figures, plus the two new commands under "How to run".
+
 ### Added — semantic position adjudication contract and bounded probe
 
 - **New optional provider capability `IPositionAdjudicator`.** `packages/log-parser-core/src/llm/PositionAdjudicator.ts`

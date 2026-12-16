@@ -123,6 +123,12 @@ jobs:
             --out benchmark/results/deterministic.json \
             --md benchmark/results/deterministic.md
 
+      # Paired corpus-level bootstrap intervals and exact sign-flip p-values for
+      # the two head-to-head margins. Runs before the numbers gate because the
+      # gate reads this artefact back and checks the interval table in the docs.
+      - name: Paired bootstrap intervals for the head-to-head margins
+        run: pnpm paired-bootstrap
+
       # Every published figure, read back out of the artefact that produced it. The
       # documents cannot disagree with the run that ran, because this compares them.
       - name: Published figures match the run
@@ -142,6 +148,19 @@ jobs:
       # recorded rather than smoothed over.
       - name: Shared 14-corpus VarParser ledger
         run: pnpm varparser-ledger
+
+      # The published metrics implemented in TypeScript are re-scored by the
+      # official Loghub-2.0 TA-Eval-Rep code (pinned commit, downloaded at run
+      # time and never vendored). Per-corpus and macro numbers must agree within
+      # 1e-6 or the run fails, so two independent implementations stand behind the
+      # numbers a reviewer will re-check.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install official evaluator dependencies
+        run: pip install --quiet pandas scipy regex natsort tqdm
+      - name: Independent recomputation with the official TA-Eval-Rep evaluator
+        run: pnpm verify:official
 
       # The experiment's best-scoring deliverable combination must be the default
       # the product ships. Oracle ceilings and failed runs are excluded by score,
@@ -377,7 +396,7 @@ jobs:
       - name: Publish job summary
         if: always()
         run: |
-          for report in deterministic head-to-head varparser-ledger masking-ablation span-collapse event-evidence measured-units sibling-vocabulary witness-frame word-vocabulary value-run literal-variance self-consistency pa-diagnosis rare-group token-ceiling reachability annotation-claims annotation-conventions alpha-date; do
+          for report in deterministic head-to-head varparser-ledger paired-bootstrap masking-ablation span-collapse event-evidence measured-units sibling-vocabulary witness-frame word-vocabulary value-run literal-variance self-consistency pa-diagnosis rare-group token-ceiling reachability annotation-claims annotation-conventions alpha-date; do
             if [ -f "benchmark/results/$report.md" ]; then
               cat "benchmark/results/$report.md" >> "$GITHUB_STEP_SUMMARY"
               echo '' >> "$GITHUB_STEP_SUMMARY"

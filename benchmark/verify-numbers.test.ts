@@ -9,6 +9,7 @@ import {
   fullScaleTotals,
   firstDifferingLine,
   headlineClaims,
+  pairedBootstrapMismatches,
   perCorpusClaims,
   referenceRowClaims,
   sectionOf,
@@ -375,5 +376,47 @@ describe('firstDifferingLine', () => {
 
   it('does not report a difference for two empty documents', () => {
     expect(firstDifferingLine('', '')).toBeNull();
+  });
+});
+
+describe('paired bootstrap interval table', () => {
+  const report = {
+    varparser: {
+      fta: { observed: 0.0043, ciLow: -0.0414, ciHigh: 0.0427, pValue: 0.86 },
+      pa: { observed: -0.0229, ciLow: -0.1181, ciHigh: 0.0583, pValue: 0.6992 },
+    },
+    scope: {
+      fta: { observed: 0.0494, ciLow: 0.001, ciHigh: 0.0918, pValue: 0.0623 },
+      pa: { observed: -0.0115, ciLow: -0.1094, ciHigh: 0.0643, pValue: 0.7805 },
+    },
+  };
+  const table = [
+    '| Comparison | Corpora | Metric | Observed | 95% CI | p (exact sign-flip) |',
+    '| --- | ---: | --- | ---: | --- | ---: |',
+    '| VarParser | 14 | FTA | +0.43pp | [-4.14pp, +4.27pp] | 0.8600 |',
+    '| VarParser | 14 | PA | -2.29pp | [-11.81pp, +5.83pp] | 0.6992 |',
+    '| SCOPE | 16 | FTA | +4.94pp | [+0.10pp, +9.18pp] | 0.0623 |',
+    '| SCOPE | 16 | PA | -1.15pp | [-10.94pp, +6.43pp] | 0.7805 |',
+  ].join('\n');
+
+  it('accepts a table that matches the bootstrap artefact', () => {
+    expect(pairedBootstrapMismatches(table, 'evaluation', report)).toEqual([]);
+  });
+
+  it('catches a stale interval bound', () => {
+    const stale = table.replace('[-4.14pp, +4.27pp]', '[-4.20pp, +4.27pp]');
+    const mismatches = pairedBootstrapMismatches(stale, 'evaluation', report);
+    expect(mismatches).toHaveLength(1);
+    expect(mismatches[0]!.where).toBe('evaluation: VarParser FTA');
+  });
+
+  it('flags a missing row instead of silently skipping it', () => {
+    const missing = table
+      .split('\n')
+      .filter((line) => !line.includes('SCOPE | 16 | PA'))
+      .join('\n');
+    const mismatches = pairedBootstrapMismatches(missing, 'evaluation', report);
+    expect(mismatches.map((m) => m.where)).toEqual(['evaluation: SCOPE PA']);
+    expect(mismatches[0]!.measured).toBe('row missing');
   });
 });

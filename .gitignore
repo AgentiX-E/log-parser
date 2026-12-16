@@ -9,3 +9,6 @@ coverage/
 .cache/
 benchmark/results/
 site/
+
+__pycache__/
+*.pyc

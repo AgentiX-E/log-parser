@@ -22,6 +22,7 @@
  */
 
 import { readFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
 import { VARPARSER_PER_CORPUS_2K } from './varparser-ledger.js';
 
@@ -274,6 +275,69 @@ export function sharedDenominatorClaims(
       places: 2,
     },
   ];
+}
+
+/** The interval the paired-bootstrap artefact writes for one metric. */
+export interface PairedBootstrapInterval {
+  readonly observed: number;
+  readonly ciLow: number;
+  readonly ciHigh: number;
+  readonly pValue: number;
+}
+
+/** Subset of `benchmark/results/paired-bootstrap.json` needed by the gate. */
+export interface PairedBootstrapReport {
+  readonly varparser: {
+    readonly fta: PairedBootstrapInterval;
+    readonly pa: PairedBootstrapInterval;
+  };
+  readonly scope: {
+    readonly fta: PairedBootstrapInterval;
+    readonly pa: PairedBootstrapInterval;
+  };
+}
+
+const signedPp = (value: number): string => `${value >= 0 ? '+' : ''}${(value * 100).toFixed(2)}pp`;
+
+/**
+ * Check the statistical evidence table against the bootstrap artefact.
+ *
+ * The table is written by hand from `pnpm paired-bootstrap`; a stale interval
+ * bound or p-value is exactly the kind of drift the rest of this file exists to
+ * catch, so each row is reconstructed from the artefact and compared verbatim.
+ * A missing row is a mismatch rather than a skip: a table that lost one of its
+ * four rows must not look checked.
+ */
+export function pairedBootstrapMismatches(
+  markdown: string,
+  where: string,
+  report: PairedBootstrapReport,
+): Mismatch[] {
+  const mismatches: Mismatch[] = [];
+  const rows: Array<[string, number, string, PairedBootstrapInterval]> = [
+    ['VarParser', 14, 'FTA', report.varparser.fta],
+    ['VarParser', 14, 'PA', report.varparser.pa],
+    ['SCOPE', 16, 'FTA', report.scope.fta],
+    ['SCOPE', 16, 'PA', report.scope.pa],
+  ];
+  for (const [name, corpora, metric, interval] of rows) {
+    const expected =
+      `| ${name} | ${corpora} | ${metric} | ${signedPp(interval.observed)} | ` +
+      `[${signedPp(interval.ciLow)}, ${signedPp(interval.ciHigh)}] | ` +
+      `${interval.pValue.toFixed(4)} |`;
+    const prefix = `| ${name} | ${corpora} | ${metric} |`;
+    const line = markdown.split('\n').find((candidate) => candidate.startsWith(prefix));
+    if (line === undefined) {
+      mismatches.push({
+        where: `${where}: ${name} ${metric}`,
+        claim: expected,
+        measured: 'row missing',
+      });
+    } else if (!line.startsWith(expected)) {
+      mismatches.push({ where: `${where}: ${name} ${metric}`, claim: expected, measured: line });
+    }
+  }
+  return mismatches;
 }
 
 /**
@@ -634,7 +698,37 @@ async function main(): Promise<void> {
   }
 
   console.log('all published figures match the run');
+  await verifyPairedBootstrap(jsonPath, evaluationPath, evaluation);
   await verifyChart(jsonPath, argv);
+}
+
+/** Compare the paired-bootstrap interval table with the artefact beside the run. */
+async function verifyPairedBootstrap(
+  jsonPath: string,
+  evaluationPath: string,
+  evaluation: string,
+): Promise<void> {
+  const pairedPath = join(dirname(jsonPath), 'paired-bootstrap.json');
+  let report: PairedBootstrapReport;
+  try {
+    report = JSON.parse(await readFile(pairedPath, 'utf8')) as PairedBootstrapReport;
+  } catch {
+    // Not a failure on its own: the numbers gate can run before the bootstrap
+    // artefact exists. Printed so a silent skip is visible in the log.
+    console.log(`paired bootstrap table not compared (${pairedPath} is missing)`);
+    return;
+  }
+  const mismatches = pairedBootstrapMismatches(evaluation, evaluationPath, report);
+  for (const mismatch of mismatches) {
+    console.error(
+      `::error::${mismatch.where}: document says ${mismatch.claim}, run says ${mismatch.measured}`,
+    );
+  }
+  if (mismatches.length > 0) {
+    process.exitCode = 1;
+    return;
+  }
+  console.log('paired bootstrap intervals in the evaluation doc match the run');
 }
 
 /** The document's copy of the chart must be the chart this run drew. */

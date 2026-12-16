@@ -15,7 +15,7 @@
     "format:check": "prettier --check 'packages/*/src/**/*.ts' 'packages/*/tests/**/*.ts' 'benchmark/*.ts' 'examples/*.mjs' 'scripts/*.mjs'",
     "example": "node examples/end-to-end.mjs && node examples/generic-text.mjs && node examples/aggregation.mjs",
     "report": "npx tsx benchmark/render-report.ts --json benchmark/results/deterministic.json --out site/index.html",
-    "ci": "pnpm install --frozen-lockfile && pnpm build && pnpm typecheck && pnpm typecheck:tests && pnpm typecheck:benchmark && pnpm test:benchmark && pnpm lint && pnpm format:check && pnpm example && pnpm pack:verify && pnpm benchmark:ceiling && pnpm head-to-head && pnpm varparser-ledger && pnpm verify:ceiling && pnpm verify:selection && pnpm test:coverage",
+    "ci": "pnpm install --frozen-lockfile && pnpm build && pnpm typecheck && pnpm typecheck:tests && pnpm typecheck:benchmark && pnpm test:benchmark && pnpm lint && pnpm format:check && pnpm example && pnpm pack:verify && pnpm benchmark:ceiling && pnpm head-to-head && pnpm varparser-ledger && pnpm paired-bootstrap && pnpm verify:ceiling && pnpm verify:selection && pnpm test:coverage",
     "clean": "pnpm -r run clean",
     "benchmark": "npx tsx benchmark/loghub-benchmark.ts --systems drain-ts-default,engine",
     "typecheck:benchmark": "tsc -p benchmark/tsconfig.json --noEmit",
@@ -36,7 +36,9 @@
     "benchmark:full": "npx tsx benchmark/full-scale.ts --datasets all --dir .cache/full --chunk 50000",
     "pack:verify": "node scripts/verify-pack.mjs",
     "typecheck:tests": "pnpm -r run typecheck:tests",
-    "semantic-judge": "npx tsx benchmark/semantic-judge-cli.ts --datasets all --runs 1 --out benchmark/results/semantic-judge.json --md benchmark/results/semantic-judge.md"
+    "semantic-judge": "npx tsx benchmark/semantic-judge-cli.ts --datasets all --runs 1 --out benchmark/results/semantic-judge.json --md benchmark/results/semantic-judge.md",
+    "paired-bootstrap": "npx tsx benchmark/paired-bootstrap-cli.ts --json benchmark/results/deterministic.json --out benchmark/results/paired-bootstrap.json --md benchmark/results/paired-bootstrap.md",
+    "verify:official": "npx tsx benchmark/export-predictions.ts --out benchmark/results/predictions.json && python3 benchmark/validation/official_recompute.py --predictions benchmark/results/predictions.json --deterministic benchmark/results/deterministic.json --out benchmark/results/official-recompute.json"
   },
   "engines": {
     "node": ">=22.0.0",

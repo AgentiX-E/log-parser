@@ -18,6 +18,12 @@ pnpm benchmark:ablation
 
 # a subset
 npx tsx benchmark/loghub-benchmark.ts --datasets HDFS,Hadoop --systems engine
+
+# paired bootstrap intervals and exact sign-flip p-values for the two ledgers
+pnpm paired-bootstrap
+
+# independent recomputation with the official TA-Eval-Rep code (needs Python + pandas)
+pnpm verify:official
 ```
 
 In CI the same harness runs from `.github/workflows/sota-benchmark.yml`. The zero-token
@@ -226,6 +232,40 @@ author-reported per-corpus figure by that corpus's line count rather than invent
 footnote's corpus counts are also data-derived (`joinCorpusCounts`): adding a 16-corpus reference
 point next to the 14-corpus literature points updates the footnote to "14- and 16-corpus" instead
 of leaving a hardcoded "14-corpus" that contradicted the plotted SCOPE row.
+
+### Statistical evidence: intervals, exact sign-flip p-values, and an independent evaluator
+
+A macro delta is a point estimate over a small number of corpora, so `pnpm paired-bootstrap`
+resamples the **paired** corpus deltas (engine minus competitor) 10,000 times with a fixed seed
+(20261217), takes the percentile 95% interval, and reports the exact two-sided sign-flip p-value
+over all 2^n sign assignments. The resampling unit is the corpus, not the line: lines inside a
+corpus are not independent draws.
+
+| Comparison | Corpora | Metric | Observed | 95% CI | p (exact sign-flip) |
+| --- | ---: | --- | ---: | --- | ---: |
+| VarParser | 14 | FTA | +0.43pp | [-4.14pp, +4.27pp] | 0.8600 |
+| VarParser | 14 | PA | -2.29pp | [-11.81pp, +5.83pp] | 0.6992 |
+| SCOPE | 16 | FTA | +4.94pp | [+0.10pp, +9.18pp] | 0.0623 |
+| SCOPE | 16 | PA | -1.15pp | [-10.94pp, +6.43pp] | 0.7805 |
+
+Two readings follow, and both are reported rather than one chosen. The **VarParser FTA margin
+(+0.43pp) is directional, not statistically separable at the corpus level**: the interval spans
+−4.14 to +4.27pp and the exact sign-flip p-value is 0.86 — consistent with a single corpus
+(Proxifier, −22.22pp) swinging the 14-corpus macro by 1.59pp. The **SCOPE FTA edge (+4.94pp) is
+borderline**: its percentile interval just excludes zero while the exact sign-flip p-value is
+0.062, so the document calls it directional evidence rather than a significance claim. PA is
+negative against both competitors (−2.29pp and −1.15pp), which is the FTA/PA trade-off the
+head-to-head tables already show. `benchmark/paired-bootstrap.ts` is covered by unit tests for the
+degenerate interval, seed reproducibility, exact p-value enumeration and invalid options.
+
+**The published numbers are also recomputed by the official evaluator.** `pnpm verify:official`
+exports one template per input line (`benchmark/export-predictions.ts`) and runs the official
+Loghub-2.0 TA-Eval-Rep code at the pinned commit `ac4aad2` (`benchmark/validation/official_recompute.py`),
+downloaded at run time and never vendored (upstream is GPL-3.0). All sixteen corpora agree with
+the TypeScript implementation to a **maximum absolute difference of 2.22e-16** across GA, PA and
+FTA; the macro averages are identical: 16-corpus **GA 96.73% / PA 90.59% / FTA 81.76%** and shared
+14-corpus **GA 96.98% / PA 90.41% / FTA 82.94%**. Two independent implementations therefore stand
+behind every metric a reviewer will re-check.
 
 ### Leaders on a different scale — baselines, not plotted points
 
