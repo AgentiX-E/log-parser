@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Fixed — the batch sibling pass is linear in line length, not quadratic
+
+- **A line with tens of thousands of tokens made `parseBatch()` exhaust the heap.** The
+  `siblingVocabulary` stage keyed every candidate position of every cluster by flattening the
+  whole token vector (`tokens.map(...).join(' ')`), which is quadratic in memory and time:
+  one 30,000-token line materialised O(L²) key bytes (~gigabytes) and aborted Node with
+  `Reached heap limit`. Keys now come from two rolling token hashes computed in O(L) per
+  cluster with exact token-by-token verification on every hit, and the first pass only counts
+  keys before any family is allocated. A 50,000-token line now answers `parse()` and
+  `parseBatch()` in ~250 ms instead of crashing; all sixteen benchmark corpora stay
+  bit-identical (`docs/evaluation.md` numbers unchanged), and the regression test lives in
+  `tests/pipeline/long-line.test.ts`.
+- **`docs/server-and-cli.md` matched the CLI again:** `-i` is optional and reads stdin by
+  default (matching the code and the piped example), and `-a/--adapter` is listed for both
+  `parse` and `stats`.
+
 ### Fixed — an offline competitor's numbers are now measured on the same scale
 
 - **`log-ai-compressor` 3.7.3 was re-run on the same sixteen Loghub-2k corrected corpora** with

@@ -24,16 +24,16 @@ const server = await createServer({ pipeline });
 
 ### Endpoints
 
-| Method | Path | Body | Answers |
-| --- | --- | --- | --- |
-| `POST` | `/api/v1/parse` | `{ "log": "..." }` or `{ "logs": ["...", "..."] }` | `{ results: [...] }`, one entry per line |
-| `POST` | `/api/v1/parse/batch` | `{ "logs": ["...", "..."] }` | `{ results: [...] }` from one batched call |
-| `GET` | `/api/v1/templates` | — | `{ templateCount: n }` |
-| `POST` | `/api/v1/calibrate` | `{ "samples": [{ "log": "...", "expectedTemplate": "..." }] }` | `{ calibrated: true, samplesProcessed: n }` |
-| `GET` | `/api/v1/stats` | — | the full `PipelineStats` |
-| `GET` | `/api/v1/metrics` | — | the counters as a **JSON** object |
-| `GET` | `/metrics` | — | the counters in **Prometheus text exposition** format |
-| `GET` | `/api/v1/health` | — | `{ status, uptime, version }` |
+| Method | Path                  | Body                                                           | Answers                                               |
+| ------ | --------------------- | -------------------------------------------------------------- | ----------------------------------------------------- |
+| `POST` | `/api/v1/parse`       | `{ "log": "..." }` or `{ "logs": ["...", "..."] }`             | `{ results: [...] }`, one entry per line              |
+| `POST` | `/api/v1/parse/batch` | `{ "logs": ["...", "..."] }`                                   | `{ results: [...] }` from one batched call            |
+| `GET`  | `/api/v1/templates`   | —                                                              | `{ templateCount: n }`                                |
+| `POST` | `/api/v1/calibrate`   | `{ "samples": [{ "log": "...", "expectedTemplate": "..." }] }` | `{ calibrated: true, samplesProcessed: n }`           |
+| `GET`  | `/api/v1/stats`       | —                                                              | the full `PipelineStats`                              |
+| `GET`  | `/api/v1/metrics`     | —                                                              | the counters as a **JSON** object                     |
+| `GET`  | `/metrics`            | —                                                              | the counters in **Prometheus text exposition** format |
+| `GET`  | `/api/v1/health`      | —                                                              | `{ status, uptime, version }`                         |
 
 `/api/v1/parse` answers `400` when the body carries neither `log` nor `logs`, and `500` with
 `{ error, detail }` when a line cannot be parsed. Batch endpoints take the same shape.
@@ -47,7 +47,7 @@ curl -s localhost:3000/api/v1/parse \
 ### Two metric endpoints, because they answer two different readers
 
 `/api/v1/metrics` returns JSON, which is what a dashboard or a script wants. `/metrics` returns the
-text exposition format, which is what a Prometheus scrape *can* read — a collector parsing a JSON
+text exposition format, which is what a Prometheus scrape _can_ read — a collector parsing a JSON
 body reports a parse error rather than a metric, so one endpoint cannot serve both.
 
 ```yaml
@@ -82,6 +82,7 @@ container closes the listener instead of being killed with it.
 
 ```bash
 npx @agentix-e/log-parser-cli parse -i /var/log/nginx/access.log
+cat app.log | npx @agentix-e/log-parser-cli parse
 npx @agentix-e/log-parser-cli parse -i app.log --adapter json
 npx @agentix-e/log-parser-cli stats -i app.log
 ```
@@ -90,10 +91,10 @@ npx @agentix-e/log-parser-cli stats -i app.log
 you can pipe into `jq`, a file, or another process. `stats` prints the final `PipelineStats` object
 as indented JSON.
 
-| Flag | Commands | Values | Default |
-| --- | --- | --- | --- |
-| `-i, --input <file>` | `parse`, `stats` | path to a log file | required |
-| `-a, --adapter <type>` | `parse` | `auto`, `syslog`, `apache`, `json` | `auto` |
+| Flag                   | Commands         | Values                               | Default |
+| ---------------------- | ---------------- | ------------------------------------ | ------- |
+| `-i, --input <file>`   | `parse`, `stats` | path to a log file, or `-` for stdin | stdin   |
+| `-a, --adapter <type>` | `parse`, `stats` | `auto`, `syslog`, `apache`, `json`   | `auto`  |
 
 `auto` inspects each line and picks an adapter; naming one skips that decision and is the faster
 path for a file you already know.
@@ -103,11 +104,11 @@ shell can make it (`| jq -r '.template'`). Piping to `jq` keeps the parser respo
 
 ## Which one to reach for
 
-| You want | Use |
-| --- | --- |
-| a one-off look at a file | the CLI |
-| a stream into another tool | the CLI, piped |
-| templates shared across requests | the server with an injected pipeline |
-| counters on a dashboard | `GET /api/v1/metrics` (JSON) |
-| counters in Prometheus | `GET /metrics` |
-| no process at all | `LogParserPipeline` directly — see [Quickstart](./quickstart.md) |
+| You want                         | Use                                                              |
+| -------------------------------- | ---------------------------------------------------------------- |
+| a one-off look at a file         | the CLI                                                          |
+| a stream into another tool       | the CLI, piped                                                   |
+| templates shared across requests | the server with an injected pipeline                             |
+| counters on a dashboard          | `GET /api/v1/metrics` (JSON)                                     |
+| counters in Prometheus           | `GET /metrics`                                                   |
+| no process at all                | `LogParserPipeline` directly — see [Quickstart](./quickstart.md) |

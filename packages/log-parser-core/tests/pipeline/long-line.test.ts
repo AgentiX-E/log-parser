@@ -36,6 +36,16 @@ describe('LogParserPipeline oversized lines', () => {
     expect(pipeline.match(changed)?.templateId).toBe(first.templateId);
   });
 
+  it('batches a line with tens of thousands of tokens without quadratic indexing', () => {
+    const pipeline = new LogParserPipeline();
+    const line = `${'a '.repeat(30_000)}end`;
+    const results = pipeline.parseBatch([line]);
+    expect(results).toHaveLength(1);
+    expect(results[0]!.template).toBe(line);
+    expect(results[0]!.templateId).toBe(pipeline.parse(line).templateId);
+    expect(pipeline.match(line)?.templateId).toBe(results[0]!.templateId);
+  });
+
   it('returns one answer per line in a batch mixing normal and oversized lines', () => {
     const pipeline = new LogParserPipeline();
     const long = 'z'.repeat(40_000);

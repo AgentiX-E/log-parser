@@ -138,7 +138,47 @@ const MIN_SIBLING_MEMBERS = 4;
  * annotation may keep, and merging it away would cost the grouping the separation stage
  * bought. Two also covers the case this stage exists for: `removing chargen` twice.
  */
+
 const MAX_SIBLING_LINES = 2;
+
+/** Bases and seeds for the two 32-bit rolling hashes that index sibling families. */
+const SIBLING_HASH_BASE = 31;
+const SIBLING_HASH_BASE_2 = 131;
+const SIBLING_HASH_SEED_1 = 0x811c9dc5;
+const SIBLING_HASH_SEED_2 = 0x9e3779b1;
+
+/** Deterministic 32-bit FNV-1a hash of one template token. */
+function siblingTokenHash(text: string, seed: number): number {
+  let hash = seed >>> 0;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash;
+}
+
+/** Whether two token sequences agree at every position except `position`. */
+function sameTokensExcept(
+  left: readonly string[],
+  right: readonly string[],
+  position: number,
+): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    if (index !== position && left[index] !== right[index]) return false;
+  }
+  return true;
+}
+
+/** The exact ordering key the stage used before hashing, for eligible families only. */
+function exactFamilyKey(family: {
+  readonly tokens: readonly string[];
+  readonly position: number;
+}): string {
+  return `${family.tokens.length}\u0000${family.position}\u0000${family.tokens
+    .map((each, index) => (index === family.position ? '\u0001' : each))
+    .join(' ')}`;
+}
 
 /**
  * Magnitudes that belong to the number in front of them.
@@ -2254,7 +2294,21 @@ export class LogParserPipeline {
       readonly position: number;
       readonly members: { id: number; token: string; size: number }[];
     }
-    const families = new Map<string, Family>();
+    interface PreparedShape {
+      readonly tokens: readonly string[];
+      readonly clusterId: number;
+      readonly size: number;
+      /** Key of the family each non-placeholder position would belong to, or null. */
+      readonly keyAt: readonly (string | null)[];
+    }
+
+    // Keys are indexed by two rolling token hashes instead of the flattened template
+    // string. Flattening `tokens.map(...).join(' ')` for every position is quadratic in
+    // memory and time: one 30,000-token line materialised billions of bytes of strings
+    // and exhausted the heap. A hash hit is still verified token by token below, so the
+    // family equivalence this stage acts on is exact.
+    const prepared: PreparedShape[] = [];
+    const counts = new Map<string, number>();
     for (const shape of this.drain.shapes()) {
       // An aliased cluster is already part of another event: its template is dead text,
       // and reading it as a sibling would merge an answer that is no longer served.
@@ -2262,39 +2316,101 @@ export class LogParserPipeline {
       const tokens = shape.tokens;
       if (tokens.length < 2) continue;
       const size = this.drain.clusterSize(shape.clusterId);
+      let literalCount = 0;
+      for (const each of tokens) if (!this.lexicon.isPlaceholderToken(each)) literalCount += 1;
+      // Gate 4 needs a literal beside the varying position: with fewer than two literals
+      // no position has a frame that survives the merge.
+      if (literalCount < 2) continue;
+
+      const length = tokens.length;
+      const hash1 = new Uint32Array(length);
+      const hash2 = new Uint32Array(length);
+      for (let index = 0; index < length; index += 1) {
+        const token = tokens[index]!;
+        hash1[index] = siblingTokenHash(token, SIBLING_HASH_SEED_1);
+        hash2[index] = siblingTokenHash(token, SIBLING_HASH_SEED_2);
+      }
+      const pow1 = new Uint32Array(length + 1);
+      const pow2 = new Uint32Array(length + 1);
+      pow1[0] = 1;
+      pow2[0] = 1;
+      for (let index = 1; index <= length; index += 1) {
+        pow1[index] = Math.imul(pow1[index - 1]!, SIBLING_HASH_BASE) >>> 0;
+        pow2[index] = Math.imul(pow2[index - 1]!, SIBLING_HASH_BASE_2) >>> 0;
+      }
+      const prefix1 = new Uint32Array(length + 1);
+      const prefix2 = new Uint32Array(length + 1);
+      for (let index = 0; index < length; index += 1) {
+        prefix1[index + 1] = (Math.imul(prefix1[index]!, SIBLING_HASH_BASE) + hash1[index]!) >>> 0;
+        prefix2[index + 1] =
+          (Math.imul(prefix2[index]!, SIBLING_HASH_BASE_2) + hash2[index]!) >>> 0;
+      }
+      const suffix1 = new Uint32Array(length + 1);
+      const suffix2 = new Uint32Array(length + 1);
+      for (let index = length - 1; index >= 0; index -= 1) {
+        suffix1[index] =
+          (suffix1[index + 1]! + Math.imul(hash1[index]!, pow1[length - 1 - index]!)) >>> 0;
+        suffix2[index] =
+          (suffix2[index + 1]! + Math.imul(hash2[index]!, pow2[length - 1 - index]!)) >>> 0;
+      }
+
       // Gate 3 is the loop's lower bound: position 0 is never a candidate.
+      const keyAt: (string | null)[] = new Array<string | null>(length).fill(null);
+      for (let position = 1; position < length; position += 1) {
+        if (this.lexicon.isPlaceholderToken(tokens[position]!)) continue;
+        const left1 = Math.imul(prefix1[position]!, pow1[length - 1 - position]!) >>> 0;
+        const left2 = Math.imul(prefix2[position]!, pow2[length - 1 - position]!) >>> 0;
+        const h1 = (left1 + suffix1[position + 1]!) >>> 0;
+        const h2 = (left2 + suffix2[position + 1]!) >>> 0;
+        const key = `${length}\u0000${position}\u0000${h1}\u0000${h2}`;
+        keyAt[position] = key;
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      prepared.push({ tokens, clusterId: shape.clusterId, size, keyAt });
+    }
+
+    // Only keys seen at least MIN_SIBLING_MEMBERS times can name a family. Keeping the
+    // first pass to counts means a long line with no siblings never allocates a family.
+    const families = new Map<string, Family[]>();
+    for (const { tokens, clusterId, size, keyAt } of prepared) {
       for (let position = 1; position < tokens.length; position += 1) {
-        const token = tokens[position]!;
-        if (this.lexicon.isPlaceholderToken(token)) continue;
-        // Gate 4, checked on the family's frame: the tokens that would survive the merge.
-        const framed = tokens.some(
-          (each, index) => index !== position && !this.lexicon.isPlaceholderToken(each),
+        const key = keyAt[position];
+        if (key === null || key === undefined) continue;
+        if ((counts.get(key) ?? 0) < MIN_SIBLING_MEMBERS) continue;
+        let bucket = families.get(key);
+        if (bucket === undefined) {
+          bucket = [];
+          families.set(key, bucket);
+        }
+        let family = bucket.find((candidate) =>
+          sameTokensExcept(candidate.tokens, tokens, position),
         );
-        if (!framed) continue;
-        const key = `${tokens.length}\u0000${position}\u0000${tokens
-          .map((each, index) => (index === position ? '\u0001' : each))
-          .join(' ')}`;
-        const family = families.get(key) ?? { tokens, position, members: [] };
-        family.members.push({ id: shape.clusterId, token, size });
-        families.set(key, family);
+        if (family === undefined) {
+          family = { tokens, position, members: [] };
+          bucket.push(family);
+        }
+        family.members.push({ id: clusterId, token: tokens[position]!, size });
       }
     }
 
     // Largest family first, then by key, so the stage is order-independent: two families
     // can overlap on a template that differs from two different siblings at two different
     // positions, and which one claims it must not depend on Map insertion order.
-    const ordered = [...families.entries()].sort(
-      (left, right) =>
-        right[1].members.length - left[1].members.length ||
-        (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0),
-    );
+    const ordered = [...families.values()]
+      .flat()
+      .filter((family) => family.members.length >= MIN_SIBLING_MEMBERS)
+      .map((family) => ({ family, key: exactFamilyKey(family) }))
+      .sort(
+        (left, right) =>
+          right.family.members.length - left.family.members.length ||
+          (left.key < right.key ? -1 : left.key > right.key ? 1 : 0),
+      );
 
     const claimed = new Set<number>();
     let readFamilies = 0;
     let folded = 0;
-    for (const [, family] of ordered) {
+    for (const { family } of ordered) {
       const members = family.members;
-      if (members.length < MIN_SIBLING_MEMBERS) continue;
       if (members.some((member) => member.size > MAX_SIBLING_LINES)) continue;
       // Two clusters spelling the same token are one spelling: the data plane may hold
       // duplicates after an adoption converged them, and counting one twice would
