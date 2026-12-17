@@ -71,6 +71,58 @@ describe('Log Parser Server', () => {
     expect(body.results[0]!.template).toBe('');
   });
 
+  // POST /api/v1/parse — JSON socket types are validated, not coerced
+  it('POST /api/v1/parse rejects a non-string log instead of coercing it', async () => {
+    const fastify = await initServer();
+    const res = await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/parse',
+      payload: { log: 123 },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.body) as { results?: unknown }).not.toHaveProperty('results');
+  });
+
+  // POST /api/v1/parse — a scalar logs field is not a batch
+  it('POST /api/v1/parse rejects a string logs field instead of wrapping it', async () => {
+    const fastify = await initServer();
+    const res = await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/parse',
+      payload: { logs: 'one line' },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.body) as { results?: unknown }).not.toHaveProperty('results');
+  });
+
+  // POST /api/v1/parse/batch — element types are validated, not coerced
+  it('POST /api/v1/parse/batch rejects non-string entries and non-array logs', async () => {
+    const fastify = await initServer();
+    for (const payload of [{ logs: ['ok', 7] }, { logs: 'one line' }]) {
+      const res = await fastify.inject({
+        method: 'POST',
+        url: '/api/v1/parse/batch',
+        payload,
+      });
+      expect(res.statusCode).toBe(400);
+      expect(JSON.parse(res.body) as { results?: unknown }).not.toHaveProperty('results');
+    }
+  });
+
+  // POST /api/v1/calibrate — sample fields are validated, not coerced
+  it('POST /api/v1/calibrate rejects non-string sample fields', async () => {
+    const fastify = await initServer();
+    const res = await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/calibrate',
+      payload: { samples: [{ log: 42, expectedTemplate: 'x' }] },
+    });
+
+    expect(res.statusCode).toBe(400);
+  });
+
   // POST /api/v1/parse — empty body
   it('POST /api/v1/parse should return error for empty body', async () => {
     const fastify = await initServer();

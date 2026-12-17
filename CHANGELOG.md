@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Fixed — the server validates JSON types instead of coercing them
+
+- **`POST /api/v1/parse` answered `200` for `{"log": 123}` and `{"logs": "x"}`, and
+  `/api/v1/parse/batch` wrapped a scalar into an array.** Fastify's default AJV setup coerces
+  socket types, so `123` became `"123"` before the handler saw it and the schema's type was
+  unenforceable. The server now disables coercion (`ajv: { customOptions: { coerceTypes: false } }`)
+  so wrong JSON types answer `400`, matching the documented contract; valid strings, empty lines
+  and arrays behave unchanged. Regression tests cover single, batch and calibrate payloads
+  (`packages/log-parser-server/tests/server.test.ts`, 38 → 42 tests).
+
 ### Fixed — a persisted pipeline resumes bit-identically
 
 - **`serializeState()` / `importState()` and `persist()` / `restore()` lost part of the

@@ -78,7 +78,10 @@ export interface ServerInstance {
  * - GET /api/v1/health
  */
 export async function createServer(config: ServerConfig = {}): Promise<ServerInstance> {
-  const fastify = Fastify({ logger: true });
+  // Validate JSON socket types rather than coercing them: without this Fastify's
+  // default AJV setup turns `{"log": 123}` into `"123"` and `{"logs": "x"}` into
+  // `["x"]`, answering 200 for requests the schema says are invalid.
+  const fastify = Fastify({ logger: true, ajv: { customOptions: { coerceTypes: false } } });
   const pipeline = config.pipeline ?? new LogParserPipeline();
   const instrumented = instrumentPipeline(pipeline);
   const startTime = Date.now();

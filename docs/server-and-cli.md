@@ -36,7 +36,9 @@ const server = await createServer({ pipeline });
 | `GET`  | `/api/v1/health`      | —                                                              | `{ status, uptime, version }`                         |
 
 `/api/v1/parse` answers `400` when the body carries neither `log` nor `logs`, and `500` with
-`{ error, detail }` when a line cannot be parsed. Batch endpoints take the same shape.
+`{ error, detail }` when a line cannot be parsed. JSON types are validated, not coerced: a numeric
+`log`, a scalar `logs`, or a non-string entry in `logs` is a `400` rather than being silently
+stringified or wrapped. Batch endpoints take the same shape.
 
 ```bash
 curl -s localhost:3000/api/v1/parse \

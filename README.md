@@ -80,6 +80,7 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 | [`examples/end-to-end.mjs`](./examples/end-to-end.mjs)                     | parse → classify → aggregate in one runnable file, asserted in CI  |
 | [`examples/generic-text.mjs`](./examples/generic-text.mjs)                 | four text corpora and a custom chain, asserted in CI               |
 | [`examples/aggregation.mjs`](./examples/aggregation.mjs)                   | silent windows, drops, numeric scales, rollups, asserted in CI     |
+| [`examples/persistence.mjs`](./examples/persistence.mjs)                   | snapshot resume with a provider and with a string, asserted in CI  |
 
 ## Packages
 
@@ -401,7 +402,7 @@ removed after a full ablation showed it added 0.12pp FTA inside the noise band w
 | ------------- | ----------------------------------------- |
 | Coverage gate | 95% on all four dimensions, every package |
 | 4/7 packages  | 100% coverage all 4 dimensions (browser, cli, node, webllm) |
-| Core tests    | 1,720 passing, 19 skipped                 |
+| Core tests    | 1,769 passing, 19 skipped                 |
 | TypeScript    | strict mode, zero `@ts-nocheck` in core   |
 | Node.js/ESM   | Node ≥22, ESM-only                        |
 

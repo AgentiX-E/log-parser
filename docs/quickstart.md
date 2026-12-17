@@ -161,3 +161,6 @@ run unchanged in a browser, a worker, Deno or Bun.
 - [`examples/end-to-end.mjs`](../examples/end-to-end.mjs) — the whole path in one runnable file:
   parse a batch, read the templates back per line, classify, aggregate, and check the
   invariants that tie the stages together. No provider, no network.
+- [`examples/persistence.mjs`](../examples/persistence.mjs) — save a pipeline with a
+  persistence provider or a string snapshot, restore it, and check the same line gets the
+  same template id as an uninterrupted run.

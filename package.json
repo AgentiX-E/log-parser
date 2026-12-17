@@ -13,7 +13,7 @@
     "lint": "eslint 'packages/*/src/**/*.ts' 'packages/*/tests/**/*.ts' 'benchmark/*.ts' 'examples/*.mjs' 'scripts/*.mjs'",
     "format": "prettier --write 'packages/*/src/**/*.ts' 'packages/*/tests/**/*.ts' 'benchmark/*.ts' 'examples/*.mjs' 'scripts/*.mjs'",
     "format:check": "prettier --check 'packages/*/src/**/*.ts' 'packages/*/tests/**/*.ts' 'benchmark/*.ts' 'examples/*.mjs' 'scripts/*.mjs'",
-    "example": "node examples/end-to-end.mjs && node examples/generic-text.mjs && node examples/aggregation.mjs && node examples/custom-provider.mjs",
+    "example": "node examples/end-to-end.mjs && node examples/generic-text.mjs && node examples/aggregation.mjs && node examples/custom-provider.mjs && node examples/persistence.mjs",
     "report": "npx tsx benchmark/render-report.ts --json benchmark/results/deterministic.json --out site/index.html",
     "ci": "pnpm install --frozen-lockfile && pnpm build && pnpm typecheck && pnpm typecheck:tests && pnpm typecheck:benchmark && pnpm test:benchmark && pnpm lint && pnpm format:check && pnpm example && pnpm pack:verify && pnpm benchmark:ceiling && pnpm head-to-head && pnpm varparser-ledger && pnpm varparser-protocol && pnpm paired-bootstrap && pnpm verify:ceiling && pnpm verify:competitor && pnpm verify:selection && pnpm test:coverage",
     "clean": "pnpm -r run clean",

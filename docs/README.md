@@ -13,6 +13,7 @@ windowed counts, with a measured accuracy and a known cost".
 | Write your own LLM or embedding provider                                          | [LLM integration § Writing a provider](./llm-integration.md#writing-a-provider) | [`examples/custom-provider.mjs`](../examples/custom-provider.mjs) |
 | Classify severity/category and aggregate counts per window                        | [Classification and aggregation](./classification-and-aggregation.md) | [Concepts](./concepts.md)           |
 | Mine text that is not a log (records, stack frames, request lines)                | [Any repeated line](./generic-text.md)                                | [Configuration](./configuration.md) |
+| Save state and resume across restarts                                             | [Persistence](./configuration.md#persistence)                       | [`examples/persistence.mjs`](../examples/persistence.mjs) |
 | Serve the parser over HTTP, or script it from a shell                             | [Serving and scripting](./server-and-cli.md)                          | [Quickstart](./quickstart.md)       |
 | Reproduce or challenge the accuracy numbers                                       | [Evaluation](./evaluation.md)                                         | [Concepts](./concepts.md)           |
 | Look up a term                                                                    | [Glossary](./glossary.md)                                             | —                                   |
