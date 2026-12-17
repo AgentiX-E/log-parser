@@ -48,7 +48,7 @@ const README_DOC = `
 
 measured: of 10 wrong lines, 5 differ in token _count_, 2 differ in an aligned literal word, 2 mask a literal the oracle keeps, 1 keep a literal the oracle masks
 
-The 10 wrong lines split in two: **all 5
+The 10 wrong lines split in two: **5 of 5
 \`shape\` lines are outside** what a template can reach — while **every** \`over-mask\` line (2),
 **every** \`under-mask\` line (1) and **1 of 2** \`literal\` lines are inside it.
 `;
@@ -94,6 +94,15 @@ describe('reachabilityDocMismatches', () => {
     const mismatches = reachabilityDocMismatches(EVALUATION_DOC, stale, SUMMARY);
     expect(mismatches.some((m) => m.where.includes('README.md: taxonomy total'))).toBe(true);
     expect(mismatches.some((m) => m.where.includes('README.md: reachable literal'))).toBe(true);
+  });
+
+  it('catches a README shape sentence that says every shape line is outside', () => {
+    const partial: ReachabilitySummary = {
+      ...SUMMARY,
+      reachableKinds: { ...SUMMARY.reachableKinds, shape: 1 },
+    };
+    const mismatches = reachabilityDocMismatches(EVALUATION_DOC, README_DOC, partial);
+    expect(mismatches.map((m) => m.where)).toContain('README.md: shape outside');
   });
 
   it('fails loudly when a document lost the claims (reader broken, not a pass)', () => {

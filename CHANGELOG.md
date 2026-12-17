@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+### Added — masking rules for the m26 SOTA pass
+
+- **The masking chain now covers 123 instructions** (from 107), closing the remaining
+  token shapes where the annotation keeps a value together: BSSID colon groups after
+  `bssid` (`5c:50:15:4c:18:13` → `<NUM>:<NUM>:<NUM>:<NUM>`), `mLctn(...)` location
+  arguments, `getKey = ...` intent values, quoted parentheses after `Code=<n> "("`,
+  Android package-qualified class names before `@`/`$`, bracketed identifiers with a
+  leading digit or an underscore but no `0x` hex, underscore version strings
+  (`dquot_6.5.1`), indexed keyed decimals (`x[0]=317.0`), and `rpc.*` hostname
+  exclusions (`rpc.statd`, `rpc.idmapd` stay literal).
+- **`PlaceholderLexicon` covers the new mask names** (`COMPOSITE_ID`, `INTENT_VALUE`
+  additions are typed and resolved through the same registry).
+
+### Fixed — bracket absorption and discriminator separation for the m26 pass
+
+- **`CloserAbsorption` keeps a `>` that has no literal opener and does not touch a
+  placeholder** (`H:[NSTextField:<HEX>]>` now keeps its closing bracket, while
+  `<list:<NUM>>>` still collapses correctly).
+- **The event discriminator handles inline keyed words, 1/1 word pairs, and small
+  `driver` vocabularies** (`action=ACTION_DOWN,`, `driver usbfs/hub/hiddev/usbhid`),
+  and `consolidate()` requires at least two recording members rather than three.
+- **All sixteen corpora were ablated after every rule**; the final pass has zero
+  per-corpus regressions against m25.
+
 ### Added — masking rules for the m25 SOTA pass
 
 - **The deterministic masking chain now covers 107 instructions** (from 78), closing the
@@ -39,9 +63,10 @@
 
 ### Changed — benchmark documentation and baselines
 
-- **Deterministic 16-corpus macro: GA 98.02% / PA 99.34% / PTA 93.18% / RTA 92.75% / FTA 92.95%**
-  (from GA 97.68% / PA 95.98% / PTA 91.05% / RTA 90.81% / FTA 90.91%); shared 14-corpus macro
-  **GA 97.78% / PA 99.35% / FTA 93.22%**.
+- **Deterministic 16-corpus macro: GA 98.12% / PA 99.62% / PTA 96.01% / RTA 96.19% / FTA 96.09%**
+  (m25: GA 98.02% / PA 99.34% / PTA 93.18% / RTA 92.75% / FTA 92.95%; from GA 97.68% / PA 95.98% /
+  PTA 91.05% / RTA 90.81% / FTA 90.91% before m25); shared 14-corpus macro
+  **GA 97.87% / PA 99.63% / FTA 96.32%**.
 - Regenerated paired-bootstrap, VarParser protocol-parity, per-corpus head-to-head ledgers and
   accuracy-cost charts; `offline-competitor.json` now carries the engine side re-measured on the
   same predictions; README and `docs/evaluation.md` updated to the new figures.

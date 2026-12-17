@@ -54,17 +54,20 @@ export function absorbTrailingCloser(token: string): string {
   if (spans.length === 0) return token;
   const inPlaceholder = (index: number): boolean =>
     spans.some(([start, end]) => index >= start && index < end);
+  const afterPlaceholder = (index: number): boolean => spans.some(([, end]) => end === index);
 
   let depth = 0;
   let target = -1;
+  let hasLiteralOpener = false;
   for (let index = 0; index < token.length; index += 1) {
     if (inPlaceholder(index)) continue;
     const character = token[index];
     if (character === '>') {
-      if (depth === 0) target = index;
+      if (depth === 0 && (afterPlaceholder(index) || hasLiteralOpener)) target = index;
       else depth -= 1;
     } else if (character === '<') {
       depth += 1;
+      hasLiteralOpener = true;
     }
   }
   if (target < 0) return token;

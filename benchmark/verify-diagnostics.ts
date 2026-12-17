@@ -219,7 +219,9 @@ export function reachabilityDocMismatches(
     check(mismatches, 'README.md: wrong-lines total', split[1]!, fmt(summary.totalWrong));
   }
 
-  const shapeOutside = /\*\*all ([\d,]+) `shape` lines are outside\*\*/.exec(readmeFlat);
+  const shapeOutside = /\*\*([\d,]+) of (?:the )?([\d,]+) `shape` lines are outside\*\*/.exec(
+    readmeFlat,
+  );
   if (shapeOutside === null) {
     mismatches.push({
       where: 'README.md: shape sentence',
@@ -227,7 +229,13 @@ export function reachabilityDocMismatches(
       measured: 'present',
     });
   } else {
-    check(mismatches, 'README.md: shape outside', shapeOutside[1]!, fmt(summary.kinds.shape));
+    check(
+      mismatches,
+      'README.md: shape outside',
+      shapeOutside[1]!,
+      fmt(summary.kinds.shape - summary.reachableKinds.shape),
+    );
+    check(mismatches, 'README.md: shape total', shapeOutside[2]!, fmt(summary.kinds.shape));
   }
 
   const buckets =

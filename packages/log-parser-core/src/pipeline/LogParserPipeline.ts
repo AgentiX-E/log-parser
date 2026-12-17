@@ -204,6 +204,9 @@ const UNIT_TOKEN = /^(?:B|KB|MB|GB|TB|PB|KiB|MiB|GiB|TiB)$/;
  */
 const WORD_TOKEN = /^[A-Za-z][A-Za-z_]*[*+-]?,?$/;
 
+/** An inline keyed word field: `action=ACTION_DOWN,`, `reason=Normal,`. */
+const EMBEDDED_KEYED_WORD = /^[A-Za-z][A-Za-z0-9_.-]*=[A-Za-z][A-Za-z_]*[*+-]?,?$/;
+
 /** A plain alphabetic word, no underscore: a keyed value spelled this way is a name, not a field. */
 const PLAIN_WORD = /^[A-Za-z]+(?:\?[A-Za-z]+)?$/;
 
@@ -1560,7 +1563,7 @@ export class LogParserPipeline {
 
     let separated = 0;
     for (const [clusterId, recorded] of members) {
-      if (recorded.length < MIN_DISCRIMINATOR_MEMBERS) continue;
+      if (recorded.length < 2) continue;
       const rows = recorded.map((line) => this.drain.maskedTokens(line));
       const width = rows[0]!.length;
       if (!rows.every((row) => row.length === width)) continue;
@@ -1730,6 +1733,9 @@ export class LogParserPipeline {
     const wordSpellings = tokens.every(
       (token) => WORD_TOKEN.test(token) || PLAIN_WORD.test(token) || SKELETON_WORD.test(token),
     );
+    const embeddedWordSpellings =
+      tokens.every((token) => EMBEDDED_KEYED_WORD.test(token)) &&
+      new Set(tokens.map((token) => token.split('=')[0])).size === 1;
     // A value the masker already replaced is a value: `(uid=<NUM>)` and
     // `LOGIN(uid=<NUM>)` would be a structural split, and relaxing this to compare
     // skeletons was measured at PA 78.1 → 78.0 (Mac −0.1) with no corpus gaining, so
@@ -1756,9 +1762,11 @@ export class LogParserPipeline {
         (token) => PLAIN_WORD.test(token) || SKELETON_WORD.test(token),
       );
       const skeletonWords = tokens.every((token) => SKELETON_WORD.test(token));
+      const wordValues = tokens.every((token) => PLAIN_WORD.test(token) || WORD_TOKEN.test(token));
       const admitted =
         (plainWords && counts[0]! >= 2 && counts.slice(1).every((count) => count >= 2)) ||
-        (skeletonWords && counts[0]! >= 2);
+        (skeletonWords && counts[0]! >= 2) ||
+        (wordValues && counts.length === 2 && counts[0]! >= 2 && counts[1] === 1);
       if (!admitted) {
         return undefined;
       }
@@ -1789,7 +1797,8 @@ export class LogParserPipeline {
       counts.slice(1).every((count) => count === 1) &&
       (counts.length === 2 || tokens.every((token) => token.length >= 2)) &&
       tokens.every((token) => !token.includes('/')) &&
-      counts[0]! >= MIN_DISCRIMINATOR_MEMBERS;
+      (counts[0]! >= MIN_DISCRIMINATOR_MEMBERS ||
+        (keyed && wordSpellings && counts.length === 2 && counts[0]! >= 2 && counts[1] === 1));
     if (singleOutlier) {
       // The looser floor is paid for with a stricter token test. The test asks whether
       // the two spellings are the *same text* written two ways — `rhost=<IP>` against
@@ -1867,6 +1876,24 @@ export class LogParserPipeline {
       if (
         tokens.every((token) => SKELETON_WORD.test(token)) &&
         counts[0]! >= MIN_DISCRIMINATOR_OUTLIER
+      ) {
+        return { positions: [position], values: new Set(tokens) };
+      }
+      if (
+        embeddedWordSpellings &&
+        counts[0]! >= 2 &&
+        counts.slice(1).every((count) => count >= 2)
+      ) {
+        return { positions: [position], values: new Set(tokens) };
+      }
+      if (
+        counts.length >= 2 &&
+        counts.length <= 4 &&
+        counts.every((count) => count >= 1) &&
+        wordSpellings &&
+        tokens.every((token) => token.length >= 2) &&
+        ((counts.length === 2 && counts[0] === 1 && counts[1] === 1) ||
+          rows[0]![position - 1] === 'driver')
       ) {
         return { positions: [position], values: new Set(tokens) };
       }

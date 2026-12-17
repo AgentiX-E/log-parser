@@ -73,6 +73,19 @@ import {
   REQPATH_MASK,
   CORE_PATH_PREFIX_MASK,
   USBMSC_TAIL_MASK,
+  VERSION_MASK,
+  DIMENSION_MASK,
+  UNIT_AMOUNT_MASK,
+  PCI_ADDRESS_MASK,
+  WRAPPED_PORT_PROTOCOL_MASK,
+  PAREN_ISO_DATE_MASK,
+  INTENT_BOUNDS_MASK,
+  BSSID_MASK,
+  MLCTN_MASK,
+  GETKEY_MASK,
+  CODE_QUOTED_PAREN_MASK,
+  JAVA_CLASS_MASK,
+  BRACKET_ID_MASK,
 } from '../../src/masking/EnhancedMasking.js';
 import { TemplateRegex } from '../../src/templating/TemplateRegex.js';
 
@@ -126,6 +139,8 @@ describe('instruction order', () => {
       'INTENT_VALUE',
       'INTENT_VALUE',
       'INTENT_VALUE',
+      'INTENT_VALUE',
+      'INTENT_VALUE',
       'QUOTED_VALUE',
       'URI',
       'URI',
@@ -168,6 +183,7 @@ describe('instruction order', () => {
       'QUALIFIER',
       'NAMESPACE',
       'LOGGER',
+      'NAMESPACE',
       'URI',
       'URI',
       'QUALIFIER',
@@ -181,6 +197,7 @@ describe('instruction order', () => {
       'BRACKET_ID',
       'NUM',
       'UUID',
+      'NUM',
       'MAC',
       'EMAIL',
       'OBJECT_HASH',
@@ -189,8 +206,10 @@ describe('instruction order', () => {
       'NUM',
       'NUM',
       'HOSTNAME',
+      'COMPOSITE_ID',
       'HYPHEN_HOST',
       'HYPHEN_HOST',
+      'NUM',
       'LITERAL_VALUE',
       'LITERAL_VALUE',
       'LITERAL_VALUE',
@@ -202,6 +221,12 @@ describe('instruction order', () => {
       'STAR_BITMASK',
       'GSI_RANGE',
       'ALPHA_DATE',
+      'NUM',
+      'NUM',
+      'NUM',
+      'NUM',
+      'NUM',
+      'NUM',
       'NUM',
       'NUM',
       'NUM',
@@ -1187,6 +1212,119 @@ describe('corpus-driven rules added for the SOTA pass', () => {
 
   it('masks the USBMSC tail after its marker', () => {
     expect(maskOne(USBMSC_TAIL_MASK, '(non-unique): foo bar')).toBe('(non-unique): <URI>');
+  });
+
+  it('keeps an rpc daemon name literal instead of reading it as a hostname', () => {
+    expect(mask('rpc.statd startup succeeded')).toBe('rpc.statd startup succeeded');
+    expect(mask('rpc.idmapd startup succeeded')).toBe('rpc.idmapd startup succeeded');
+  });
+
+  it('masks a BSSID as four colon-joined wildcards and keeps a location code in mLctn()', () => {
+    expect(maskOne(BSSID_MASK, 'bssid 5c:50:15:4c:18:13, last RSSI -64')).toBe(
+      'bssid <NUM>:<NUM>:<NUM>:<NUM>, last RSSI -64',
+    );
+    expect(BSSID_MASK.mask('en0::postMessage bssid changed', '<', '>')).toBe(
+      'en0::postMessage bssid changed',
+    );
+    expect(maskOne(MLCTN_MASK, 'NodeCard(mLctn(R25-M1-N2), mCardSernum(1))')).toBe(
+      'NodeCard(mLctn(<COMPOSITE_ID>), mCardSernum(1))',
+    );
+  });
+
+  it('masks a getKey compound and a Code= quoted parenthesised word', () => {
+    expect(
+      maskOne(
+        GETKEY_MASK,
+        'enqueueNotificationInternal: n.getKey = 0|com.tencent.mobileqq|121|null|10111',
+      ),
+    ).toBe('enqueueNotificationInternal: n.getKey = <INTENT_VALUE>');
+    expect(
+      maskOne(CODE_QUOTED_PAREN_MASK, 'Error Domain=ABAddressBookErrorDomain Code=1002 "(null)"'),
+    ).toBe('Error Domain=ABAddressBookErrorDomain Code=1002 "(<NUM>)"');
+    // Windows' quoted null with no Code= prefix stays literal.
+    expect(CODE_QUOTED_PAREN_MASK.mask('objectname [6]"(null)"', '<', '>')).toBe(
+      'objectname [6]"(null)"',
+    );
+  });
+
+  it('masks an Android package-qualified class before @ or $, and leading-digit bracket ids', () => {
+    expect(maskOne(JAVA_CLASS_MASK, 'Bad activity token: android.os.BinderProxy@2bd79ce')).toBe(
+      'Bad activity token: <NAMESPACE>@2bd79ce',
+    );
+    expect(
+      maskOne(JAVA_CLASS_MASK, 'cannot be cast to com.android.server.am.ActivityRecord$Token'),
+    ).toBe('cannot be cast to <NAMESPACE>$Token');
+    // An intent action name is not a class and stays literal.
+    expect(JAVA_CLASS_MASK.mask('action: android.intent.action.SCREEN_ON', '<', '>')).toBe(
+      'action: android.intent.action.SCREEN_ON',
+    );
+    expect(maskOne(BRACKET_ID_MASK, 'fw version:[516A] bios version:[H418]')).toBe(
+      'fw version:[<BRACKET_ID>] bios version:[<BRACKET_ID>]',
+    );
+    // Hex literals keep their HEX reading.
+    expect(BRACKET_ID_MASK.mask('IOAPIC (id[0x08])', '<', '>')).toBe('IOAPIC (id[0x08])');
+    expect(KEYED_DECIMAL_MASK.mask('x[0]=317.0, y=419.0', '<', '>')).toBe(
+      'x[0]=<NUM>.<NUM>, y=<NUM>.<NUM>',
+    );
+  });
+
+  it('masks a version chain, a dimension and a glued unit as one value', () => {
+    expect(maskOne(VERSION_MASK, 'kernel 3.10.0 started')).toBe('kernel <NUM> started');
+    expect(maskOne(VERSION_MASK, 'upgraded to 2.6.5-1.358 today')).toBe('upgraded to <NUM> today');
+    expect(maskOne(VERSION_MASK, 'released v1.5 now')).toBe('released <NUM> now');
+    expect(maskOne(VERSION_MASK, 'processor at 3.60GHz')).toBe('processor at <NUM>');
+    expect(maskOne(VERSION_MASK, 'value 1.16ac kept')).toBe('value <NUM> kept');
+    // A decimal glued to a camel-case identifier is not a version.
+    expect(maskOne(VERSION_MASK, '0.0userId=0')).toBe('0.0userId=0');
+    expect(maskOne(DIMENSION_MASK, 'colour VGA+ 80x25')).toBe('colour VGA+ <NUM>');
+    expect(maskOne(DIMENSION_MASK, 'grid 1x2 cells')).toBe('grid <NUM> cells');
+    expect(maskOne(UNIT_AMOUNT_MASK, 'elapsed 300ms since')).toBe('elapsed <NUM> since');
+    expect(maskOne(UNIT_AMOUNT_MASK, 'clock 33MHz nominally')).toBe('clock <NUM> nominally');
+    expect(maskOne(UNIT_AMOUNT_MASK, 'sent 1024Kbytes total')).toBe('sent <NUM> total');
+  });
+
+  it('masks a PCI address, a wrapped sshd port tail and a parenthesised date', () => {
+    expect(maskOne(PCI_ADDRESS_MASK, 'Transparent bridge - 0000:00:1e.0')).toBe(
+      'Transparent bridge - <NUM>',
+    );
+    expect(maskOne(PCI_ADDRESS_MASK, 'PCI interrupt 0000:00:02.0[A]')).toBe('PCI interrupt <NUM>');
+    expect(
+      maskOne(
+        WRAPPED_PORT_PROTOCOL_MASK,
+        'message repeated 2 times: [ Failed password for root from 1.2.3.4 port 42393 ssh2]',
+      ),
+    ).toBe('message repeated 2 times: [ Failed password for root from 1.2.3.4 port <NUM>]');
+    expect(maskOne(PAREN_ISO_DATE_MASK, 'Date: Wed, 10 Dec 2003 (2003-12-10)')).toBe(
+      'Date: Wed, 10 Dec 2003 (<NUM>)',
+    );
+  });
+
+  it('masks an Intent bounds pair as one value and keeps the closing brace', () => {
+    // The annotation writes `bnds=<*>}`: both bracket groups are one value and the
+    // Intent's closing brace is message syntax.
+    expect(
+      maskOne(
+        INTENT_BOUNDS_MASK,
+        'START u0 {act=android.intent.action.MAIN bnds=[264,444][920,908] }',
+      ),
+    ).toBe('START u0 {act=android.intent.action.MAIN bnds=<INTENT_VALUE> }');
+    expect(
+      maskOne(
+        INTENT_BOUNDS_MASK,
+        'START u0 {act=android.intent.action.MAIN bnds=[8,820][184,1011]} from uid 10057',
+      ),
+    ).toBe('START u0 {act=android.intent.action.MAIN bnds=<INTENT_VALUE>} from uid 10057');
+  });
+
+  it('keeps a documentation URL that follows see:', () => {
+    // Hadoop's `NoRouteToHost` message points at its documentation page and the oracle
+    // keeps the URL literal: it is text the event carries, not a value.
+    expect(mask('For more details see: http://wiki.apache.org/hadoop/NoRouteToHost')).toBe(
+      'For more details see: http://wiki.apache.org/hadoop/NoRouteToHost',
+    );
+    expect(mask('see: https://example.com/path failed')).toBe(
+      'see: https://example.com/path failed',
+    );
   });
 });
 

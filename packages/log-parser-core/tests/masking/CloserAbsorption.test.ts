@@ -54,6 +54,12 @@ describe('absorbTrailingCloser', () => {
     // The first `>` closes `<list`; the second has nothing left to close.
     expect(absorbTrailingCloser('<list:<NUM>>>')).toBe('<list:<NUM>>');
   });
+
+  it('keeps a trailing closer that is not adjacent to a placeholder and has no literal opener', () => {
+    // `[NSTextField:<HEX>]>` carries a `]` between the value and the closer: the
+    // annotation keeps the `>` as the constraint line's own punctuation.
+    expect(absorbTrailingCloser('H:[NSTextField:<HEX>]>')).toBe('H:[NSTextField:<HEX>]>');
+  });
 });
 
 describe('CloserAbsorptionNormalizer', () => {

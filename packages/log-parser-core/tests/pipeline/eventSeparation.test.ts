@@ -669,6 +669,85 @@ describe('LogParserPipeline — a vocabulary of names is text, not a value', () 
     );
   });
 
+  it('separates a keyed word field when one spelling is a single outlier', () => {
+    // Hadoop writes `EventType: TASK_ABORT` twice and `EventType: JOB_SETUP` once in
+    // the same cluster; the annotation keeps both spellings literal. A keyed word
+    // position whose two spellings form a 2/1 pair is a named event, not a value
+    // distribution — the minority is the only alternative spelling.
+    const line = (kind: string): string =>
+      `Processing the event EventType: ${kind} channel alpha beta gamma delta`;
+    const lines = [...Array.from({ length: 2 }, () => line('TASK_ABORT')), line('JOB_SETUP')];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(1);
+    expect(run.match(line('TASK_ABORT'))?.abstractTemplate).toContain('EventType: TASK_ABORT');
+    expect(run.match(line('JOB_SETUP'))?.abstractTemplate).toContain('EventType: JOB_SETUP');
+  });
+
+  it('separates an inline keyed word field like MotionEvent action=', () => {
+    const line = (action: string): string =>
+      `onInterceptTouchEvent MotionEvent { action=${action}, actionButton=0, id[0]=0, x[0]=317.0, y[0]=419.0, toolType[0]=TOOL_TYPE_FINGER, buttonState=0, metaState=0, pointerCount=1 }`;
+    const run = pipeline();
+    run.parseBatch([
+      ...Array.from({ length: 2 }, () => line('ACTION_DOWN')),
+      ...Array.from({ length: 2 }, () => line('ACTION_UP')),
+    ]);
+
+    expect(run.stats.eventsSeparated).toBe(1);
+    expect(run.match(line('ACTION_DOWN'))?.abstractTemplate).toContain('action=ACTION_DOWN,');
+    expect(run.match(line('ACTION_UP'))?.abstractTemplate).toContain('action=ACTION_UP,');
+  });
+
+  it('separates a one/one word pair but not a keyed one', () => {
+    const line = (phase: string): string => `populate key phase ${phase} done`;
+    const run = pipeline();
+    run.parseBatch([line('Begin'), line('End')]);
+
+    expect(run.stats.eventsSeparated).toBe(1);
+    expect(run.match(line('Begin'))?.abstractTemplate).toContain('phase Begin');
+    expect(run.match(line('End'))?.abstractTemplate).toContain('phase End');
+
+    const keyed = pipeline();
+    keyed.parseBatch(['EventType: Begin done', 'EventType: End done']);
+    expect(keyed.stats.eventsSeparated).toBe(0);
+  });
+
+  it('keeps a driver name after the word driver as literal text', () => {
+    const line = (name: string): string => `usbcore: registered new driver ${name}`;
+    const names = ['usbfs', 'hub', 'hiddev', 'usbhid'];
+    const run = pipeline();
+    run.parseBatch(names.map(line));
+
+    expect(run.stats.eventsSeparated).toBe(1);
+    for (const name of names) {
+      expect(run.match(line(name))?.abstractTemplate).toContain(`driver ${name}`);
+    }
+  });
+
+  it('still refuses a keyed word value that is not a 2/1 pair', () => {
+    const line = (kind: string): string =>
+      `event EventType: ${kind} channel alpha beta gamma delta`;
+    const run = pipeline();
+    run.parseBatch([
+      ...Array.from({ length: 2 }, () => line('TASK_ABORT')),
+      ...Array.from({ length: 2 }, () => line('JOB_SETUP')),
+    ]);
+    expect(run.stats.eventsSeparated).toBe(0);
+
+    const runThree = pipeline();
+    runThree.parseBatch([
+      ...Array.from({ length: 2 }, () => line('TASK_ABORT')),
+      line('JOB_SETUP'),
+      line('TASK_FAILED'),
+    ]);
+    expect(runThree.stats.eventsSeparated).toBe(0);
+
+    const runValue = pipeline();
+    runValue.parseBatch([...Array.from({ length: 2 }, () => line('<NUM>')), line('<IP>')]);
+    expect(runValue.stats.eventsSeparated).toBe(0);
+  });
+
   it('refuses a keyed field carrying a value skin', () => {
     const line = (kind: string): string =>
       `event EventType: ${kind} channel alpha beta gamma delta`;

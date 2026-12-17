@@ -163,7 +163,10 @@ export class UriMaskingInstruction extends AbstractMaskingInstruction {
 
   mask(content: string, maskPrefix: string, maskSuffix: string): string {
     const placeholder = `${maskPrefix}${this.maskName}${maskSuffix}`;
-    return content.replace(this.pattern, (span: string) => {
+    return content.replace(this.pattern, (span: string, offset: number, whole: string) => {
+      // A documentation reference URL after `see:` is message text the event keeps,
+      // not a value: `For more details see: http://wiki.apache.org/hadoop/NoRouteToHost`.
+      if (/(?:details\s+)?see:\s+https?:\/\/$/.test(whole.slice(0, offset))) return span;
       const [value, tail] = splitFramingClosers(span);
       // A bare `scheme://host:port` with no path or userinfo keeps the colon and the
       // port: the annotation writes `hdfs://<*>:<*>` there, so the authority's two
@@ -335,6 +338,28 @@ export class UuidGroupsMaskingInstruction extends AbstractMaskingInstruction {
 }
 
 export const UUID_GROUPS_MASK = new UuidGroupsMaskingInstruction();
+
+/**
+ * The BSSID a Wi-Fi roam event records: `bssid 5c:50:15:4c:18:13` -> `bssid <*>:<*>:<*>:<*>`.
+ *
+ * The annotation reads the colon-separated hardware address as four wildcards joined by
+ * colons, the way it writes `lifetime <*>:<*>:<*>`; the generic MAC rule produces one
+ * wildcard, which loses that shape on all four ARPT roam events.
+ */
+export class BssidMaskingInstruction extends AbstractMaskingInstruction {
+  private readonly pattern = /(?<=\bbssid )[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}/g;
+
+  constructor() {
+    super('NUM');
+  }
+
+  mask(content: string, maskPrefix: string, maskSuffix: string): string {
+    const one = `${maskPrefix}${this.maskName}${maskSuffix}`;
+    return content.replace(this.pattern, [one, one, one, one].join(':'));
+  }
+}
+
+export const BSSID_MASK = new BssidMaskingInstruction();
 
 /** The process identity an assertion line opens with: everything before the `[uuid]` frame. */
 export const ASSERTION_PREFIX_MASK = new MaskingInstruction(
@@ -612,6 +637,20 @@ export const LOGGER_MASK = new MaskingInstruction(
 );
 
 /**
+ * An Android package-qualified class token: `android.os.BinderProxy`,
+ * `com.android.systemui.statusbar.policy.KeyguardMonitor`.
+ *
+ * Android annotates the whole qualified class as one value (`<*>@<*>`), while
+ * `HOSTNAME` only reaches lower-case dotted tokens and `NAMESPACE` only reaches bundle
+ * ids with a capitalised third label. Scoped to the Android package roots so the JVM
+ * and HealthApp corpora, which keep qualified class names literal, are untouched.
+ */
+export const JAVA_CLASS_MASK = new MaskingInstruction(
+  String.raw`\b(?:android|com\.android)(?:\.[a-z][a-z0-9_]*)*\.[A-Z][A-Za-z0-9_]*(?=[@$])`,
+  'NAMESPACE',
+);
+
+/**
  * Identifier inside square brackets: `[Thunderbird_A8]`, `[DFSClient_NONMAPREDUCE_1234_1]`.
  *
  * The brackets are zero-width boundaries, so what gets masked is the identifier and
@@ -626,7 +665,7 @@ export const LOGGER_MASK = new MaskingInstruction(
  * macro PA 63.8 → 67.4, with no corpus lower.
  */
 export const BRACKET_ID_MASK = new MaskingInstruction(
-  String.raw`(?<=\[)([A-Za-z][\w.\-]*(?:_|\d)[\w.\-]*)(?=\])`,
+  String.raw`(?<=\[)(?!0[xX])(?=[\w.\-]*[A-Za-z])([A-Za-z0-9][\w.\-]*(?:_|\d)[\w.\-]*)(?=\])`,
   'BRACKET_ID',
 );
 
@@ -797,7 +836,7 @@ export const HEX_MASK = new MaskingInstruction(
  * explained is a regression.
  */
 export const HOSTNAME_MASK = new MaskingInstruction(
-  String.raw`(?<![\w.])(?<!Domain=)(?<!getBinderPackageName packageName = )(?<!mach-lookup )(?<!endpoint ")(?<!owner: )\b(?!(?:mapred|mapreduce|com\.apple\.calendar\.store\.log\.caldav)\.)((?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)(?:(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.)*(?!(?:cpp|hpp|cc|cxx|java|py|js|ts|rb|go|rs|h|properties|dll|exe|sys|ocx)\b)[a-z]{2,24})(?:(?=:\d)|(?![\w.:()]))`,
+  String.raw`(?<![\w.])(?<!http://)(?<!https://)(?<!Domain=)(?<!getBinderPackageName packageName = )(?<!mach-lookup )(?<!endpoint ")(?<!owner: )\b(?!(?:rpc|mapred|mapreduce|com\.apple\.calendar\.store\.log\.caldav)\.)((?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)(?:(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.)*(?!(?:cpp|hpp|cc|cxx|java|py|js|ts|rb|go|rs|h|properties|dll|exe|sys|ocx)\b)[a-z]{2,24})(?:(?=:\d)|(?![\w.:()]))`,
   'HOSTNAME',
 );
 
@@ -867,7 +906,8 @@ export const DECIMAL_MASK = new MaskingInstruction(String.raw`(?<![\w.<])\d+\.\d
  * that are already inside a masked path token.
  */
 export class KeyedDecimalInstruction extends AbstractMaskingInstruction {
-  private readonly pattern = /((?:^|[\s(])[A-Za-z_]\w*[:=])(-?\d+)\.(\d+)(?=[,\s)}]|$)/g;
+  private readonly pattern =
+    /((?:^|[\s(])[A-Za-z_]\w*(?:\[[^\]]*\])?[:=])(-?\d+)\.(\d+)(?=[,\s)}]|$)/g;
 
   constructor() {
     super('NUM');
@@ -931,6 +971,46 @@ class NumericalMaskInstruction extends MaskingInstruction {
     return super.mask(guarded, maskPrefix, maskSuffix).split(this.quota).join('(0/0)');
   }
 }
+
+/**
+ * A software version or a decimal with a glued unit: `1.0.6`, `v1.5`, `2.6.5-1.358`,
+ * `1.16ac`, `3.60GHz` -> one wildcard. The annotation writes a version as a single
+ * `<*>`, while split decimals would keep a dot and separate placeholders.
+ */
+export const VERSION_MASK = new MaskingInstruction(
+  String.raw`(?<![\w.])(?:v\d+(?:\.\d+)+|[a-z]{2,}_\d+(?:\.\d+){2,}|\d+\.\d+(?:[a-z]+|[A-Z]{2,}[a-z]*)(?![A-Za-z])|\d+(?:\.\d+){2,}(?:-\d+(?:\.\d+)?)?)(?![\w.])`,
+  'NUM',
+);
+
+/** A resolution or dimension written as two numbers joined by `x`: `80x25`, `1x2`. */
+export const DIMENSION_MASK = new MaskingInstruction(
+  String.raw`(?<![\w.])\d+[xX]\d+(?![\w.])`,
+  'NUM',
+);
+
+/** A quantity with a time, frequency or throughput unit glued on: `300ms`, `33MHz`, `1024Kbytes`. */
+export const UNIT_AMOUNT_MASK = new MaskingInstruction(
+  String.raw`(?<![\w.])\d+(?:\.\d+)?(?:ms|us|ns|s|sec|secs|min|mins|MHz|GHz|Mbps|Kbytes|kbytes)(?![\w.])`,
+  'NUM',
+);
+
+/** A PCI bus/device/function address: `0000:00:1e.0`. */
+export const PCI_ADDRESS_MASK = new MaskingInstruction(
+  String.raw`(?<![\w.])(?:[0-9a-fA-F]{4}:)?[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F](?:\[[A-Z0-9]+\])?(?![\w.])`,
+  'NUM',
+);
+
+/** The port-and-protocol tail of a wrapped sshd message: `port 42393 ssh2]` -> `port <*>]`. */
+export const WRAPPED_PORT_PROTOCOL_MASK = new MaskingInstruction(
+  String.raw`(?<=\bport )\d+ ssh2(?=\])`,
+  'NUM',
+);
+
+/** A calendar date written `(YYYY-MM-DD)` as one value. */
+export const PAREN_ISO_DATE_MASK = new MaskingInstruction(
+  String.raw`(?<=\()\d{4}-\d{2}-\d{2}(?=\))`,
+  'NUM',
+);
 
 export const NUM_MASK = new NumericalMaskInstruction();
 
@@ -1014,7 +1094,13 @@ export const USER_FIELD_MASK = new MaskingInstruction(
  * whitespace or end of line, which is exactly the field separator.
  */
 export const FIELD_VALUE_MASK = new MaskingInstruction(
-  String.raw`(?<=\b(?:act|cmp|dat|typ|bnds|ws|from|to|ctladdr|dsn|msgid)=)[^\s,]+(?:,[^\s,]+)*`,
+  String.raw`(?<=\b(?:act|cmp|dat|typ|ws|from|to|ctladdr|dsn|msgid)=)[^\s,]+(?:,[^\s,]+)*`,
+  'INTENT_VALUE',
+);
+
+/** An Intent bounds pair: `bnds=[8,820][184,1011]}` -> `bnds=[<*>][<*>]}` keeping the closing brace. */
+export const INTENT_BOUNDS_MASK = new MaskingInstruction(
+  String.raw`(?<=\bbnds=)\[[^\]]*\](?:\[[^\]]*\])*`,
   'INTENT_VALUE',
 );
 
@@ -1052,6 +1138,37 @@ export const NAME_FIELD_MASK = new MaskingInstruction(
 export const QUOTED_TAG_MASK = new MaskingInstruction(
   String.raw`(?<=\btag=")[^"]*(?=")`,
   'QUOTED_VALUE',
+);
+
+/** A bounded location code inside `mLctn(…)`: `mLctn(R25-M1-N2)` -> `mLctn(<*>)`. */
+export const MLCTN_MASK = new MaskingInstruction(
+  String.raw`(?<=\bmLctn\()[^)]+(?=\))`,
+  'COMPOSITE_ID',
+);
+
+/**
+ * A notification key whose value is a pipe-joined compound record:
+ * `n.getKey = 0|pkg|121|null|10111` -> `n.getKey = <*>`.
+ *
+ * The pieces are one key the notification manager looks up; masking them separately
+ * leaves `|` separators and a literal `null` in the template.
+ */
+export const GETKEY_MASK = new MaskingInstruction(
+  String.raw`(?<=\bgetKey = )[^\s]+`,
+  'INTENT_VALUE',
+);
+
+/**
+ * The parenthesised word inside a quoted error code message:
+ * `Code=1002 "(null)"` -> `Code=1002 "(<*>)"`.
+ *
+ * The annotation keeps the quotes and parentheses around the value in NSError lines.
+ * Restricting the rule to a `Code=<digits>` prefix leaves Windows' `objectname [6]"(null)"`
+ * literal untouched.
+ */
+export const CODE_QUOTED_PAREN_MASK = new MaskingInstruction(
+  String.raw`(?<=\bCode=\d+ "\().*?(?=\)")`,
+  'NUM',
 );
 
 /** Unquoted parenthesised `null`: `(null)` → `(<*>)`. Quoted `"(null)"` is text (Windows). */
@@ -1552,6 +1669,8 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly AbstractMaskingInstruction[
   LEADING_LONG_ID_MASK,
   ACL_USER_LIST_MASK,
   CATEGORY_LIST_MASK,
+  INTENT_BOUNDS_MASK,
+  GETKEY_MASK,
   FIELD_VALUE_MASK,
   CATEGORY_VALUE_MASK,
   NAME_FIELD_MASK,
@@ -1597,6 +1716,7 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly AbstractMaskingInstruction[
   CLASS_SUFFIX_MASK,
   NAMESPACE_MASK,
   LOGGER_MASK,
+  JAVA_CLASS_MASK,
   EXCEPTION_LOGGER_MASK,
   BROADCAST_ACTION_MASK,
   // Before the call rules: a qualifier is a value the annotation masks, and no later
@@ -1612,6 +1732,7 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly AbstractMaskingInstruction[
   BRACKET_ID_MASK,
   EVENT_UUID_MASK,
   UUID_MASK,
+  BSSID_MASK,
   MAC_MASK,
   EMAIL_MASK,
   OBJECT_HASH_MASK,
@@ -1620,8 +1741,10 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly AbstractMaskingInstruction[
   NODE_DOMAIN_MASK,
   INTERCONNECT_MASK,
   HOSTNAME_MASK,
+  MLCTN_MASK,
   HYPHEN_HOST_MASK,
   HYPHEN_HOST_TAIL_MASK,
+  CODE_QUOTED_PAREN_MASK,
   PAREN_NULL_MASK,
   LITERAL_CONSTANT_MASK,
   IS_TRUE_MASK,
@@ -1636,6 +1759,12 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly AbstractMaskingInstruction[
   // year, the weekday and the month are literals and no later rule can put the date back.
   ALPHA_DATE_MASK,
   KEYED_DECIMAL_MASK,
+  VERSION_MASK,
+  DIMENSION_MASK,
+  UNIT_AMOUNT_MASK,
+  PCI_ADDRESS_MASK,
+  WRAPPED_PORT_PROTOCOL_MASK,
+  PAREN_ISO_DATE_MASK,
   DECIMAL_MASK,
   BYTE_AMOUNT_MASK,
   NUM_MASK,

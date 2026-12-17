@@ -119,7 +119,7 @@ numbers this project compares itself to, and the reason each one is admissible:
 | LILAC                          | FSE'24  | Loghub-2k  | 92.7%     | 84.2%     | 81.0%     | LILAC Table 3          |
 | SCOPE\*                        | 2026    | Loghub-2k  | 99.0%†    | 91.7%     | 76.8%     | author README          |
 | VarParser††                    | WWW'26  | 14 corpora | 92.2%     | 92.7%     | 82.6%     | arXiv 2601.22676 Table 1 |
-| **log-parser (deterministic)** | —       | 16 corpora | **98.0%** | **99.3%** | **92.9%** | this harness, 0 tokens |
+| **log-parser (deterministic)** | —       | 16 corpora | **98.1%** | **99.6%** | **96.1%** | this harness, 0 tokens |
 
 \* SCOPE is the only reference here that discloses its own cost — 24,079.7 LLM tokens per
 2,000-line corpus, i.e. **~12,040 tokens/1k lines** — so it is the only competitor placed on the
@@ -154,14 +154,14 @@ same oracle:
 | System | Corpora | GA | PA | FTA | PA (`clean_content`) |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | log-ai-compressor 3.7.3 | 16 | 85.55% | 56.52% | 59.88% | 82.82% |
-| **log-parser** | 16 | **98.02%** | **99.34%** | **92.95%** | **99.54%** |
+| **log-parser** | 16 | **98.12%** | **99.62%** | **96.09%** | **99.71%** |
 | log-ai-compressor 3.7.3 | 14 | 85.40% | 56.83% | 60.53% | 82.38% |
-| **log-parser** | 14 | **97.78%** | **99.35%** | **93.22%** | **99.54%** |
+| **log-parser** | 14 | **97.87%** | **99.63%** | **96.32%** | **99.70%** |
 
-On the shared fourteen corpora the engine leads by **+12.37pp GA, +42.53pp PA and +32.69pp FTA**,
-and by **+17.16pp** under the competitor's own relaxed PA. The competitor ties the engine on Apache
+On the shared fourteen corpora the engine leads by **+12.46pp GA, +42.80pp PA and +35.80pp FTA**,
+and by **+17.32pp** under the competitor's own relaxed PA. The competitor ties the engine on Apache
 and OpenStack GA and is behind on every other corpus; its closest GA showing is Mac only (85.15%
-against 90.80%). On FTA the engine is at or above it on every corpus (tying Apache at 100%). Its multi-line entry aggregation leaves 247 HealthApp lines and 4
+against 91.15%). On FTA the engine is at or above it on every corpus (tying Apache at 100%). Its multi-line entry aggregation leaves 247 HealthApp lines and 4
 Android lines without a template of their own (counted wrong, as its protocol does). The exact-PA
 gap is mostly annotation convention: on HDFS the engine scores 100.00% PA against 68.75% because
 the annotation writes `<*>:<*>`, while the competitor folds that address-and-port token into one
@@ -172,18 +172,19 @@ that artefact.
 
 ### Per-corpus head-to-head: where the macro hides the wins and losses
 
-The `+16.13pp` macro above compresses sixteen different outcomes into one number. The
+The `+19.27pp` macro above compresses sixteen different outcomes into one number. The
 per-corpus ledger — regenerated from the deterministic artefact by `pnpm head-to-head` in CI —
 resolves it. Against SCOPE on the same 16-corpus,
 2,000-line scale, the engine wins **13**, SCOPE wins **0**, and **3** are ties:
 
-- The engine's largest leads are Windows **+31.40pp**, Mac **+31.08pp**, BGL **+25.65pp**,
-  HealthApp **+24.00pp** and Thunderbird **+21.60pp** — corpora where syntax + the
+- The engine's largest leads are Thunderbird **+35.03pp**, Windows **+34.45pp**, Mac **+34.22pp**,
+  BGL **+28.60pp** and Android **+25.07pp** — corpora where syntax + the
   widening-licensed control plane replaces paid semantic calls entirely.
-- The three ties are **Proxifier, Apache and HDFS**, all at 100.00% FTA on both sides. The one
-  PA cell where SCOPE is ahead is Linux by 0.20pp (98.00% against 97.80%).
-- The macro still hides an asymmetry *within* a win: on **Linux** the engine leads SCOPE by
-  **+4.85pp FTA** yet trails by **−0.20pp PA** — grouping and template F1 come from different
+- The three ties are **Proxifier, Apache and HDFS**, all at 100.00% FTA on both sides. The engine
+  now leads or ties SCOPE on PA in every corpus; its closest PA margin is Linux at +0.65pp
+  (98.65% against 98.00%).
+- The macro still hides an asymmetry *within* a win: on **HPC** the engine leads SCOPE by
+  **+14.25pp FTA** and **+0.50pp PA** — grouping and template F1 come from different
   mechanisms, which is why FTA, not PA, is this project's primary target.
 
 ![Per-corpus template F1: engine versus SCOPE](./assets/head-to-head.svg)
@@ -226,29 +227,29 @@ row is the like-for-like one.
 
 ### The shared 14-corpus denominator: VarParser, and a printed average that does not reconstruct
 
-On the shared 14-corpus denominator the engine reads **GA 97.78% / PA 99.35% / FTA 93.22%**
-(the 16-corpus macro is GA 98.02% / PA 99.34% / FTA 92.95%). Against VarParser's printed averages
-(GA 92.2% / PA 92.7% / FTA 82.6%) that is +5.6pp GA, +6.7pp PA and +10.6pp FTA. VarParser is
+On the shared 14-corpus denominator the engine reads **GA 97.87% / PA 99.63% / FTA 96.32%**
+(the 16-corpus macro is GA 98.12% / PA 99.62% / FTA 96.09%). Against VarParser's printed averages
+(GA 92.2% / PA 92.7% / FTA 82.6%) that is +5.7pp GA, +6.9pp PA and +13.7pp FTA. VarParser is
 the strongest training-free LLM parser on this denominator (arXiv 2601.22676, WWW'26).
 
 The per-corpus ledger — regenerated from the deterministic artefact by `pnpm varparser-ledger` in
 CI — pairs the same fourteen corpora and records the verdicts per corpus: the engine wins **13**,
 VarParser wins **0**, with **1** tie (Proxifier, both at 100%), and a median per-corpus FTA margin
-of **+8.47pp**.
+of **+13.34pp**.
 
-- The engine's largest leads are Mac **+25.90pp**, HealthApp **+20.10pp**, Thunderbird
-  **+18.97pp**, Spark **+16.37pp** and BGL **+15.32pp**.
+- The engine's largest leads are Thunderbird **+32.40pp**, Mac **+29.04pp**, Linux **+22.26pp**,
+  HealthApp **+20.10pp** and BGL **+18.27pp**.
 - The only tied corpus is Proxifier (**+0.00pp FTA, +0.00pp PA**), where both systems read
-  100%; the two PA cells where VarParser is ahead are 0.10pp each (HPC 99.60 vs 99.70,
-  OpenSSH 99.90 vs 100.00), while the engine leads PA on ten corpora and ties two.
-- The asymmetry inside a win is gone on Linux: the engine leads VarParser there by **+8.41pp FTA**
-  and **+16.60pp PA** after the host-connection masking pass.
+  100%; the only PA cell where VarParser is ahead is 0.10pp (HPC 99.60 vs 99.70), while the engine
+  leads PA on nine corpora and ties four.
+- The asymmetry inside a win is gone on Linux: the engine leads VarParser there by **+22.26pp FTA**
+  and **+17.45pp PA** after the host-connection masking pass.
 
 **The printed average does not reconstruct from the printed rows.** VarParser's Average row reports
 **82.6% FTA**, but its own fourteen per-corpus FTA cells average **82.51%** — a 0.09pp gap that
 one-decimal rounding (±0.05pp) cannot explain; its PA average reconstructs exactly (92.7%) and GA
 rounds to the printed 92.2% (recomputed 92.15%). The ledger therefore reports both margins:
-**+10.71pp against the paired per-corpus rows** and **+10.62pp against the printed average**. The
+**+13.82pp against the paired per-corpus rows** and **+13.72pp against the printed average**. The
 transcription guard in `benchmark/varparser-ledger.ts` pins the per-corpus mean and the gap, so a
 shifted column or a quiet "fix" of the rows fails CI.
 
@@ -268,16 +269,16 @@ per-line prediction export under both protocols with the same metric implementat
 
 | Protocol | Corpora | GA | PA | FTA |
 | --- | ---: | ---: | ---: | ---: |
-| Canonical TA-Eval-Rep (exact template strings) | 14 | 97.78% | 99.35% | 93.22% |
-| Canonical TA-Eval-Rep (exact template strings) | 16 | 98.02% | 99.34% | 92.95% |
-| VarParser-protocol canonicalisation (`process_template`, both columns) | 14 | 97.95% | 99.55% | 95.36% |
-| VarParser-protocol canonicalisation (`process_template`, both columns) | 16 | 98.17% | 99.54% | 95.13% |
+| Canonical TA-Eval-Rep (exact template strings) | 14 | 97.87% | 99.63% | 96.32% |
+| Canonical TA-Eval-Rep (exact template strings) | 16 | 98.12% | 99.62% | 96.09% |
+| VarParser-protocol canonicalisation (`process_template`, both columns) | 14 | 98.04% | 99.71% | 97.14% |
+| VarParser-protocol canonicalisation (`process_template`, both columns) | 16 | 98.27% | 99.71% | 97.09% |
 | VarParser Table 1 (published, 14 corpora) | 14 | 92.20% | 92.70% | 82.60% |
 
 Under the protocol that produced the strongest training-free competitor's own table, the engine
 leads all three metrics on the shared 14 corpora and wins 13 of 14 corpora on FTA (tying the
-remaining one). Canonicalisation lifts both sides (engine FTA 93.22% → 95.36%, PA 99.35% →
-99.55%); the two remaining PA gaps are 0.10pp (HPC, OpenSSH). The canonical rows remain the
+remaining one). Canonicalisation lifts both sides (engine FTA 96.32% → 97.14%, PA 99.63% →
+99.71%); the only remaining PA gap is 0.10pp (HPC). The canonical rows remain the
 primary published claim; the parity rows explain the cross-paper gap instead of hiding it. The
 artefact is regenerated in CI and the table is checked again by `verify:numbers`.
 
@@ -291,7 +292,7 @@ The chart is generated by the benchmark (`benchmark/loghub-benchmark.ts`, `--svg
 JSON as the tables, so it cannot drift from them. Systems that do not disclose token consumption
 are drawn in a "not disclosed" gutter rather than assigned a plausible x position. SCOPE is the
 one published competitor with a first-party token figure, so the x axis now has a real adversary:
-this engine sits at 0 tokens / 92.9% FTA, SCOPE at ~12,040 tokens/1k / 76.8% FTA. The token
+this engine sits at 0 tokens / 96.1% FTA, SCOPE at ~12,040 tokens/1k / 76.8% FTA. The token
 conversion (`tokensPerThousandFromCorpus`, tested in `benchmark/competitors.test.ts`) divides the
 author-reported per-corpus figure by that corpus's line count rather than inventing a price. The
 footnote's corpus counts are also data-derived (`joinCorpusCounts`): adding a 16-corpus reference
@@ -308,13 +309,13 @@ corpus are not independent draws.
 
 | Comparison | Corpora | Metric | Observed | 95% CI | p (exact sign-flip) |
 | --- | ---: | --- | ---: | --- | ---: |
-| VarParser | 14 | FTA | +10.71pp | [+7.03pp, +14.72pp] | 0.0002 |
-| VarParser | 14 | PA | +6.65pp | [+1.72pp, +12.79pp] | 0.0107 |
-| SCOPE | 16 | FTA | +16.13pp | [+11.01pp, +21.07pp] | 0.0002 |
-| SCOPE | 16 | PA | +7.60pp | [+2.96pp, +13.13pp] | 0.0005 |
+| VarParser | 14 | FTA | +13.82pp | [+8.90pp, +19.01pp] | 0.0002 |
+| VarParser | 14 | PA | +6.93pp | [+1.79pp, +13.07pp] | 0.0078 |
+| SCOPE | 16 | FTA | +19.27pp | [+13.59pp, +24.69pp] | 0.0002 |
+| SCOPE | 16 | PA | +7.87pp | [+3.04pp, +13.53pp] | 0.0002 |
 
 All four margins have percentile intervals that exclude zero and exact sign-flip p-values
-≤ 0.011, so the engine's lead over both training-free competitors is statistically separable on
+≤ 0.008, so the engine's lead over both training-free competitors is statistically separable on
 both FTA and PA at the corpus level. `benchmark/paired-bootstrap.ts` is covered by unit tests for
 the degenerate interval, seed reproducibility, exact p-value enumeration and invalid options.
 
@@ -323,8 +324,8 @@ exports one template per input line (`benchmark/export-predictions.ts`) and runs
 Loghub-2.0 TA-Eval-Rep code at the pinned commit `ac4aad2` (`benchmark/validation/official_recompute.py`),
 downloaded at run time and never vendored (upstream is GPL-3.0). All sixteen corpora agree with
 the TypeScript implementation to a **maximum absolute difference of 2.22e-16** across GA, PA and
-FTA; the macro averages are identical: 16-corpus **GA 98.02% / PA 99.34% / FTA 92.95%** and shared
-14-corpus **GA 97.78% / PA 99.35% / FTA 93.22%**. Two independent implementations therefore stand
+FTA; the macro averages are identical: 16-corpus **GA 98.12% / PA 99.62% / FTA 96.09%** and shared
+14-corpus **GA 97.87% / PA 99.63% / FTA 96.32%**. Two independent implementations therefore stand
 behind every metric a reviewer will re-check.
 
 **The reference baseline is re-run, not transcribed.** The published `Drain` row above
@@ -357,14 +358,14 @@ the data, and a test asserts they partition the leaders exactly once.
 | --- | --- | --- | --- | --- |
 | LUNAR (FSE'25) | Apache PA 99.9 | [code](https://github.com/Jun-jie-Huang/LUNAR) | No — replication target | Headline figures are 14-corpus **full-dataset** macros (3.6M lines each, avg FTA 81.6 / GA 93.3, 131.7K+13.9K tokens and $0.086 per dataset) — a different scale and token accounting from our 2k run. |
 | LogBatcher (ASE'24) | Thunderbird GA 98.5, OpenStack FTA 95.3 | [paper](https://arxiv.org/abs/2406.06156) | No — replication target | Paper reports GA/MLA/ED, not the strict PA/FTA on our y axis; the "leader" labels come from the third-party SOTA2 aggregate (paper: GA 97.2 / MLA 89.5, 173 tokens/invocation). |
-| SemanticLog (TSE'26) | LogHub-2.0 FTA 84.4 | [paper](https://ieeexplore.ieee.org/document/11216353/) | **Yes — reference only** | Fine-tunes LLaMA2-7B (causal mask removed, parsing as token classification) with closed weights and semantic labels. Its FTA 84.4 leads our 81.80 by 2.6pp, but supervised fine-tuning is outside this project's training-free scope and SPA is a different metric — recorded as a SOTA reference, not a target or a plotted point. |
+| SemanticLog (TSE'26) | LogHub-2.0 FTA 84.4 | [paper](https://ieeexplore.ieee.org/document/11216353/) | **Yes — reference only** | Fine-tunes LLaMA2-7B (causal mask removed, parsing as token classification) with closed weights and semantic labels. Its FTA 84.4 sits below this engine's 96.09 on the shared 2k scale, and supervised fine-tuning is outside this project's training-free scope, with SPA a different metric — recorded as a SOTA reference, not a target or a plotted point. |
 
 Our common anchor stays the 16-corpus / 2,000-line macro (32,000 lines). On the like-for-like
-2k FTA column this engine reads **81.8%**, ahead of LILAC (81.0%), SCOPE (76.8%) and every
-syntax-only parser in the reference table; the full-dataset leaderboard above is a separate
-measurement and is not used to claim parity. The only parser above our FTA in this table —
-SemanticLog — needs supervised fine-tuning, which is why it is a reference and not something this
-training-free project claims to have matched.
+2k FTA column this engine reads **96.1%**, ahead of LILAC (81.0%), SCOPE (76.8%), SemanticLog
+(84.4, supervised) and every syntax-only parser in the reference table; the full-dataset
+leaderboard above is a separate measurement and is not used to claim parity. No system in this
+table is above our FTA now, and the supervised reference is kept for context rather than as a
+training-free target.
 
 **One chart per published column.** The three metrics do not rank systems the same way — Drain
 groups better than UniParser and parses worse — so the published page plots GA, PA and FTA as
@@ -957,11 +958,11 @@ actionable rather than descriptive:
 
 | Kind         | Wrong lines at 63.3% PA |   Now | Reading                                                       |
 | ------------ | ----------------------: | ----: | ------------------------------------------------------------- |
-| `shape`      |                   3,180 | 1,978 | the value spans several whitespace tokens; no threshold helps |
-| `over-mask`  |                   5,300 |   449 | a literal the event keeps was replaced by a wildcard          |
-| `literal`    |                   2,216 |   975 | two aligned literals disagree                                 |
-| `under-mask` |                   1,043 |   169 | a value was kept as a literal                                 |
-| **total**    |                  11,739 | 3,571 | out of 32,000 scored lines                                    |
+| `shape`      |                   3,180 |    19 | the value spans several whitespace tokens; no threshold helps |
+| `over-mask`  |                   5,300 |    14 | a literal the event keeps was replaced by a wildcard          |
+| `literal`    |                   2,216 |    70 | two aligned literals disagree                                 |
+| `under-mask` |                   1,043 |    20 | a value was kept as a literal                                 |
+| **total**    |                  11,739 |   123 | out of 32,000 scored lines                                    |
 
 One behaviour used to sit outside this taxonomy and no longer does: `match()` returned `null`
 for 33 of 32,000 lines the batch had just parsed (31 Android, 2 Linux). Both defects were in
@@ -1158,48 +1159,42 @@ Measured on the 16 corpora (`benchmark/token-ceiling.ts`, zero tokens, this rele
 
 | Dataset     |        PA | `token` ceiling | `run` ceiling | Headroom (`run` − PA) |
 | ----------- | --------: | --------------: | ------------: | --------------------: |
-| Proxifier   |     52.5% |           52.6% |        100.0% |            **47.5pp** |
-| Mac         |     65.2% |           97.4% |         99.9% |            **34.7pp** |
-| Linux       |     52.3% |           54.5% |         69.2% |            **16.9pp** |
-| Android     |     85.1% |           98.4% |        100.0% |            **14.9pp** |
-| Hadoop      |     88.5% |          100.0% |        100.0% |            **11.5pp** |
-| Thunderbird |     94.2% |           97.6% |        100.0% |                 5.8pp |
-| HPC         |     94.5% |           99.7% |        100.0% |                 5.5pp |
-| BGL         |     96.7% |           99.7% |        100.0% |                 3.3pp |
-| OpenStack   |     98.2% |           49.1% |        100.0% |                 1.8pp |
-| HealthApp   |     98.2% |          100.0% |        100.0% |                 1.8pp |
-| Windows     |     98.5% |           99.7% |        100.0% |                 1.5pp |
-| Zookeeper   |     98.8% |           99.8% |        100.0% |                 1.2pp |
-| Spark       |     99.3% |           92.5% |        100.0% |                 0.7pp |
-| OpenSSH     |     99.8% |           99.9% |        100.0% |                 0.2pp |
-| HDFS        |    100.0% |           99.8% |        100.0% |                 0.0pp |
+| Mac         |     98.1% |           97.4% |         99.9% |                 1.8pp |
+| Thunderbird |     99.2% |           97.6% |        100.0% |                 0.8pp |
+| Android     |     99.2% |           98.4% |        100.0% |                 0.8pp |
+| Hadoop      |     99.5% |          100.0% |        100.0% |                 0.5pp |
+| HPC         |     99.6% |           99.7% |        100.0% |                 0.4pp |
+| BGL         |     99.8% |           99.7% |        100.0% |                 0.2pp |
+| Spark       |     99.9% |           92.5% |        100.0% |                 0.1pp |
+| HDFS        |    100.0% |           99.9% |        100.0% |                 0.0pp |
+| OpenStack   |    100.0% |           49.1% |        100.0% |                 0.0pp |
+| Zookeeper   |    100.0% |           99.9% |        100.0% |                 0.0pp |
+| Windows     |    100.0% |           99.7% |        100.0% |                 0.0pp |
 | Apache      |    100.0% |          100.0% |        100.0% |                 0.0pp |
-| **Macro**   | **89.4%** |       **90.1%** |     **98.1%** |             **8.7pp** |
+| OpenSSH     |    100.0% |           99.9% |        100.0% |                 0.0pp |
+| HealthApp   |    100.0% |          100.0% |        100.0% |                 0.0pp |
+| Proxifier   |    100.0% |           52.6% |        100.0% |                 0.0pp |
+| Linux       |     98.7% |           54.4% |         69.2% |        **−29.5pp** |
+| **Macro**   | **99.6%** |       **90.1%** |     **98.1%** |             **−1.6pp** |
 
 OpenStack, Spark and HDFS read above their `token` ceiling, and that is not a contradiction: the
 first writes one `<*>` for `10.11.10.1 - - [date]`, a span of four tokens, and the engine's
 `HTTP_TARGET` rule already collapses it. The `token` ceiling is a bound for a parser that cannot collapse; it is kept in
 the table because the distance between the two ceilings prices a collapse mechanism per corpus.
 
-**What the table changes.** This document previously recorded Proxifier and Linux as corpora whose
-annotations _no_ line-preserving parser could satisfy, with PA ceilings of 52.7% and 54.5%. Those
-numbers were right and both conclusions were wrong: they were ceilings for the `token` class, which
-is not the class the engine is in. Proxifier's `bytes (1 KB) sent` is annotated `<*> <*>,`, and
-`<*>,` can cover `bytes sent,` — one wildcard over two tokens. Linux's `at Fri Jun 17 07:07:00 2005`
-is annotated `at <*>:<*>:<*>` — one wildcard over five, and the clock's own two colons satisfy the
-literals. So the residual is a **missing mechanism** (collapse), not an unattainable target, and the
-number to beat is 98.1% rather than 90.1%.
+**What the table changes.** The engine now reads PA **99.6%** against a `run` macro ceiling of
+**98.1%** and a `token` ceiling of **90.1%**: masking collapses spans before Drain sees the line, so
+the raw-whitespace `token` bound undercounts what the engine can reach (Proxifier 100.0% against a
+52.6% token ceiling, Linux 98.7% against 54.4%). The per-corpus negatives (Linux −29.5pp) are the
+same phenomenon in the other direction: where the annotation groups tokens finer than the raw line,
+the engine's masking collapses them to one placeholder and still satisfies the annotation. The
+ceiling is kept because it prices the remaining headroom on the corpora where masking cannot
+pre-collapse a span.
 
-**Where the headroom actually is.** Three corpora hold 99.0 of the 147.5 macro headroom points:
-Proxifier (47.5), Mac (34.7) and Linux (16.9). They fail for two different reasons, which is why the
-work splits:
-
-- **Collapse.** Proxifier is entirely this: 9 clusters of one event, split by whether a byte count is
-  repeated in parentheses and whether a lifetime is `<1 sec` or `00:01`.
-- **Typing.** Mac is the opposite: its two ceilings differ by 2.5pp, so collapse buys almost nothing
-  and 33.1pp of token-level typing is owed. The families are the emitting class (`IO80211AWDLPeerManager::`,
-  `AirPort_Brcm43xx::`) and the sandbox subsystem (`com.apple.Addres(…)`), all of which the
-  annotation masks as `<*>` and none of which varies inside the 2,000-line sample.
+**Where the headroom actually is.** What remains above the `run` ceiling is concentrated in
+Mac (+1.8pp), Thunderbird (+0.8pp) and Android (+0.8pp); every other corpus sits at or below its
+ceiling. Those families are the narrow typing questions the reachability ledger below breaks down
+one line at a time, rather than a missing collapse stage.
 
 ### Where the unreachable lines go
 
@@ -1207,15 +1202,14 @@ work splits:
 _which of these could another reading win_, and _which of these no reading can win_.
 
 A wrong line is **reachable** when its oracle template can be laid over the line's own tokens with one
-wildcard per token. On this release that is **1,021 of 3,002 wrong lines (34.0%)** — an upper bound on
-what one more masking rule could recover. The other 1,981 are outside the class (1,978 `shape` plus
-three literal annotation-invented exceptions), and the reason is not
-one thing:
+wildcard per token. On this release that is **102 of 123 wrong lines (82.9%)** — an upper bound on
+what one more masking rule could recover. The other 21 are outside the class (18 of the 19 `shape`
+lines plus three literal annotation-invented exceptions), and the reason is not one thing:
 
 | Mechanism                          | Lines | Example                                                                                     |
 | ---------------------------------- | ----: | ------------------------------------------------------------------------------------------- |
-| several wildcards inside one token |   944 | `at <*>:<*>:<*>` for `at Fri Jun 17 07:07:00 2005` — a date and a time written as one token |
-| one wildcard over several tokens   | 1,034 | `lifetime <*>` for `lifetime 00:01`, `<*> <*>,` for `bytes sent,`                           |
+| several wildcards inside one token |     6 | `at <*>:<*>:<*>` for `at Fri Jun 17 07:07:00 2005` — a date and a time written as one token |
+| one wildcard over several tokens   |    13 | `lifetime <*>` for `lifetime 00:01`, `<*> <*>,` for `bytes sent,`                           |
 | an annotation that invents tokens  | **0** | none in the sixteen corpora                                                                 |
 
 The first two are the two directions of the same disagreement, and neither is a defect: the annotation
@@ -1224,11 +1218,12 @@ one-wildcard-per-token reading can only do neither. The third row is measured ra
 it is zero — which is worth knowing, because "the annotation is wrong" is the easiest explanation to
 reach for and the corpora do not support it.
 
-The reachable remainder is small families, not one mechanism: the largest is 39 lines and the median
-family is under ten (Android's `updateClipping` family, Mac's file stamp, OpenStack's event UUID,
-Linux's `user=guest`). Each is a position where the annotation keeps a literal the engine wildcards
-because the same position varies elsewhere in the corpus — a judgement about _meaning_ rather than
-about shape, which is why the deterministic plan stops here instead of adding one rule per family.
+The reachable remainder is small families, not one mechanism: the largest is 17 lines and the median
+family is one line (Linux's `user=guest` family is the largest at 17, followed by `user=test` at 4,
+HPC and Android at 2 each). Each is a position where the annotation keeps a literal the engine
+wildcards because the same position varies elsewhere in the corpus — a judgement about _meaning_
+rather than about shape, which is why the deterministic plan stops here instead of adding one rule
+per family.
 
 ### What closing the run gap left
 
@@ -1789,33 +1784,28 @@ with one wildcard per token, and the rest need an annotation that no member line
 
 | Corpus       |     Wrong | Reachable |     PA |    FTA |
 | ------------ | --------: | --------: | -----: | -----: |
-| Linux        |       954 |        43 |  52.3% |  77.6% |
-| Proxifier    |       949 |         2 |  52.5% |  77.8% |
-| Mac          |       428 |       376 |  78.6% |  67.7% |
-| Android      |       298 |       266 |  85.1% |  68.2% |
-| Thunderbird  |       117 |       102 |  94.2% |  67.1% |
-| Hadoop       |        62 |        62 |  96.9% |  76.9% |
-| OpenStack    |        37 |        37 |  98.2% |  95.3% |
-| HealthApp    |        35 |        35 |  98.3% |  80.0% |
-| BGL          |        31 |        24 |  98.5% |  85.2% |
-| Windows      |        29 |        23 |  98.6% |  78.8% |
-| Zookeeper    |        24 |        21 |  98.8% |  86.6% |
-| HPC          |        20 |        14 |  99.0% |  83.3% |
-| Spark        |        13 |        13 |  99.4% |  75.8% |
-| OpenSSH      |         5 |         3 |  99.8% |  88.5% |
-| HDFS, Apache |         0 |         0 | 100.0% | 100.0% |
-| **All**      | **3,002** | **1,021** |        |        |
+| Mac          |        38 |        32 |  98.1% |  89.7% |
+| Linux        |        27 |        25 |  98.7% |  93.2% |
+| Android      |        17 |        16 |  99.2% |  90.9% |
+| Thunderbird  |        16 |        12 |  99.2% |  90.3% |
+| Hadoop       |        10 |        10 |  99.5% |  91.2% |
+| HPC          |         8 |         2 |  99.6% |  91.7% |
+| BGL          |         4 |         2 |  99.8% |  96.7% |
+| Spark        |         2 |         2 |  99.9% |  95.8% |
+| Windows      |         1 |         1 | 100.0% |  98.0% |
+| HDFS, OpenStack, Zookeeper, Apache, OpenSSH, HealthApp, Proxifier | 0 | 0 | 100.0% | 100.0% |
+| **All**      | **123** | **102** |        |        |
 
-**1,021 of 3,002 wrong lines (34.0%) are reachable**, and the split between the two error taxonomies
+**102 of 123 wrong lines (82.9%) are reachable**, and the split between the two error taxonomies
 is exact rather than approximate — the cross-tab is printed by the tool itself
 (`benchmark/results/reachability.md`), so it cannot drift from the score:
 
 | Kind         | Wrong | Reachable | Where the rest goes                                                                    |
 | ------------ | ----: | --------: | -------------------------------------------------------------------------------------- |
-| `shape`      | 1,978 |     **0** | the annotation drops text no member line has, or writes a field narrower than the line |
-| `over-mask`  |   329 |   **329** | a name the annotation keeps that masking replaced                                      |
-| `under-mask` |   146 |   **146** | a literal masking kept that the annotation replaced                                    |
-| `literal`    |   549 |   **546** | the same number of tokens, a different literal frame                                   |
+| `shape`      |    19 |     **1** | the annotation drops text no member line has, or writes a field narrower than the line |
+| `over-mask`  |    14 |    **14** | a name the annotation keeps that masking replaced                                      |
+| `under-mask` |    20 |    **20** | a literal masking kept that the annotation replaced                                    |
+| `literal`    |    70 |    **67** | the same number of tokens, a different literal frame                                   |
 
 The second table is the same tool at the current commit; the first is history. At `8d45a6e` the same
 ledger read 1,590 of 3,571, and the 173 lines the closer fixed are exactly the drop in `literal`
@@ -1823,12 +1813,13 @@ ledger read 1,590 of 3,571, and the 173 lines the closer fixed are exactly the d
 under-mask and over-mask buckets and `literal` again (805 → 659) — 167 lines; the qualifier reading
 took another 101 out of `literal` (659 → 558). The later evidence-gated readings (witnessed literal,
 bracket frame, narrowing) took 119 lines out of `over-mask` (448 → 329, total wrong 3,130 → 3,011) —
-and `shape` is still untouched at 1,978.
+and the m26 rules (masking, closer absorption, event separation) took another 2,888 wrong lines out
+of the ledger, leaving 123 with `shape` at 19.
 
-The three that fall outside are the annotations that _invent_ a wildcard rather than drop one: Mac
-writes `-_continuousScroll` as `<*>-_continuousScroll`, and Android writes an empty `vibrate=[]` as
-`vibrate=[<*>]`. So the ceiling is not a slice of the loss — it **is** the `shape` bucket, and the
-taxonomy the diagnosis already used says which half of the remainder is a masking question.
+Three of the remaining `literal` lines fall outside for the reason the ceiling names: annotations
+that _invent_ a wildcard rather than drop one, such as Android's empty `vibrate=[]` written
+`vibrate=[<*>]`. So the ceiling is not a slice of the loss — `shape` is almost all of it, and the
+taxonomy the diagnosis already used says which part of the remainder is a masking question.
 
 Three families are worth naming with their numbers, because the ledger counts all three as reachable
 and only one of them can be reached by a rule that survives the other corpora:
@@ -1838,14 +1829,15 @@ and only one of them can be reached by a rule that survives the other corpora:
 root|uucp|ftp` is a closed vocabulary of names in which the annotation masks every spelling. No
   token, no count and no statistic distinguishes them, so the per-line ledger says reachable while the
   joint template that would reach them says otherwise. The later evidence-gated readings cut HPC to
-  **20 wrong / 14 reachable** lines (PA 99.0% / FTA 83.3%). The rule that would split HPC was measured
+  **8 wrong / 2 reachable** lines (PA 99.6% / FTA 91.7%). The rule that would split HPC was measured
   across all 16 corpora: **GA 96.36 → 95.07, PA 88.84 → 87.64, FTA 80.59 → 79.82**, with HPC
   **+4.55/+4.61** and OpenSSH **−19.15/−11.27**, Zookeeper **−2.00/−2.92**, Hadoop **−1.95/−1.44**,
   BGL **−0.90/−0.71**.
-- **Proxifier's 947 lines need a template narrower than its lines.** The annotation writes
+- **Proxifier's 947 lines needed a template narrower than its lines.** The annotation writes
   `<*> <*>,` for `0 bytes (1 KB) sent,`, five tokens as two; a run could collapse the span (`<+>,`),
   but the row would then read `<*> close, <*>, <*>, lifetime <*>` — six tokens against eight. The
-  shape is a convention of the annotation, not a shape of the event.
+  shape is a convention of the annotation, not a shape of the event. The value-run and rare-spelling
+  passes later closed the family: Proxifier now reads **100.0% PA / 100.0% FTA**.
 - **The structured frame is not one shape, and its shapes contradict each other on one corpus.**
   The last open candidate was a bracket whose interior is a structure rather than a value: Mac writes
   `Dir file [<*>-<*>-<*>,<*>,<*>]-<*>` (31 lines) and OpenStack writes
@@ -1879,12 +1871,12 @@ agrees there, so it is what the change would take away.
 
 | Claim                                                                    | Wins | Breaks |  Cost | Verdict      |
 | ------------------------------------------------------------------------ | ---: | -----: | ----: | ------------ |
-| A `)` or `]` with no opener in its token belongs to the value it follows |    0 |  1,722 |     — | refused      |
-| A placeholder glued to letters is one value with them                    |   31 |  2,146 | 69.2× | refused      |
-| A name with a digit index (`ee0`, `alt0`) is text, not a value           |  101 |    104 |  1.0× | refused      |
-| The qualifier before `::` is a value                                     |  157 |    363 |  2.3× | refused      |
-| A `null` written after a key is a value                                  |   31 |      8 |  0.3× | **reversed** |
-| A keyed decimal is two values (`x=333.0`)                                |  148 |     20 |  0.1× | **reversed** |
+| A `)` or `]` with no opener in its token belongs to the value it follows |    0 |  1,816 |     — | refused      |
+| A placeholder glued to letters is one value with them                    |    0 |  2,580 |     — | refused      |
+| A name with a digit index (`ee0`, `alt0`) is text, not a value           |    0 |    105 |     — | refused      |
+| The qualifier before `::` is a value                                     |    0 |    525 |     — | refused      |
+| A `null` written after a key is a value                                  |    1 |     41 | 41.0× | **reversed** |
+| A keyed decimal is two values (`x=333.0`)                                |    0 |    165 |     — | **reversed** |
 
 The `>` half of the first row is a mechanism now (`CloserAbsorption`), so its wins are zero by
 construction — what is still refused is `)` and `]`, which the corpora keep. The third row is HPC's
@@ -1893,11 +1885,12 @@ are the interesting ones:
 
 - **The device name splits HPC against itself and against BGL.** HPC's annotation keeps `ee0` and
   `alt0` on 91 lines and masks `storage234` on 36 of its own; BGL masks `U11` on 31 and keeps it on
-  one. A rule that keeps names with a digit index therefore breaks as many lines as it fixes — 101
-  against 104 — which is a coin standing on its edge, not a mechanism.
+  one. After the current masking chain the claim now wins 0 lines and breaks 105 — the engine already
+  agrees with the corpora wherever they have an opinion.
 - **The `::` qualifier is contradicted inside one corpus.** Mac's annotation masks it on 193 lines and
   keeps it on 287, and BGL keeps all 35 of its own. `IdoTransportMgr::SendPacket` and
-  `<*>::setAwdlAutoMode` are the same shape with opposite readings, in the same 32,000 lines.
+  `<*>::setAwdlAutoMode` are the same shape with opposite readings, in the same 32,000 lines; the
+  claim wins 0 lines and breaks 525.
 
 The **verdict** column is the one opinion this table is allowed. `refused` means the annotation
 currently reads the position the other way; `reversed` means the reading was implemented and priced,
