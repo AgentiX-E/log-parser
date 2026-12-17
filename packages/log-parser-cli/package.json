@@ -40,5 +40,8 @@
   },
   "bin": {
     "log-parser": "./dist/bin.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
   }
 }

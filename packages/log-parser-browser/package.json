@@ -2,7 +2,7 @@
   "name": "@agentix-e/log-parser-browser",
   "version": "1.1.0",
   "license": "MIT",
-  "description": "Browser I/O adapters for the log-parser framework — FileReader, Drag & Drop, IndexedDB persistence, Web Workers, and ReadableStream.",
+  "description": "Browser I/O adapters for the log-parser framework \u2014 FileReader, Drag & Drop, IndexedDB persistence, Web Workers, and ReadableStream.",
   "type": "module",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -39,5 +39,8 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/AgentiX-E/log-parser.git"
+  },
+  "engines": {
+    "node": ">=22.0.0"
   }
 }

@@ -2,7 +2,7 @@
   "name": "@agentix-e/log-parser-node",
   "version": "1.1.0",
   "license": "MIT",
-  "description": "Node.js I/O adapters for the log-parser framework — filesystem and stdin streaming, and persistence providers.",
+  "description": "Node.js I/O adapters for the log-parser framework \u2014 filesystem and stdin streaming, and persistence providers.",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -37,5 +37,8 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/AgentiX-E/log-parser.git"
+  },
+  "engines": {
+    "node": ">=22.0.0"
   }
 }

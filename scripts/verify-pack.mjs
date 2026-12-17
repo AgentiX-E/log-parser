@@ -157,6 +157,14 @@ for (const name of PACKAGES) {
     `${name}: packed version is ${packedManifest.version}`,
   );
 
+  // The READMEs promise Node 22+, so the manifest must say so: without an
+  // `engines` field npm installs the package on a runtime it cannot execute.
+  const rootManifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  check(
+    packedManifest.engines?.node === rootManifest.engines?.node,
+    `${name}: engines.node is ${packedManifest.engines?.node ?? 'missing'}, root declares ${rootManifest.engines?.node}`,
+  );
+
   // 1. A path the manifest promises and the package does not contain is a
   // claim npm silently drops: `files: ["CHANGELOG.md"]` shipped no changelog
   // for as long as the entry existed, and nothing failed.

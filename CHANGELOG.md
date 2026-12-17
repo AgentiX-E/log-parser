@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed — published packages did not declare the Node.js runtime they require
+
+- **All seven package manifests now declare `engines.node: ">=22.0.0"`.** The READMEs and
+  launch documentation promise Node 22+, but only the private root manifest carried the field,
+  so npm installed the packages on older runtimes without warning and the binary ran until a
+  Node 22 API failed. `scripts/verify-pack.mjs` now asserts every packed manifest matches the
+  root `engines.node` so a new package cannot omit it.
+
 ### Fixed — the release workflow published unresolvable workspace dependencies to a mirror
 
 - **`npm publish` in `release.yml` did not rewrite `workspace:` protocols.** The workflow changed

@@ -44,5 +44,8 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/AgentiX-E/log-parser.git"
+  },
+  "engines": {
+    "node": ">=22.0.0"
   }
 }
