@@ -293,3 +293,30 @@ describe('VarianceLedger serialization', () => {
     ).not.toBeNull();
   });
 });
+
+describe('variance ledger — capped value lists', () => {
+  it('widens a divergent placeholder name even when only one spelling is kept', () => {
+    const template = ['connect', 'port:<NUM>'];
+    const members = [
+      ['connect', 'port:<NUM>'],
+      ['connect', 'port:<IP>'],
+      ['connect', 'port:<IP>'],
+    ];
+
+    expect(divergences(template, members, { quorum: 2, maxValues: 1 })).toEqual([
+      { position: 1, token: 'port:<*>', literal: false, values: [] },
+    ]);
+  });
+
+  it('widens a divergent literal when only one spelling is kept', () => {
+    const template = ['stored', 'MB'];
+    const members = [
+      ['stored', 'MB'],
+      ['stored', 'GB'],
+      ['stored', 'GB'],
+    ];
+
+    const [divergence] = divergences(template, members, { quorum: 2, maxValues: 1 });
+    expect(divergence).toMatchObject({ position: 1, token: '<*>', literal: true });
+  });
+});

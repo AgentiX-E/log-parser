@@ -226,6 +226,10 @@ describe('TimeWindowAggregator — guards', () => {
     [{ windowMs: 1000, allowedLatenessMs: -1 }],
     [{ windowMs: 1000, maxEventTypesPerWindow: 0 }],
     [{ windowMs: 1000, maxSamplesPerBucket: -1 }],
+    [{ windowMs: 1000, maxEventTypesPerWindow: Number.NaN }],
+    [{ windowMs: 1000, maxSamplesPerBucket: Number.NaN }],
+    [{ windowMs: 1000, maxEventTypesPerWindow: 1.5 }],
+    [{ windowMs: 1000, maxSamplesPerBucket: 1.5 }],
   ])('rejects an invalid configuration %j', (config) => {
     expect(() => new TimeWindowAggregator(config as never)).toThrow(RangeError);
   });

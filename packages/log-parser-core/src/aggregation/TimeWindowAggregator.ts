@@ -109,11 +109,11 @@ export class TimeWindowAggregator {
     this.maxEventTypes = config.maxEventTypesPerWindow ?? DEFAULT_MAX_EVENT_TYPES;
     this.maxSamples = config.maxSamplesPerBucket ?? DEFAULT_MAX_SAMPLES;
 
-    if (this.maxEventTypes <= 0) {
-      throw new RangeError('Aggregation maxEventTypesPerWindow must be positive');
+    if (!Number.isInteger(this.maxEventTypes) || this.maxEventTypes <= 0) {
+      throw new RangeError('Aggregation maxEventTypesPerWindow must be a positive integer');
     }
-    if (this.maxSamples < 0) {
-      throw new RangeError('Aggregation maxSamplesPerBucket must be non-negative');
+    if (!Number.isInteger(this.maxSamples) || this.maxSamples < 0) {
+      throw new RangeError('Aggregation maxSamplesPerBucket must be a non-negative integer');
     }
 
     const emptyWindows = config.emptyWindows ?? 'emit';

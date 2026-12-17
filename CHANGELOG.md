@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+### Fixed — variance evidence survives a one-spelling cap
+
+- **`VarianceLedger` with `maxValues: 1` dropped the dissenting spelling and settled unchanged.**
+  A new column stored `[expected, seen].slice(0, maxValues)`, so with a cap of one only the
+  template's own spelling survived; `mergeNames()` then saw unanimous agreement and returned the
+  template token unchanged among the settled divergences, so adopting it deleted the column and the
+  divergence could never widen the template. A one-spelling cap now keeps the dissent. Regression
+  tests cover a divergent placeholder name and a divergent literal under `maxValues: 1`
+  (`tests/pipeline/literalVariance.test.ts`, +2 tests).
+
+### Fixed — non-finite aggregation limits are rejected instead of disabling the bound
+
+- **`TimeWindowAggregator` accepted `NaN` or fractional `maxEventTypesPerWindow` /
+  `maxSamplesPerBucket`.** The guards were `<= 0` / `< 0`, which `NaN` and `1.5` pass, so a
+  misconfigured ceiling disabled the event-type overflow guard and sample cap (counts compared with
+  `NaN` are always false). Both options must now be integers with the documented sign. The anomaly
+  detector likewise rejected non-finite `spikeThreshold` / `dropThreshold` (which made every
+  comparison false and the detector never fire) and now requires an integer `minCount`.
+  Regression tests cover the rejected configurations
+  (`tests/aggregation/TimeWindowAggregator.test.ts`, `tests/aggregation/AnomalyDetector.test.ts`,
+  +5 cases).
+
 ### Fixed — clearing the template registry now clears its retrieval index too
 
 - **`TemplateRegistry.clear()` left every previously registered template in the internal

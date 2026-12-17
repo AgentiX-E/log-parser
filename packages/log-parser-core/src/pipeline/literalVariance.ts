@@ -103,7 +103,7 @@ export function mergeNames(template: string, members: readonly string[]): string
 interface Column {
   /** How many members read this position differently from the template. */
   dissent: number;
-  /** The spellings, template's own first, capped at `maxValues`. */
+  /** The spellings, template's own first (unless capped to one, then the dissent), capped at `maxValues`. */
   readonly values: string[];
 }
 
@@ -145,9 +145,15 @@ export class VarianceLedger {
       // mask. A member that disagrees in shape is a value where the template wrote text.
       const column = this.columns.get(position);
       if (column === undefined) {
+        // With room for only one spelling, keep the dissent: the template's own
+        // spelling is already known, and dropping the only other reading made
+        // `mergeNames` see unanimous agreement and return the template unchanged.
         this.columns.set(position, {
           dissent: 1,
-          values: [expected, seen].slice(0, this.options.maxValues),
+          values:
+            this.options.maxValues === 1
+              ? [seen]
+              : [expected, seen].slice(0, this.options.maxValues),
         });
       } else {
         column.dissent += 1;

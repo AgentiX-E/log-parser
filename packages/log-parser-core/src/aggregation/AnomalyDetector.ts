@@ -109,10 +109,17 @@ export class BaselineAnomalyDetector implements AnomalyHook {
     if (!Number.isInteger(this.warmupWindows) || this.warmupWindows < 1) {
       throw new RangeError('Anomaly detector warmupWindows must be an integer >= 1');
     }
-    if (this.spikeThreshold <= 0 || this.dropThreshold <= 0) {
-      throw new RangeError('Anomaly detector thresholds must be positive');
+    if (
+      !Number.isFinite(this.spikeThreshold) ||
+      this.spikeThreshold <= 0 ||
+      !Number.isFinite(this.dropThreshold) ||
+      this.dropThreshold <= 0
+    ) {
+      throw new RangeError('Anomaly detector thresholds must be positive finite numbers');
     }
-    if (this.minCount < 0) throw new RangeError('Anomaly detector minCount must be non-negative');
+    if (!Number.isInteger(this.minCount) || this.minCount < 0) {
+      throw new RangeError('Anomaly detector minCount must be a non-negative integer');
+    }
     if (!Number.isInteger(this.maxTrackedSignatures) || this.maxTrackedSignatures < 1) {
       throw new RangeError('Anomaly detector maxTrackedSignatures must be an integer >= 1');
     }

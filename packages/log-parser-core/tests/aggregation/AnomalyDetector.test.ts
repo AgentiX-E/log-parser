@@ -107,6 +107,15 @@ describe('BaselineAnomalyDetector', () => {
     expect(() => new BaselineAnomalyDetector({ dropThreshold: -1 })).toThrow(RangeError);
     expect(() => new BaselineAnomalyDetector({ minCount: -1 })).toThrow(RangeError);
   });
+
+  it('rejects non-finite thresholds instead of silently never firing', () => {
+    expect(() => new BaselineAnomalyDetector({ spikeThreshold: Number.NaN })).toThrow(RangeError);
+    expect(() => new BaselineAnomalyDetector({ dropThreshold: Number.POSITIVE_INFINITY })).toThrow(
+      RangeError,
+    );
+    expect(() => new BaselineAnomalyDetector({ minCount: Number.NaN })).toThrow(RangeError);
+    expect(() => new BaselineAnomalyDetector({ minCount: 1.5 })).toThrow(RangeError);
+  });
 });
 
 /** A window at an explicit offset, so a gap between windows can be expressed. */
