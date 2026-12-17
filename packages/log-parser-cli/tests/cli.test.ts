@@ -1,8 +1,20 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createCLI } from '../src/cli.js';
+import { CLI_VERSION, createCLI } from '../src/cli.js';
+import { NodeStreamAdapter } from '@agentix-e/log-parser-node';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+
+const manifest = JSON.parse(
+  fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+) as { version: string };
+
+/** A fake stdin iterator: yields the given lines in order. */
+function fakeStdin(lines: readonly string[]): AsyncIterable<string> {
+  return (async function* () {
+    for (const line of lines) yield line;
+  })();
+}
 
 describe('CLI', () => {
   let tempDir: string;
@@ -28,6 +40,7 @@ describe('CLI', () => {
   afterEach(() => {
     consoleLogSpy.mockRestore();
     exitSpy.mockRestore();
+    vi.restoreAllMocks();
     try {
       fs.rmSync(tempDir, { recursive: true, force: true });
     } catch {
@@ -57,11 +70,11 @@ describe('CLI', () => {
     }).toThrow();
   });
 
-  // version output test
-  it('should output version text', () => {
+  // version output test: the reported version must be the shipped package version
+  it('should report the package version, not a hard-coded one', () => {
     const program = createCLI();
-    const out = program.version();
-    expect(out).toBe('0.1.0');
+    expect(program.version()).toBe(manifest.version);
+    expect(CLI_VERSION).toBe(manifest.version);
   });
 
   // --help shows expected content
@@ -79,13 +92,42 @@ describe('CLI', () => {
     expect(commands).toContain('stats');
   });
 
-  // parse command requires --input
-  it('parse command should require --input option', () => {
+  // omitted input reads stdin, which is what makes `cat file | log-parser parse` work
+  it('parse command reads stdin when --input is omitted', async () => {
+    const stdin = vi
+      .spyOn(NodeStreamAdapter, 'fromStdin')
+      .mockImplementation(() => fakeStdin(['User admin logged in from 192.168.1.1']));
     const program = createCLI();
     program.exitOverride();
-    expect(() => {
-      program.parse(parseArgs('parse'), { from: 'node' });
-    }).toThrow();
+    await program.parseAsync(parseArgs('parse'), { from: 'node' });
+    expect(stdin).toHaveBeenCalled();
+    const output = consoleLogSpy.mock.calls.map((c: readonly unknown[]) => String(c[0]));
+    const parsed = output
+      .filter((line: string) => line.startsWith('{'))
+      .map(
+        (line: string) => JSON.parse(line) as { template: string; logId: string; source: string },
+      );
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]!.template).toContain('<IP>');
+    stdin.mockRestore();
+  });
+
+  it('parse and stats treat - as stdin', async () => {
+    const stdin = vi
+      .spyOn(NodeStreamAdapter, 'fromStdin')
+      .mockImplementation(() => fakeStdin(['Line one', 'Line two']));
+    const program = createCLI();
+    program.exitOverride();
+    await program.parseAsync(parseArgs('parse', '-i', '-'), { from: 'node' });
+    await program.parseAsync(parseArgs('stats', '-i', '-'), { from: 'node' });
+    expect(stdin).toHaveBeenCalledTimes(2);
+    const statCall = consoleLogSpy.mock.calls
+      .map((c: readonly unknown[]) => String(c[0]))
+      .find((line: string) => line.trimStart().startsWith('{') && line.includes('\n'));
+    expect(statCall).toBeDefined();
+    const stats = JSON.parse(statCall as string) as { totalProcessed: number };
+    expect(stats.totalProcessed).toBe(2);
+    stdin.mockRestore();
   });
 
   // parse command with valid input
@@ -189,13 +231,14 @@ describe('CLI', () => {
     expect(parsed).toHaveProperty('templateCount');
   });
 
-  // stats command requires --input
-  it('stats command should require --input option', () => {
+  // stats command with a valid adapter option
+  it('stats command should accept --adapter option', async () => {
     const program = createCLI();
     program.exitOverride();
-    expect(() => {
-      program.parse(parseArgs('stats'), { from: 'node' });
-    }).toThrow();
+    await program.parseAsync(parseArgs('stats', '-i', testFile, '--adapter', 'json'), {
+      from: 'node',
+    });
+    expect(consoleLogSpy).toHaveBeenCalled();
   });
 
   // parse command with empty file

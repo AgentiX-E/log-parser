@@ -1,6 +1,6 @@
 # @agentix-e/log-parser-cli
 
-> Command-line interface for the log-parser framework -- parse logs from files, stdin, or remote sources with Commander.
+> Command-line interface for the log-parser framework -- parse logs from files or stdin with Commander.
 
 [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-cli?color=blue)](https://www.npmjs.com/package/@agentix-e/log-parser-cli)
 [![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/AgentiX-E/log-parser/blob/main/LICENSE)
@@ -55,26 +55,28 @@ log-parser parse -i /var/log/messages -a auto
 ### Pipe from stdin
 
 ```bash
-# Pipe logs from another command
-cat /var/log/syslog | while IFS= read -r line; do
-  echo "$line" | log-parser parse -i /dev/stdin
-done
-
-# Or use the streaming adapter programmatically via NodeStreamAdapter
+# Omit --input (or pass `-i -`) to read lines from standard input
+cat /var/log/syslog | log-parser parse --adapter syslog
+cat app.log | log-parser stats
+log-parser parse -i - < app.log
 ```
 
 ### Show Parsing Statistics
 
 ```bash
-log-parser stats -i /var/log/nginx/access.log
+log-parser stats -i /var/log/nginx/access.log -a apache
 
-# Output:
+# Output (the full PipelineStats object, indented):
 # {
 #   "totalProcessed": 1250000,
+#   "drainHits": 1249970,
+#   "drainMisses": 30,
+#   "cacheHits": 0,
+#   "llmCalls": 0,
+#   "llmTokensConsumed": 0,
 #   "templateCount": 47,
-#   "missCount": 0,
-#   "llmCallCount": 0,
-#   "uptime": 234
+#   "cacheHitRate": 0,
+#   ...
 # }
 ```
 
@@ -91,11 +93,17 @@ log-parser --help
 log-parser parse --help
 
 # Options:
-#   -i, --input <file>     Input log file path (required)
+#   -i, --input <file>     Input log file path (omit or use - for stdin)
+#   -a, --adapter <type>   Log format adapter (syslog, apache, json, auto) (default: "auto")
+
+log-parser stats --help
+
+# Options:
+#   -i, --input <file>     Input log file path (omit or use - for stdin)
 #   -a, --adapter <type>   Log format adapter (syslog, apache, json, auto) (default: "auto")
 
 log-parser --version
-# 0.1.0
+# 1.1.0
 ```
 
 ## Programmatic Usage

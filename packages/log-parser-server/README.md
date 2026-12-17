@@ -56,9 +56,9 @@ FROM node:22-alpine
 WORKDIR /app
 COPY package.json pnpm-lock.yaml ./
 RUN corepack enable && pnpm install --frozen-lockfile --prod
-COPY dist/ ./dist/
+COPY server-entry.mjs ./
 EXPOSE 3000
-CMD ["node", "dist/server-entry.mjs"]
+CMD ["node", "server-entry.mjs"]
 ```
 
 ```typescript
@@ -95,10 +95,14 @@ Parse a single log line or a batch of log lines.
 {
   "results": [
     {
-      "logId": 1,
-      "template": "ERROR Connection refused on port <*>",
-      "source": "drain",
-      "params": { "port": "5432" }
+      "logId": "0",
+      "template": "ERROR Connection refused on port <NUM>",
+      "abstractTemplate": "ERROR Connection refused on port <*>",
+      "templateId": 1,
+      "parameters": [{ "value": "5432", "maskName": "NUM" }],
+      "source": "drain-loose",
+      "traceId": "6f1c2a4e8b3d9a10",
+      "parseDurationMs": 0.12
     }
   ]
 }
@@ -184,16 +188,46 @@ Human-in-the-loop granularity calibration with labeled samples.
 
 Return full pipeline statistics.
 
-**Response (200):**
+**Response (200):** the full `PipelineStats` object, for example:
 ```json
 {
   "totalProcessed": 1250000,
+  "drainHits": 1249970,
+  "drainMisses": 30,
+  "cacheHits": 0,
+  "looseMatches": 0,
+  "llmCalls": 5,
+  "llmTokensConsumed": 1820,
   "templateCount": 47,
-  "missCount": 23,
-  "llmCallCount": 5,
-  "uptime": 43200000
+  "cacheHitRate": 0,
+  "tokensPerThousandLines": 0.001456,
+  "costPerThousandLinesUsd": null,
+  "batches": 1,
+  "providerErrors": 0,
+  "budgetExhausted": 0
 }
 ```
+
+---
+
+### `GET /api/v1/metrics`
+
+The pipeline counters as a JSON object. All nine counters the Prometheus endpoint
+exports are present: `log_parser_logs_total`, `log_parser_drain_hits`,
+`log_parser_drain_misses`, `log_parser_cache_hits`, `log_parser_llm_calls`,
+`log_parser_llm_tokens`, `log_parser_template_count`, `log_parser_cache_hit_rate`
+and `log_parser_tokens_per_thousand_lines`.
+
+---
+
+### `GET /metrics`
+
+The same counters in Prometheus text exposition format (`text/plain; version=0.0.4`),
+for a Prometheus scrape. Counters carry the `_total` suffix
+(`log_parser_logs_total`, `log_parser_drain_hits_total`, ...); gauges do not
+(`log_parser_templates`, `log_parser_cache_hit_rate`,
+`log_parser_tokens_per_thousand_lines`). Non-finite values are omitted rather than
+emitted as `NaN`.
 
 ---
 
@@ -203,7 +237,7 @@ Health check endpoint.
 
 **Response (200):**
 ```json
-{ "status": "ok", "uptime": 43200000, "version": "0.1.0" }
+{ "status": "ok", "uptime": 43200000, "version": "1.1.0" }
 ```
 
 ## API Reference

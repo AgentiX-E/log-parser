@@ -205,7 +205,7 @@ console.log(result.needsRetuning); // true if PTA dropped >5%
 | ------------------------------- | -------------------------------------------------------------------- |
 | `@agentix-e/log-parser-llm`     | OpenAI-compatible LLM provider (Ollama, OpenAI, DeepSeek, Anthropic) |
 | `@agentix-e/log-parser-webllm`  | Browser-local LLM via WebGPU (zero server, zero API key)             |
-| `@agentix-e/log-parser-node`    | Node.js filesystem streaming, stdin, and cluster parallelism         |
+| `@agentix-e/log-parser-node`    | Node.js filesystem streaming, stdin, and persistence providers       |
 | `@agentix-e/log-parser-browser` | Browser FileReader, Drag & Drop, IndexedDB, Web Workers              |
 | `@agentix-e/log-parser-server`  | Fastify REST API server with OpenTelemetry                           |
 | `@agentix-e/log-parser-cli`     | Commander CLI for parsing logs from files and stdin                  |

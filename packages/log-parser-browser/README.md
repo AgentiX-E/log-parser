@@ -69,8 +69,8 @@ const adapter = await BrowserFileAdapter.fromFetch(
 const pipeline = new LogParserPipeline({ adapter: new ApacheAdapter() });
 
 adapter.getLines().forEach((line) => {
-  const content = pipeline.config.adapter.extractContent(line);
-  const result = pipeline.parse(content);
+  // The pipeline extracts the payload through its configured adapter; pass the raw line.
+  const result = pipeline.parse(line);
   console.log(result.template);
 });
 ```

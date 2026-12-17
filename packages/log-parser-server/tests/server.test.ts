@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import { readFile } from 'node:fs/promises';
 import type { FastifyInstance } from 'fastify';
 import { LogParserPipeline } from '@agentix-e/log-parser-core';
 import { createServer } from '../src/server.js';
@@ -232,12 +233,15 @@ describe('Log Parser Server', () => {
   });
 
   // GET /api/v1/health — version
-  it('GET /api/v1/health should show correct version', async () => {
+  it('GET /api/v1/health should report the shipped package version', async () => {
     const fastify = await initServer();
     const res = await fastify.inject({ method: 'GET', url: '/api/v1/health' });
 
     const body = JSON.parse(res.body) as { version: string };
-    expect(body.version).toBe('0.1.0');
+    const manifest = JSON.parse(
+      await readFile(new URL('../package.json', import.meta.url), 'utf8'),
+    ) as { version: string };
+    expect(body.version).toBe(manifest.version);
   });
 
   // GET /api/v1/health — positive uptime
@@ -453,10 +457,26 @@ describe('Log Parser Server', () => {
     });
     const res = await fastify.inject({ method: 'GET', url: '/api/v1/metrics' });
     expect(res.statusCode).toBe(200);
-    const body = JSON.parse(res.body);
+    const body = JSON.parse(res.body) as Record<string, number>;
     expect(body).toHaveProperty('log_parser_logs_total');
     expect(body.log_parser_logs_total).toBeGreaterThan(0);
     expect(body).toHaveProperty('log_parser_template_count');
+    // The JSON snapshot carries every counter the scrape exports, not a subset:
+    // a dashboard reading only JSON should not silently miss cache hits or tokens.
+    for (const key of [
+      'log_parser_logs_total',
+      'log_parser_drain_hits',
+      'log_parser_drain_misses',
+      'log_parser_cache_hits',
+      'log_parser_llm_calls',
+      'log_parser_llm_tokens',
+      'log_parser_template_count',
+      'log_parser_cache_hit_rate',
+      'log_parser_tokens_per_thousand_lines',
+    ]) {
+      expect(body).toHaveProperty(key);
+      expect(typeof body[key]).toBe('number');
+    }
   });
 
   // ── POST /api/v1/parse error edge cases ──

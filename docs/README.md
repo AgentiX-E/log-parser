@@ -10,6 +10,7 @@ windowed counts, with a measured accuracy and a known cost".
 | Parse logs in ten minutes                                                         | [Quickstart](./quickstart.md)                                         | [Configuration](./configuration.md) |
 | Understand what a template is and why grouping and parsing are different problems | [Concepts](./concepts.md)                                             | [Architecture](./architecture.md)   |
 | Add an LLM without losing control of spend                                        | [LLM integration](./llm-integration.md)                               | [Configuration](./configuration.md) |
+| Write your own LLM or embedding provider                                          | [LLM integration § Writing a provider](./llm-integration.md#writing-a-provider) | [`examples/custom-provider.mjs`](../examples/custom-provider.mjs) |
 | Classify severity/category and aggregate counts per window                        | [Classification and aggregation](./classification-and-aggregation.md) | [Concepts](./concepts.md)           |
 | Mine text that is not a log (records, stack frames, request lines)                | [Any repeated line](./generic-text.md)                                | [Configuration](./configuration.md) |
 | Serve the parser over HTTP, or script it from a shell                             | [Serving and scripting](./server-and-cli.md)                          | [Quickstart](./quickstart.md)       |

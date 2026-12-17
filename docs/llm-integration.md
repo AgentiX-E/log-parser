@@ -67,6 +67,12 @@ The pipeline itself does not call it: the probe measured that oracle-selected fa
 
 ## Writing a provider
 
+A complete, runnable example lives in
+[`examples/custom-provider.mjs`](../examples/custom-provider.mjs): a deterministic
+`ILLMProvider` and a hashing `IEmbeddingProvider` with no dependencies, no network and no API
+key, executed by CI on every push. The provider below is the minimal version of that contract.
+
+
 ```ts
 import type { ILLMProvider, LlmTemplateResult } from '@agentix-e/log-parser-core';
 

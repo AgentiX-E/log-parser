@@ -1,8 +1,14 @@
 import Fastify from 'fastify';
 import type { FastifyInstance } from 'fastify';
+import { createRequire } from 'node:module';
 import { LogParserPipeline } from '@agentix-e/log-parser-core';
 import { PROMETHEUS_CONTENT_TYPE, renderPrometheusMetrics } from './metrics.js';
 import { instrumentPipeline } from './telemetry.js';
+
+/** The shipped package version, read once from the manifest next to dist/. */
+const { version: PACKAGE_VERSION } = createRequire(import.meta.url)('../package.json') as {
+  version: string;
+};
 
 // Module-level signal handler state — ensures handlers are registered once
 // across multiple createServer() calls (critical for test suites).
@@ -185,9 +191,12 @@ export async function createServer(config: ServerConfig = {}): Promise<ServerIns
       log_parser_logs_total: stats.totalProcessed,
       log_parser_drain_hits: stats.drainHits,
       log_parser_drain_misses: stats.drainMisses,
+      log_parser_cache_hits: stats.cacheHits,
       log_parser_llm_calls: stats.llmCalls,
+      log_parser_llm_tokens: stats.llmTokensConsumed,
       log_parser_template_count: stats.templateCount,
       log_parser_cache_hit_rate: stats.cacheHitRate,
+      log_parser_tokens_per_thousand_lines: stats.tokensPerThousandLines,
     };
   });
 
@@ -206,7 +215,7 @@ export async function createServer(config: ServerConfig = {}): Promise<ServerIns
     return {
       status: 'ok',
       uptime: Date.now() - startTime,
-      version: '0.1.0',
+      version: PACKAGE_VERSION,
     };
   });
 

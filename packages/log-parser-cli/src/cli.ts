@@ -1,4 +1,5 @@
 import { Command } from 'commander';
+import { createRequire } from 'node:module';
 import {
   LogParserPipeline,
   SyslogAdapter,
@@ -8,6 +9,16 @@ import {
   type LogInputAdapter,
 } from '@agentix-e/log-parser-core';
 import { NodeStreamAdapter } from '@agentix-e/log-parser-node';
+
+/**
+ * The package version, read from the manifest that ships with the build.
+ *
+ * Hard-coding it made `log-parser --version` report `0.1.0` while the package
+ * was published as `1.1.0` — the one number a user checks first to see which
+ * build they have. Reading the manifest keeps the two in step without a release
+ * script remembering to edit a string.
+ */
+const { version } = createRequire(import.meta.url)('../package.json') as { version: string };
 
 /** Resolve an adapter name to an adapter instance. */
 function resolveAdapter(type: string): LogInputAdapter {
@@ -23,25 +34,46 @@ function resolveAdapter(type: string): LogInputAdapter {
   }
 }
 
+/** One pipeline per command, configured with the same adapter the line is read through. */
+function buildPipeline(adapterType: string): LogParserPipeline {
+  return new LogParserPipeline({ adapter: resolveAdapter(adapterType) });
+}
+
+/**
+ * Lines from a file, or from standard input when the path is omitted or `-`.
+ *
+ * The package description and the guide promise pipe workflows; without this
+ * branch `cat app.log | log-parser parse` had nothing to read. Piping is the
+ * normal way a shell passes a file to a one-shot command, so the default is
+ * stdin rather than a required `-i`.
+ */
+async function* inputLines(path: string | undefined): AsyncIterable<string> {
+  if (path === undefined || path === '-') {
+    yield* NodeStreamAdapter.fromStdin();
+    return;
+  }
+  yield* NodeStreamAdapter.fromFile(path);
+}
+
 /**
  * Create the Commander CLI program for log parsing.
  */
 export function createCLI(): Command {
   const program = new Command();
 
-  program.name('log-parser').description('Intelligent log parsing engine').version('0.1.0');
+  program.name('log-parser').description('Intelligent log parsing engine').version(version);
 
   program
     .command('parse')
     .description('Parse log messages')
-    .requiredOption('-i, --input <file>', 'Input log file path')
+    .option('-i, --input <file>', 'Input log file path (omit or use - for stdin)')
     .option('-a, --adapter <type>', 'Log format adapter (syslog, apache, json, auto)', 'auto')
-    .action(async (opts: { input: string; adapter: string }) => {
-      const adapter = resolveAdapter(opts.adapter);
-      const pipeline = new LogParserPipeline({ adapter });
-      for await (const line of NodeStreamAdapter.fromFile(opts.input)) {
-        const content = adapter.extractContent(line);
-        const result = pipeline.parse(content);
+    .action(async (opts: { input?: string; adapter: string }) => {
+      const pipeline = buildPipeline(opts.adapter);
+      for await (const line of inputLines(opts.input)) {
+        // The pipeline owns the configured adapter and extracts the payload once;
+        // extracting it here as well ran the adapter twice on every line.
+        const result = pipeline.parse(line);
         console.log(
           JSON.stringify({
             logId: result.logId,
@@ -55,10 +87,11 @@ export function createCLI(): Command {
   program
     .command('stats')
     .description('Show parsing statistics')
-    .requiredOption('-i, --input <file>', 'Input log file path')
-    .action(async (opts: { input: string }) => {
-      const pipeline = new LogParserPipeline();
-      for await (const line of NodeStreamAdapter.fromFile(opts.input)) {
+    .option('-i, --input <file>', 'Input log file path (omit or use - for stdin)')
+    .option('-a, --adapter <type>', 'Log format adapter (syslog, apache, json, auto)', 'auto')
+    .action(async (opts: { input?: string; adapter: string }) => {
+      const pipeline = buildPipeline(opts.adapter);
+      for await (const line of inputLines(opts.input)) {
         pipeline.parse(line);
       }
       console.log(JSON.stringify(pipeline.stats, null, 2));
@@ -66,3 +99,6 @@ export function createCLI(): Command {
 
   return program;
 }
+
+/** Exported for tests that pin the reported version to the shipped manifest. */
+export const CLI_VERSION = version;

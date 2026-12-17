@@ -1,7 +1,7 @@
 {
   "name": "@agentix-e/log-parser-cli",
   "version": "1.1.0",
-  "description": "Command-line interface for the log-parser framework. Parse logs from files, stdin, or remote sources.",
+  "description": "Command-line interface for the log-parser framework. Parse logs from files or stdin.",
   "type": "module",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",

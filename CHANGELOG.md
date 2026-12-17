@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+### Fixed — reported versions are the shipped package version
+
+- **`log-parser --version` and `GET /api/v1/health` both hard-coded `0.1.0`** while the packages
+  were published as `1.1.0`. Both now read the manifest that ships with the build, and tests assert
+  the reported value equals `package.json` so a release bump cannot drift from the answer again.
+- **`GET /api/v1/metrics` exposed only six of the nine counters** that `/metrics` scrapes: cache
+  hits, LLM tokens and tokens per thousand lines were missing from the JSON snapshot. All nine are
+  now present, and the test enumerates them.
+
+### Added — stdin for the CLI and a runnable custom-provider example
+
+- **The CLI reads standard input** when `-i/--input` is omitted or `-`, so
+  `cat app.log | log-parser parse` and `cat app.log | log-parser stats` work as the package
+  description promised. Both commands accept `--adapter`, and `parse` lets the pipeline extract
+  the payload once instead of running the adapter twice per line.
+- **`examples/custom-provider.mjs`** implements `ILLMProvider` and `IEmbeddingProvider` with zero
+  dependencies and zero network; it runs in `pnpm example` and CI, and the guide links it.
+- **Package READMEs match the shipped API**: node's syslog snippet no longer reaches for the
+  private `pipeline.config`, the claims of cluster-based parallelism and remote CLI sources are
+  gone, and the server/CLI examples show the real `PipelineStats` and `LogParseResult` shapes
+  plus the two metrics endpoints.
+
 ### Fixed — an IP address that ends a sentence is one value
 
 - **`10.100.4.251.` was split into four numbers.** Thunderbird's DHCP lease warning ends with the

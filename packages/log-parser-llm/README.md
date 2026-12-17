@@ -47,9 +47,14 @@ const llm = new OpenAICompatibleProvider({
 
 const pipeline = new LogParserPipeline({ llmProvider: llm });
 
-const result = pipeline.parse('User alice uploaded file report_2025.pdf (2.4MB)');
-console.log(result.template); // "User <*> uploaded file <*> (<*>MB)"
-console.log(result.source);   // "llm"
+// The data plane answers immediately; the model is consulted for groups of lines
+// Drain could not place, after the miss batch is flushed.
+pipeline.parseBatch([
+  'User alice uploaded file report_2025.pdf (2.4MB)',
+  'User bob uploaded file budget.xlsx (18KB)',
+]);
+await pipeline.flush();
+console.log(pipeline.stats.llmCalls);
 ```
 
 ### OpenAI
@@ -118,7 +123,7 @@ const result = await llm.extractTemplate([
 console.log(result.template);   // "Disk usage on <PATH> is <NUM>% (threshold: <NUM>%)"
 console.log(result.variables);  // NER-style annotations with positions and categories
 console.log(result.confidence); // 0.95
-console.log(result.tokens);     // { input: ..., output: ... }
+console.log(result.usage);      // { promptTokens: ..., completionTokens: ... }
 ```
 
 ## Configuration
@@ -131,6 +136,8 @@ console.log(result.tokens);     // { input: ..., output: ... }
 | `model` | `string` | Yes | -- | Model identifier (e.g., `'qwen2.5:7b'`, `'gpt-4o-mini'`) |
 | `apiKey` | `string` | No | -- | API key. Not needed for Ollama. Can also be set via env var. |
 | `baseURL` | `string` | No | Provider default | Override the API endpoint URL |
+| `maxOutputTokens` | `number` | No | Endpoint default | Completion budget per call; set it for a reasoning model so its thinking cannot truncate the JSON answer |
+| `requestTimeoutMs` | `number` | No | `120000` | Timeout for one request in milliseconds; a stalled socket fails instead of hanging the pipeline |
 
 ### Provider defaults
 

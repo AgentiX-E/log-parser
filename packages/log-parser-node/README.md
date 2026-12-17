@@ -1,13 +1,13 @@
 # @agentix-e/log-parser-node
 
-> Node.js I/O adapters for the log-parser framework -- filesystem streaming, stdin, and cluster-based parallelism.
+> Node.js I/O adapters for the log-parser framework -- filesystem streaming, stdin, and persistence providers.
 
 [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-node?color=blue)](https://www.npmjs.com/package/@agentix-e/log-parser-node)
 [![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/AgentiX-E/log-parser/blob/main/LICENSE)
 
 ## Overview
 
-`@agentix-e/log-parser-node` provides Node.js-specific I/O adapters for ingesting log data into the log-parser pipeline. It handles streaming large files line-by-line (without loading them into memory), reading from stdin for pipe workflows, distributing parsing across multiple CPU cores, and persisting pipeline state to disk or memory via providers that implement the core `IPersistenceProvider` contract.
+`@agentix-e/log-parser-node` provides Node.js-specific I/O adapters for ingesting log data into the log-parser pipeline. It streams large files line-by-line (without loading them into memory), reads from stdin for pipe workflows, and persists pipeline state to disk or memory via providers that implement the core `IPersistenceProvider` contract.
 
 Combine with `@agentix-e/log-parser-core` for the parsing engine and `@agentix-e/log-parser-llm` for LLM-enhanced parsing.
 
@@ -60,8 +60,8 @@ import { LogParserPipeline, SyslogAdapter } from '@agentix-e/log-parser-core';
 const pipeline = new LogParserPipeline({ adapter: new SyslogAdapter() });
 
 for await (const line of NodeStreamAdapter.fromFile('/var/log/syslog')) {
-  const content = pipeline.config.adapter.extractContent(line);
-  const result = pipeline.parse(content);
+  // The pipeline extracts the payload through its configured adapter; pass the raw line.
+  const result = pipeline.parse(line);
   console.log(result.template);
 }
 ```
@@ -105,7 +105,7 @@ await processFiles(['/var/log/app1.log', '/var/log/app2.log', '/var/log/app3.log
 - **Streaming** -- uses Node.js `createReadStream` and `readline` under the hood, never buffers the entire file
 - **Line filtering** -- automatically skips blank lines
 - **Encoding** -- defaults to UTF-8, configurable via the underlying stream options
-- **Memory** -- constant memory usage regardless of file size (tested with 10GB+ files)
+- **Memory** -- constant memory usage regardless of file size
 
 ### Persistence Providers
 
