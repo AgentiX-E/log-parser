@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 558" width="860" height="558" role="img" aria-label="Accuracy versus token cost — grouping accuracy (GA)">
+<rect width="860" height="558" fill="#ffffff"/>
+<text x="76" y="32" font-family="system-ui, sans-serif" font-size="18" font-weight="600" fill="#212529">Accuracy versus token cost — grouping accuracy (GA)</text>
+<line x1="76" y1="456.0" x2="650.0" y2="456.0" stroke="#dee2e6" stroke-width="1"/>
+<text x="64" y="460.0" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#495057">0%</text>
+<line x1="76" y1="377.6" x2="650.0" y2="377.6" stroke="#dee2e6" stroke-width="1"/>
+<text x="64" y="381.6" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#495057">20%</text>
+<line x1="76" y1="299.2" x2="650.0" y2="299.2" stroke="#dee2e6" stroke-width="1"/>
+<text x="64" y="303.2" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#495057">40%</text>
+<line x1="76" y1="220.8" x2="650.0" y2="220.8" stroke="#dee2e6" stroke-width="1"/>
+<text x="64" y="224.8" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#495057">60%</text>
+<line x1="76" y1="142.4" x2="650.0" y2="142.4" stroke="#dee2e6" stroke-width="1"/>
+<text x="64" y="146.4" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#495057">80%</text>
+<line x1="76" y1="64.0" x2="650.0" y2="64.0" stroke="#dee2e6" stroke-width="1"/>
+<text x="64" y="68.0" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#495057">100%</text>
+<line x1="76.0" y1="64" x2="76.0" y2="456.0" stroke="#f1f3f5" stroke-width="1"/>
+<text x="76.0" y="476.0" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#495057">1</text>
+<line x1="171.7" y1="64" x2="171.7" y2="456.0" stroke="#f1f3f5" stroke-width="1"/>
+<text x="171.7" y="476.0" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#495057">10</text>
+<line x1="267.3" y1="64" x2="267.3" y2="456.0" stroke="#f1f3f5" stroke-width="1"/>
+<text x="267.3" y="476.0" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#495057">100</text>
+<line x1="363.0" y1="64" x2="363.0" y2="456.0" stroke="#f1f3f5" stroke-width="1"/>
+<text x="363.0" y="476.0" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#495057">1,000</text>
+<line x1="458.7" y1="64" x2="458.7" y2="456.0" stroke="#f1f3f5" stroke-width="1"/>
+<text x="458.7" y="476.0" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#495057">10,000</text>
+<line x1="554.3" y1="64" x2="554.3" y2="456.0" stroke="#f1f3f5" stroke-width="1"/>
+<text x="554.3" y="476.0" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#495057">100,000</text>
+<line x1="650.0" y1="64" x2="650.0" y2="456.0" stroke="#f1f3f5" stroke-width="1"/>
+<text x="650.0" y="476.0" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#495057">1,000,000</text>
+<text x="363.0" y="508" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">tokens per 1,000 lines (log scale)</text>
+<text transform="translate(20,260.0) rotate(-90)" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">grouping accuracy (GA)</text>
+<text x="76" y="526" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">Closed-source cloud services (Splunk, Datadog, Elastic, New Relic) publish neither Loghub-2.0 accuracy nor tokens per line, so they are not plotted.</text>
+<text x="76" y="539" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">Published points are 14- and 16-corpus macros from the Loghub-2k release; ours are 16-corpus macros that add Android and Windows, which Loghub-2.0 does</text>
+<text x="76" y="552" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">not annotate and which use the original Loghub labels.</text>
+<line x1="662.0" y1="64" x2="662.0" y2="456.0" stroke="#adb5bd" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="666.0" y="52.0" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">cost</text>
+<text x="666.0" y="63.0" font-family="system-ui, sans-serif" font-size="10" fill="#868e96">not disclosed</text>
+<circle cx="674.0" cy="92.6" r="5" fill="none" stroke="#1c7ed6" stroke-width="2"/>
+<text x="684.0" y="96.6" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">LILAC (92.7%)</text>
+<circle cx="674.0" cy="94.6" r="5" fill="none" stroke="#1c7ed6" stroke-width="2"/>
+<text x="684.0" y="110.6" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">VarParser (92.2%)</text>
+<circle cx="674.0" cy="120.4" r="5" fill="none" stroke="#1c7ed6" stroke-width="2"/>
+<text x="684.0" y="124.6" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">AEL (85.6%)</text>
+<circle cx="674.0" cy="125.5" r="5" fill="none" stroke="#1c7ed6" stroke-width="2"/>
+<text x="684.0" y="138.6" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">Drain (84.3%)</text>
+<circle cx="674.0" cy="175.3" r="5" fill="none" stroke="#1c7ed6" stroke-width="2"/>
+<text x="684.0" y="179.3" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">UniParser (71.6%)</text>
+<circle cx="674.0" cy="216.1" r="5" fill="none" stroke="#1c7ed6" stroke-width="2"/>
+<text x="684.0" y="220.1" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">LogPPT (61.2%)</text>
+<circle cx="76.0" cy="235.3" r="6" fill="#1c7ed6" fill-opacity="0.85"/>
+<text x="86.0" y="227.3" font-family="system-ui, sans-serif" font-size="11" fill="#212529">drain-ts (defaults) (56.3%)</text>
+<circle cx="76.0" cy="76.8" r="6" fill="#e8590c" fill-opacity="0.85"/>
+<text x="86.0" y="68.8" font-family="system-ui, sans-serif" font-size="11" fill="#212529">log-parser (Drain only) (96.7%)</text>
+<circle cx="466.4" cy="67.9" r="6" fill="#1c7ed6" fill-opacity="0.85"/>
+<text x="476.4" y="59.9" font-family="system-ui, sans-serif" font-size="11" fill="#212529">SCOPE (99%)</text>
+<circle cx="684" cy="12" r="5" fill="#e8590c"/>
+<text x="696" y="16" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">this project</text>
+<circle cx="684" cy="30" r="5" fill="#1c7ed6"/>
+<text x="696" y="34" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">open source, self-hosted</text>
+</svg>

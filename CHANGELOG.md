@@ -21,6 +21,11 @@
   benchmark CLI gained `--selector convention` (workflow input `selector=convention`) and
   `selectAuditedFamilies`; the audit's token usage is priced into the run. No shipped default
   changes; this is the pre-registered selector experiment from doc 83.
+- **Measured result (workflow run `49956516916`)**: four corpora, nine calls, 8,312 tokens,
+  $0.0026. FTA rose +0.64pp on the four-corpus macro (14-corpus subset 79.82% → 81.26%), but PA
+  fell 1.25pp and GA 0.21pp (HPC +2.08, OpenSSH +3.85, Mac −1.61, Android −1.75). Extrapolated
+  to 14 corpora the FTA is 83.30%, under the 83.5% bar, so the selector is rejected and the
+  semantic layer stays frozen.
 
 ### Added — evaluation-protocol parity with VarParser
 

@@ -94,6 +94,19 @@ export function tokensPerThousandFromCorpus(
 
 export const REFERENCE_POINTS: readonly ReferencePoint[] = [
   {
+    name: 'VarParser',
+    kind: 'open-source',
+    url: 'https://arxiv.org/abs/2601.22676',
+    fta: 0.8251,
+    ga: 0.922,
+    pa: 0.927,
+    corpora: 14,
+    tokensPerThousandLines: null,
+    note:
+      "WWW'26; training-free variable-centric LLM parser; 14-corpus per-corpus FTA average 82.51 " +
+      '(printed Average row 82.6) / PA 92.7 / GA 92.2; token cost not disclosed per line',
+  },
+  {
     name: 'LILAC',
     kind: 'open-source',
     url: 'https://github.com/logpai/LILAC',
