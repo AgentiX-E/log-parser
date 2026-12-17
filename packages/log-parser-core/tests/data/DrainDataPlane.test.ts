@@ -358,4 +358,82 @@ describe('DrainDataPlane — oversized lines', () => {
       template: line,
     });
   });
+
+  it('round-trips the prefix tree so a line matches after restore', () => {
+    const lines = [
+      'connection from 10.0.0.1 (host-a.example.com) at Mon Jan 01 00:00:00 2024',
+      'connection from 10.0.0.2 (host-b.example.com) at Mon Jan 02 00:00:01 2024',
+    ];
+    const next = 'connection from 10.0.0.3 (host-c.example.com) at Mon Jan 03 00:00:02 2024';
+    const source = new DrainDataPlane();
+    for (const line of lines) source.train(line);
+    const before = source.match(next);
+    expect(before).not.toBeNull();
+
+    const restored = DrainDataPlane.fromSnapshot(source.saveSnapshot());
+    expect(restored.match(next)?.templateId).toBe(before?.templateId);
+    expect(restored.match(next)?.template).toBe(before?.template);
+  });
+
+  it('falls back to rebuilding the tree from a legacy snapshot without a tree', () => {
+    const source = new DrainDataPlane();
+    source.train('alpha one opened');
+    source.train('beta two opened');
+    const parsed = JSON.parse(new TextDecoder().decode(source.saveSnapshot())) as Record<
+      string,
+      unknown
+    >;
+    delete parsed.tree;
+
+    const restored = new DrainDataPlane();
+    restored.loadSnapshot(new TextEncoder().encode(JSON.stringify(parsed)));
+
+    expect(restored.templateCount).toBe(2);
+    expect(restored.match('alpha one opened')?.templateId).toBeDefined();
+  });
+
+  it('ignores a malformed tree and rebuilds from the clusters', () => {
+    const source = new DrainDataPlane();
+    source.train('alpha one opened');
+    const parsed = JSON.parse(new TextDecoder().decode(source.saveSnapshot())) as {
+      clusters: unknown[];
+      tree?: unknown;
+    };
+    parsed.tree = { clusterIds: 'bad', children: [] };
+
+    const restored = new DrainDataPlane();
+    restored.loadSnapshot(new TextEncoder().encode(JSON.stringify(parsed)));
+    expect(restored.templateCount).toBe(1);
+
+    for (const tree of [
+      { clusterIds: [1], children: [['token']] },
+      { clusterIds: [1], children: 'bad' },
+      { clusterIds: [1], children: [[1, { clusterIds: [], children: [] }]] },
+      { clusterIds: [1], children: [['ok', null]] },
+      { clusterIds: [1], children: [['ok', { clusterIds: ['x'], children: [] }]] },
+      { clusterIds: [1], children: [['ok', { clusterIds: [], children: [] }]] },
+      [],
+      null,
+    ]) {
+      parsed.tree = tree as unknown;
+      const candidate = new DrainDataPlane();
+      candidate.loadSnapshot(new TextEncoder().encode(JSON.stringify(parsed)));
+      expect(candidate.templateCount).toBe(1);
+    }
+  });
+
+  it('replaces the previous tree when loading into a used plane', () => {
+    const source = new DrainDataPlane();
+    source.train('alpha one opened');
+    const snapshot = source.saveSnapshot();
+
+    const target = new DrainDataPlane();
+    target.train('beta two opened');
+    expect(target.match('beta two opened')).not.toBeNull();
+    target.loadSnapshot(snapshot);
+
+    expect(target.templateCount).toBe(1);
+    expect(target.match('beta two opened')).toBeNull();
+    expect(target.match('alpha one opened')?.templateId).toBeDefined();
+  });
 });

@@ -92,4 +92,33 @@ describe('GranularityCalibrator', () => {
     expect(calibrator.isCalibrated).toBe(true);
     expect(calibrator.config?.preference).toBe('coarse');
   });
+
+  it('round-trips its samples and learned config', () => {
+    for (let i = 0; i < 5; i += 1) calibrator.addSample('line', 'User <*> logged');
+    calibrator.importState({ samples: [], learnedConfig: { preference: 'fine' } });
+    expect(calibrator.sampleCount).toBe(0);
+    expect(calibrator.config?.preference).toBe('fine');
+
+    const restored = new GranularityCalibrator();
+    restored.importState(calibrator.exportState());
+    expect(restored.config).toEqual(calibrator.config);
+    const withSamples = new GranularityCalibrator();
+    withSamples.addSample('one', 'a');
+    const copy = new GranularityCalibrator();
+    copy.importState(withSamples.exportState());
+    expect(copy.sampleCount).toBe(1);
+    expect(copy.config).toBeNull();
+  });
+
+  it('ignores malformed persisted state', () => {
+    calibrator.addSample('keep', 'a');
+    calibrator.importState(null);
+    calibrator.importState('bad');
+    calibrator.importState({ samples: [{ log: 1, expectedTemplate: 'a' }], learnedConfig: 'fine' });
+    calibrator.importState({ samples: 'bad', learnedConfig: { preference: 'weird' } });
+    expect(calibrator.sampleCount).toBe(1);
+    expect(calibrator.config).toBeNull();
+    calibrator.importState({ samples: [], learnedConfig: null });
+    expect(calibrator.sampleCount).toBe(0);
+  });
 });

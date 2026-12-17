@@ -452,7 +452,7 @@ describe('LogParserPipeline', () => {
       pipeline.parse('test log');
       const json = pipeline.serializeState();
       const parsed = JSON.parse(json);
-      expect(parsed.version).toBe('2.0.0');
+      expect(parsed.version).toBe('2.1.0');
     });
 
     it('deserialize restores pipeline correctly', () => {

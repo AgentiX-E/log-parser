@@ -2542,14 +2542,44 @@ export class LogParserPipeline {
   /** Serialize full pipeline state for persistence. */
   exportState(): Record<string, unknown> {
     return {
-      version: '2.0.0',
+      version: '2.1.0',
       drainSnapshot: Array.from(this.drain.saveSnapshot()),
       registry: this.registry.templates.map((entry) => ({
         id: entry.id,
         clusterId: entry.clusterId,
         typedTemplate: entry.typedTemplate,
       })),
+      registryMetrics: this.registry.exportMetrics(),
       ledger: this.ledger.toJSON(),
+      // The evidence the batch stages reason over. A snapshot that carried only the
+      // clusters made a restored pipeline answer the next batch differently from an
+      // uninterrupted one (up to 540 of 1,000 lines on Linux), because membership,
+      // shape evidence, filed claims, divergence ledgers and frame bases all restarted
+      // empty. Each map is bounded by construction, so serialising it is bounded too.
+      clusterLogs: [...this.clusterLogs.entries()].map(([id, logs]) => [id, [...logs]]),
+      shapeTokens: [...this.shapeTokens.entries()].map(([id, shapes]) => [
+        id,
+        shapes.map((tokens) => [...tokens]),
+      ]),
+      shapeSignatures: [...this.shapeSignatures.entries()].map(([id, signatures]) => [
+        id,
+        [...signatures],
+      ]),
+      varianceLedgers: [...this.varianceLedgers.entries()].map(([id, ledger]) => [
+        id,
+        ledger.toJSON(),
+      ]),
+      claims: [...this.evidence.entries()].map(([id, claim]) => [
+        id,
+        {
+          tokens: [...claim.tokens],
+          ...(claim.positions === undefined ? {} : { positions: [...claim.positions] }),
+          ...(claim.values === undefined ? {} : { values: [...claim.values] }),
+          units: [...claim.units],
+        },
+      ]),
+      frameBase: [...this.frameBase.entries()].map(([id, tokens]) => [id, [...tokens]]),
+      granularity: this.calibrator.exportState(),
       totals: {
         totalProcessed: this.totalProcessed,
         drainHits: this.drainHits,
@@ -2569,6 +2599,7 @@ export class LogParserPipeline {
         siblingFamilies: this.siblingFamilies,
         siblingTemplatesMerged: this.siblingTemplatesMerged,
         literalWidened: this.literalWidened,
+        stageWrites: this.stageWrites,
       },
       clusterAlias: [...this.clusterAlias.entries()],
       nextLogId: this.nextLogId,
@@ -2585,18 +2616,40 @@ export class LogParserPipeline {
    * Platform-agnostic — works in Node.js and Browser.
    */
   importState(json: string): void {
-    const state = JSON.parse(json) as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(json);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return;
+    const state = parsed as Record<string, unknown>;
+
     if (Array.isArray(state.drainSnapshot)) {
       this.drain.loadSnapshot(new Uint8Array(state.drainSnapshot as number[]));
       // A snapshot replaces every cluster at once, so the structural index built from
-      // the previous ones describes nothing that still exists.
+      // the previous ones describes nothing that still exists, and the derived views
+      // of those clusters must not survive beside the restored ones.
       this.shapeRevision += 1;
+      this.registry.clear();
+      this.cache.clear();
+      this.clusterLogs.clear();
+      this.shapeTokens.clear();
+      this.shapeSignatures.clear();
+      this.varianceLedgers.clear();
+      this.evidence.clear();
+      this.frameBase.clear();
+      this.clusterAlias.clear();
     }
 
     const registry = state.registry as
       Array<{ id: string; clusterId: number; typedTemplate: string }> | undefined;
     if (Array.isArray(registry)) {
       for (const entry of registry) {
+        if (
+          typeof entry !== 'object' ||
+          entry === null ||
+          typeof entry.id !== 'string' ||
+          typeof entry.clusterId !== 'number' ||
+          typeof entry.typedTemplate !== 'string'
+        ) {
+          continue;
+        }
         this.registry.register({
           clusterId: entry.clusterId,
           typedTemplate: entry.typedTemplate,
@@ -2604,38 +2657,124 @@ export class LogParserPipeline {
         });
       }
     }
+    if (state.registryMetrics !== undefined) this.registry.importMetrics(state.registryMetrics);
 
     if (state.ledger && typeof state.ledger === 'object') {
       this.ledger.restore(state.ledger as Record<string, unknown>);
     }
 
     const totals = state.totals as Record<string, number> | undefined;
-    if (totals) {
-      this.totalProcessed = totals.totalProcessed ?? this.totalProcessed;
-      this.drainHits = totals.drainHits ?? this.drainHits;
-      this.drainMisses = totals.drainMisses ?? this.drainMisses;
-      this.cacheHits = totals.cacheHits ?? this.cacheHits;
-      this.looseMatches = totals.looseMatches ?? this.looseMatches;
-      this.batches = totals.batches ?? this.batches;
-      this.budgetExhausted = totals.budgetExhausted ?? this.budgetExhausted;
-      this.providerErrors = totals.providerErrors ?? this.providerErrors;
-      this.adoptedClusters = totals.adoptedClusters ?? this.adoptedClusters;
-      this.refusedClusters = totals.refusedClusters ?? this.refusedClusters;
-      this.frameEnriched = totals.frameEnriched ?? this.frameEnriched;
-      this.frameRefused = totals.frameRefused ?? this.frameRefused;
-      this.eventsSeparated = totals.eventsSeparated ?? this.eventsSeparated;
-      this.spansCollapsed = totals.spansCollapsed ?? this.spansCollapsed;
-      this.spanFamilies = totals.spanFamilies ?? this.spanFamilies;
-      this.siblingFamilies = totals.siblingFamilies ?? this.siblingFamilies;
-      this.siblingTemplatesMerged = totals.siblingTemplatesMerged ?? this.siblingTemplatesMerged;
+    if (totals && typeof totals === 'object') {
+      const numberOr = (value: unknown, fallback: number): number =>
+        typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+      this.totalProcessed = numberOr(totals.totalProcessed, this.totalProcessed);
+      this.drainHits = numberOr(totals.drainHits, this.drainHits);
+      this.drainMisses = numberOr(totals.drainMisses, this.drainMisses);
+      this.cacheHits = numberOr(totals.cacheHits, this.cacheHits);
+      this.looseMatches = numberOr(totals.looseMatches, this.looseMatches);
+      this.batches = numberOr(totals.batches, this.batches);
+      this.budgetExhausted = numberOr(totals.budgetExhausted, this.budgetExhausted);
+      this.providerErrors = numberOr(totals.providerErrors, this.providerErrors);
+      this.adoptedClusters = numberOr(totals.adoptedClusters, this.adoptedClusters);
+      this.refusedClusters = numberOr(totals.refusedClusters, this.refusedClusters);
+      this.frameEnriched = numberOr(totals.frameEnriched, this.frameEnriched);
+      this.frameRefused = numberOr(totals.frameRefused, this.frameRefused);
+      this.eventsSeparated = numberOr(totals.eventsSeparated, this.eventsSeparated);
+      this.spansCollapsed = numberOr(totals.spansCollapsed, this.spansCollapsed);
+      this.spanFamilies = numberOr(totals.spanFamilies, this.spanFamilies);
+      this.siblingFamilies = numberOr(totals.siblingFamilies, this.siblingFamilies);
+      this.siblingTemplatesMerged = numberOr(
+        totals.siblingTemplatesMerged,
+        this.siblingTemplatesMerged,
+      );
+      this.literalWidened = numberOr(totals.literalWidened, this.literalWidened);
+      this.stageWrites = numberOr(totals.stageWrites, this.stageWrites);
     }
 
     const alias = state.clusterAlias as Array<[number, number]> | undefined;
     if (Array.isArray(alias)) {
-      for (const [from, to] of alias) this.clusterAlias.set(from, to);
+      for (const entry of alias) {
+        if (
+          Array.isArray(entry) &&
+          entry.length === 2 &&
+          typeof entry[0] === 'number' &&
+          typeof entry[1] === 'number'
+        ) {
+          this.clusterAlias.set(entry[0], entry[1]);
+        }
+      }
     }
 
-    if (typeof state.nextLogId === 'number') this.nextLogId = state.nextLogId;
+    if (state.clusterLogs !== undefined) {
+      for (const [id, logs] of readEntries<string[]>(state.clusterLogs)) {
+        if (Array.isArray(logs) && logs.every((line) => typeof line === 'string')) {
+          this.clusterLogs.set(id, [...logs]);
+        }
+      }
+    }
+
+    if (state.shapeTokens !== undefined) {
+      for (const [id, shapes] of readEntries<string[][]>(state.shapeTokens)) {
+        if (
+          Array.isArray(shapes) &&
+          shapes.every(
+            (tokens) => Array.isArray(tokens) && tokens.every((token) => typeof token === 'string'),
+          )
+        ) {
+          this.shapeTokens.set(
+            id,
+            shapes.map((tokens) => [...tokens]),
+          );
+        }
+      }
+    }
+
+    if (state.shapeSignatures !== undefined) {
+      for (const [id, signatures] of readEntries<string[]>(state.shapeSignatures)) {
+        if (Array.isArray(signatures) && signatures.every((entry) => typeof entry === 'string')) {
+          this.shapeSignatures.set(id, new Set(signatures));
+        }
+      }
+    }
+
+    if (state.varianceLedgers !== undefined) {
+      for (const [id, raw] of readEntries<unknown>(state.varianceLedgers)) {
+        const ledger = VarianceLedger.fromJSON(raw);
+        if (ledger !== null) this.varianceLedgers.set(id, ledger);
+      }
+    }
+
+    if (state.claims !== undefined) {
+      for (const [id, raw] of readEntries<unknown>(state.claims)) {
+        if (typeof raw !== 'object' || raw === null) continue;
+        const record = raw as Record<string, unknown>;
+        const tokens = record.tokens;
+        const units = record.units;
+        if (!isStringArray(tokens) || !isNumberArray(units)) continue;
+        const positions = record.positions;
+        const values = record.values;
+        if (positions !== undefined && !isNumberArray(positions)) continue;
+        if (values !== undefined && !isStringArray(values)) continue;
+        this.evidence.set(id, {
+          tokens: [...tokens],
+          units: [...units],
+          ...(positions === undefined ? {} : { positions: [...positions] }),
+          ...(values === undefined ? {} : { values: new Set(values) }),
+        });
+      }
+    }
+
+    if (state.frameBase !== undefined) {
+      for (const [id, tokens] of readEntries<string[]>(state.frameBase)) {
+        if (isStringArray(tokens)) this.frameBase.set(id, [...tokens]);
+      }
+    }
+
+    if (state.granularity !== undefined) this.calibrator.importState(state.granularity);
+
+    if (typeof state.nextLogId === 'number' && Number.isFinite(state.nextLogId)) {
+      this.nextLogId = state.nextLogId;
+    }
   }
 
   /** Create a new pipeline from a serialized state string. */
@@ -2685,4 +2824,27 @@ export class LogParserPipeline {
     await pipeline.restore();
     return pipeline;
   }
+}
+
+/** Read `[number, T]` entries from an unknown snapshot field. */
+function readEntries<T>(value: unknown): Array<[number, T]> {
+  if (!Array.isArray(value)) return [];
+  const entries: Array<[number, T]> = [];
+  for (const entry of value) {
+    if (Array.isArray(entry) && entry.length === 2 && typeof entry[0] === 'number') {
+      entries.push([entry[0], entry[1] as T]);
+    }
+  }
+  return entries;
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === 'string');
+}
+
+function isNumberArray(value: unknown): value is number[] {
+  return (
+    Array.isArray(value) &&
+    value.every((entry) => typeof entry === 'number' && Number.isFinite(entry))
+  );
 }

@@ -2,6 +2,39 @@
 
 ## [Unreleased]
 
+### Fixed — a persisted pipeline resumes bit-identically
+
+- **`serializeState()` / `importState()` and `persist()` / `restore()` lost part of the
+  pipeline's adaptive state, so a resumed run drifted from an uninterrupted one.** Resuming
+  from a snapshot mid-corpus differed on up to 540 of 1000 lines (Linux), 231 (Android), 66 (Mac)
+  and 23 (BGL): the snapshot omitted the evidence that drives later decisions — per-cluster log
+  ids (`clusterLogs`), shape tokens and signatures (`shapeTokens`, `shapeSignatures`), the
+  variance ledger (`varianceLedgers`), `claims`, `frameBase`, the granularity calibrator, the
+  template-registry hit counters and `totals.stageWrites`.
+- **Two identifiers collided across a restore.** `TemplateRegistry` rebuilt `nextId` from 1, so
+  a restored registry reissued `tpl-1` and overwrote an existing template; explicit `tpl-N` ids
+  now advance the counter, and `exportMetrics()` / `importMetrics()` round-trip the hit and
+  lookup counters while refusing impossible values (negative, non-integer, hits above lookups).
+- **Importing into a live pipeline kept stale derived state.** `importState()` now clears the
+  registry, cache, cluster logs, shape memory, variance ledgers, claims, `frameBase` and cluster
+  aliases before loading, bumps `shapeRevision`, and `DrainDataPlane.loadSnapshot()` clears
+  `rootNode.keyToChildNode` and `clusterIds` before restoring.
+- **Rebuilding the Drain prefix tree was lossy.** Drain-ts keys templates under
+  `tokenCount#paramCount`, computed from the template at insertion time and not migrated when a
+  later line turns a token into a wildcard, so a tree rebuilt cluster by cluster could answer
+  `match()` with `null` for a template that existed. Snapshots now serialise the whole tree
+  (`{ clusters, tree: { clusterIds, children } }`, depth-free arrays of `[token, node]`) and copy
+  it back verbatim; snapshots without a `tree` field still load through the old rebuild path.
+- **Snapshot version is `2.1.0`.** Older snapshots continue to load: every new field is optional
+  and malformed optional values are ignored rather than thrown. Continuation from a snapshot
+  now matches an uninterrupted run line-for-line on all sixteen corpora at splits 500 and 1000
+  and leaves the benchmark predictions bit-identical; regression tests live in
+  `packages/log-parser-core/tests/pipeline/persistence.test.ts`,
+  `packages/log-parser-core/tests/data/DrainDataPlane.test.ts`,
+  `packages/log-parser-core/tests/cache/TemplateRegistry.test.ts`,
+  `packages/log-parser-core/tests/pipeline/literalVariance.test.ts` and
+  `packages/log-parser-core/tests/granularity/GranularityCalibrator.test.ts`.
+
 ### Fixed — the batch sibling pass is linear in line length, not quadratic
 
 - **A line with tens of thousands of tokens made `parseBatch()` exhaust the heap.** The

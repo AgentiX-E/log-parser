@@ -165,6 +165,27 @@ export class TemplateRegistry {
     return this.lookups === 0 ? 0 : this.hits / this.lookups;
   }
 
+  /**
+   * Hit counters as plain JSON. Restoring them keeps a restarted service's reported
+   * hit rate continuous instead of resetting it to zero while its templates survive.
+   */
+  exportMetrics(): { readonly hits: number; readonly lookups: number } {
+    return { hits: this.hits, lookups: this.lookups };
+  }
+
+  /** Restore counters from {@link exportMetrics}; invalid values are ignored. */
+  importMetrics(value: unknown): void {
+    if (typeof value !== 'object' || value === null) return;
+    const record = value as { hits?: unknown; lookups?: unknown };
+    const hits = record.hits;
+    const lookups = record.lookups;
+    if (!Number.isInteger(hits) || (hits as number) < 0) return;
+    if (!Number.isInteger(lookups) || (lookups as number) < 0) return;
+    if ((hits as number) > (lookups as number)) return;
+    this.hits = hits as number;
+    this.lookups = lookups as number;
+  }
+
   /** All registered templates. */
   get templates(): readonly RegisteredTemplate[] {
     return [...this.byId.values()];
@@ -183,6 +204,15 @@ export class TemplateRegistry {
     const abstractTemplate = toAbstractTemplate(input.typedTemplate, { lexicon: this.lexicon });
     const tokens = this.tokenize(abstractTemplate);
     const id = input.id ?? `tpl-${this.nextId++}`;
+    // A restored snapshot passes the ids it was saved with. Without advancing the
+    // counter past them, the next fresh template reuses `tpl-1` and overwrites an
+    // entry a live cluster still points at — the registry then answers with another
+    // event's template.
+    const generated = /^tpl-(\d+)$/.exec(id);
+    if (generated !== null) {
+      const next = Number(generated[1]) + 1;
+      if (next > this.nextId) this.nextId = next;
+    }
 
     const existing = this.byClusterId.get(input.clusterId);
     if (existing) this.removeEntry(existing);

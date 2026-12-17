@@ -205,6 +205,88 @@ export class VarianceLedger {
     this.current = [...template];
     for (const position of positions) this.columns.delete(position);
   }
+
+  /**
+   * The accumulator as plain JSON, so a restored pipeline keeps waiting for the
+   * same quorum it had already reached.
+   *
+   * Without this, a restarted service forgot every dissent it had counted: a
+   * position one member away from its quorum needed fresh evidence, and a template
+   * that had already settled a divergence waited for a second spelling again. The
+   * continuation diverged from an uninterrupted run on every corpus that reaches
+   * a quorum mid-stream.
+   */
+  toJSON(): VarianceLedgerState {
+    return {
+      current: [...this.current],
+      quorum: this.options.quorum,
+      maxValues: this.options.maxValues,
+      columns: [...this.columns.entries()]
+        .sort((left, right) => left[0] - right[0])
+        .map(([position, column]) => [
+          position,
+          { dissent: column.dissent, values: [...column.values] },
+        ]),
+    };
+  }
+
+  /**
+   * Rebuild a ledger from {@link toJSON} output, or return `null` when the value is
+   * not a well-formed ledger (an old or hand-edited snapshot never throws here).
+   */
+  static fromJSON(value: unknown): VarianceLedger | null {
+    if (!isRecord(value)) return null;
+    const current = value.current;
+    const quorum = value.quorum;
+    const maxValues = value.maxValues;
+    const columns = value.columns;
+    if (!isStringArray(current)) return null;
+    if (!isPositiveInteger(quorum) || !isPositiveInteger(maxValues)) return null;
+    if (!Array.isArray(columns)) return null;
+
+    const parsed: Array<[number, { dissent: number; values: string[] }]> = [];
+    for (const item of columns) {
+      if (!Array.isArray(item) || item.length !== 2) return null;
+      const [position, column] = item as [unknown, unknown];
+      if (!Number.isInteger(position) || (position as number) < 0) return null;
+      if ((position as number) >= current.length) return null;
+      if (!isRecord(column)) return null;
+      const dissent = column.dissent;
+      const values = column.values;
+      if (!isPositiveInteger(dissent) || !isStringArray(values) || values.length === 0) {
+        return null;
+      }
+      parsed.push([position as number, { dissent, values: values.slice(0, maxValues) }]);
+    }
+
+    const ledger = new VarianceLedger(current, { quorum, maxValues });
+    for (const [position, column] of parsed) {
+      ledger.columns.set(position, { dissent: column.dissent, values: column.values });
+    }
+    return ledger;
+  }
+}
+
+/** JSON form of one cluster's divergence evidence. */
+export interface VarianceLedgerState {
+  readonly current: readonly string[];
+  readonly quorum: number;
+  readonly maxValues: number;
+  readonly columns: ReadonlyArray<
+    readonly [number, { readonly dissent: number; readonly values: readonly string[] }]
+  >;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === 'string');
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1;
 }
 
 /** The template with every named position replaced. */

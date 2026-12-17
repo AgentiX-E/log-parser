@@ -42,6 +42,49 @@ export class GranularityCalibrator {
     this.learnedConfig = null;
   }
 
+  /** Calibration samples and learned preference as plain JSON. */
+  exportState(): {
+    readonly samples: ReadonlyArray<{ readonly log: string; readonly expectedTemplate: string }>;
+    readonly learnedConfig: GranularityConfig | null;
+  } {
+    return {
+      samples: this.samples.map((sample) => ({ ...sample })),
+      learnedConfig: this.learnedConfig === null ? null : { ...this.learnedConfig },
+    };
+  }
+
+  /** Restore calibration state from {@link exportState}; malformed input is ignored. */
+  importState(value: unknown): void {
+    if (typeof value !== 'object' || value === null) return;
+    const state = value as { samples?: unknown; learnedConfig?: unknown };
+    if (Array.isArray(state.samples)) {
+      const valid = state.samples.every(
+        (sample) =>
+          typeof sample === 'object' &&
+          sample !== null &&
+          typeof (sample as { log?: unknown }).log === 'string' &&
+          typeof (sample as { expectedTemplate?: unknown }).expectedTemplate === 'string',
+      );
+      if (valid) {
+        this.samples.length = 0;
+        for (const sample of state.samples as Array<{ log: string; expectedTemplate: string }>) {
+          this.samples.push({ log: sample.log, expectedTemplate: sample.expectedTemplate });
+        }
+      }
+    }
+    const learned = state.learnedConfig;
+    if (
+      learned === null ||
+      (typeof learned === 'object' &&
+        learned !== null &&
+        ((learned as { preference?: unknown }).preference === 'fine' ||
+          (learned as { preference?: unknown }).preference === 'coarse' ||
+          (learned as { preference?: unknown }).preference === 'balanced'))
+    ) {
+      this.learnedConfig = learned as GranularityConfig | null;
+    }
+  }
+
   private calibrate(): void {
     let fineCount = 0;
     let coarseCount = 0;

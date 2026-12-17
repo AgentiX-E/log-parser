@@ -488,10 +488,17 @@ const state = pipeline.serializeState(); // string
 const restored = LogParserPipeline.deserialize(state, config);
 ```
 
-The snapshot carries the Drain tree, template memory, cluster aliases, the ledger and the
-counters. The aggregation detectors keep their own, separately versioned state — a baseline does not belong in
-a template snapshot, and `docs/classification-and-aggregation.md` documents its shape and the fields
-`fromSnapshot` refuses.
+The snapshot (currently version `2.1.0`) carries everything the pipeline needs to keep making
+the same decisions after a restart: the Drain prefix tree itself (not just its clusters), the
+template registry with its id counter and hit/lookup counters, cluster aliases and per-cluster
+log ids, shape memory (`shapeTokens`, `shapeSignatures`), the variance ledger, claim evidence,
+`frameBase`, the granularity calibrator state and the stage counters. Older snapshots still
+load: newer fields are optional, and values that fail validation are ignored instead of thrown
+away with the whole snapshot. A restored pipeline continues line-for-line identically to one
+that was never interrupted. The aggregation detectors keep their own, separately versioned
+state — a baseline does not belong in a template snapshot, and
+`docs/classification-and-aggregation.md` documents its shape and the fields `fromSnapshot`
+refuses.
 
 ## What to change first
 

@@ -60,7 +60,7 @@ describe('LogParserPipeline Persistence', () => {
     pipeline.parseBatch(LOGS.slice(0, 5));
     const state = pipeline.exportState();
 
-    expect(state.version).toBe('2.0.0');
+    expect(state.version).toBe('2.1.0');
     expect(state.drainSnapshot).toBeDefined();
     expect(Array.isArray(state.registry)).toBe(true);
     const totals = state.totals as { totalProcessed: number };
@@ -117,6 +117,170 @@ describe('LogParserPipeline Persistence', () => {
       pricing,
     });
     expect(restored.stats.costPerThousandLinesUsd).toBeCloseTo(before!, 9);
+  });
+
+  it('continues exactly like an uninterrupted pipeline after a round trip', () => {
+    const stream = [
+      ...LOGS,
+      'connection from 10.0.0.1 (host-a.example.com) at Mon Jan 01 00:00:00 2024',
+      'connection from 10.0.0.2 (host-b.example.com) at Mon Jan 02 00:00:01 2024',
+      'connection from 10.0.0.3 (host-c.example.com) at Mon Jan 03 00:00:02 2024',
+      'user alice logged in from 10.0.1.1',
+      'user bob logged in from 10.0.1.2',
+      'user carol logged in from 10.0.1.3',
+    ];
+    const split = 12;
+    const original = new LogParserPipeline();
+    original.parseBatch(stream.slice(0, split));
+    const state = original.exportState();
+    expect(Array.isArray(state.clusterLogs)).toBe(true);
+    expect(Array.isArray(state.shapeTokens)).toBe(true);
+    expect(Array.isArray(state.frameBase)).toBe(true);
+    expect(state.registryMetrics).toEqual({
+      hits: expect.any(Number),
+      lookups: expect.any(Number),
+    });
+
+    const restored = LogParserPipeline.deserialize(original.serializeState());
+    for (const line of stream.slice(split)) {
+      const expected = original.parse(line);
+      const actual = restored.parse(line);
+      expect(actual.template).toBe(expected.template);
+      expect(actual.templateId).toBe(expected.templateId);
+      expect(actual.source).toBe(expected.source);
+    }
+    expect(restored.stats.totalProcessed).toBe(original.stats.totalProcessed);
+    expect(restored.stats.drainHits).toBe(original.stats.drainHits);
+    expect(restored.stats.literalWidened).toBe(original.stats.literalWidened);
+  });
+
+  it('replaces every existing template when importing into a used pipeline', () => {
+    const source = new LogParserPipeline();
+    source.parseBatch(['alpha one opened', 'beta two opened']);
+    const target = new LogParserPipeline();
+    target.parseBatch(['gamma three opened', 'delta four opened', 'zulu five opened']);
+    expect(target.stats.templateCount).toBeGreaterThan(0);
+
+    target.importState(source.serializeState());
+
+    expect(target.stats.templateCount).toBe(source.stats.templateCount);
+    expect(target.match('gamma three opened')).toBeNull();
+    expect(target.match('alpha one opened')?.template).toBeDefined();
+  });
+
+  it('ignores malformed optional state fields without throwing', () => {
+    const source = new LogParserPipeline();
+    source.parseBatch(LOGS.slice(0, 6));
+    const state = source.exportState();
+    const damaged = {
+      ...state,
+      registry: [null, {}, { id: 'ok', clusterId: 'bad', typedTemplate: 'x' }],
+      clusterLogs: [[1, 'not-an-array'], 'junk'],
+      shapeTokens: [
+        [1, [['ok'], ['bad', 3]]],
+        [2, 'nope'],
+      ],
+      shapeSignatures: [
+        [1, ['ok', 4]],
+        [2, 'bad'],
+      ],
+      varianceLedgers: [[1, null], 'junk'],
+      claims: [
+        [1, { tokens: 'bad', units: [] }],
+        [2, { tokens: ['a'], units: [] }],
+        [3, { tokens: ['a'], units: [], positions: 'bad' }],
+        [4, { tokens: ['a'], units: [], values: [1] }],
+        [5, null],
+        [6, 'not-an-object'],
+      ],
+      frameBase: [
+        [1, ['a', 2]],
+        [2, 'junk'],
+        [3, ['ok']],
+      ],
+      granularity: { samples: 'bad', learnedConfig: { preference: 'invalid' } },
+      registryMetrics: { hits: -1, lookups: 0 },
+      clusterAlias: [[1], ['a', 'b']],
+    };
+    const pipeline = new LogParserPipeline();
+    expect(() => pipeline.importState(JSON.stringify(damaged))).not.toThrow();
+    const nonFinite = JSON.stringify({ ...damaged, totals: { totalProcessed: 5 } }).replace(
+      '"units":[]',
+      '"units":[1e999]',
+    );
+    expect(() => pipeline.importState(nonFinite)).not.toThrow();
+    expect(pipeline.parse('a fresh line').template).toBeDefined();
+    expect(() => pipeline.importState('null')).not.toThrow();
+    expect(() => pipeline.importState('[]')).not.toThrow();
+  });
+
+  it('keeps registry ids unique after restoring named templates', () => {
+    const source = new LogParserPipeline();
+    source.parseBatch(['alpha one opened', 'beta two opened']);
+    const restored = LogParserPipeline.deserialize(source.serializeState());
+    const before = new Set(restored.registry.templates.map((entry) => entry.id));
+
+    restored.parseBatch(['omega three opened']);
+
+    const ids = restored.registry.templates.map((entry) => entry.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.filter((id) => before.has(id))).toHaveLength(before.size);
+    expect(restored.match('alpha one opened')?.template).toBeDefined();
+    expect(restored.match('omega three opened')?.template).toBeDefined();
+  });
+
+  it('round-trips the registry hit counters', () => {
+    const source = new LogParserPipeline();
+    source.parseBatch(LOGS.slice(0, 8));
+    for (const line of LOGS.slice(0, 8)) source.match(line);
+    const metrics = source.registry.exportMetrics();
+    expect(metrics.lookups).toBeGreaterThan(0);
+
+    const restored = LogParserPipeline.deserialize(source.serializeState());
+    expect(restored.registry.exportMetrics()).toEqual(metrics);
+    expect(restored.stats.cacheHitRate).toBe(source.stats.cacheHitRate);
+  });
+
+  it('round-trips granularity calibration state', () => {
+    const source = new LogParserPipeline();
+    source.calibrateGranularity(
+      Array.from({ length: 32 }, () => ({ log: 'x', expectedTemplate: 'User <*> logged in' })),
+    );
+    expect(source.granularityConfig?.preference).toBe('balanced');
+    const restored = LogParserPipeline.deserialize(source.serializeState());
+    expect(restored.granularityConfig).toEqual(source.granularityConfig);
+    expect(restored.granularityConfig?.preference).toBe('balanced');
+  });
+
+  it('round-trips evidence claims and divergence ledgers through a snapshot', () => {
+    const source = new LogParserPipeline();
+    source.parseBatch(['a one b', 'a two b']);
+    const state = source.exportState() as Record<string, unknown>;
+    const ledgerState = {
+      current: ['a', '<*>', 'b'],
+      quorum: 2,
+      maxValues: 4,
+      columns: [
+        [1, { dissent: 1, values: ['one', 'two'] }],
+        [2, { dissent: 1, values: ['b', 'c'] }],
+      ],
+    };
+    state.varianceLedgers = [[1, ledgerState]];
+    state.claims = [
+      [1, { tokens: ['a', '<*>', 'b'], units: [], positions: [1], values: ['one', 'two'] }],
+      [2, { tokens: ['x'], units: [0] }],
+    ];
+
+    const restored = LogParserPipeline.deserialize(JSON.stringify(state));
+    const out = restored.exportState() as {
+      varianceLedgers: unknown[];
+      claims: unknown[];
+    };
+    expect(out.varianceLedgers).toEqual([[1, ledgerState]]);
+    expect(out.claims).toEqual([
+      [1, { tokens: ['a', '<*>', 'b'], units: [], positions: [1], values: ['one', 'two'] }],
+      [2, { tokens: ['x'], units: [0] }],
+    ]);
   });
 
   it('deserialize with empty JSON creates fresh pipeline', () => {

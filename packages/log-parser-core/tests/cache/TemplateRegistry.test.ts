@@ -309,4 +309,37 @@ describe('TemplateRegistry — the data plane owns the text model', () => {
     expect(registry.matchStrict('at Thread.run(<init>)')?.clusterId).toBe(4);
     expect(registry.matchStrict('at Thread.run(Thread.java:748)')).toBeNull();
   });
+
+  it('advances the generated id counter past restored named templates', () => {
+    const registry = new TemplateRegistry();
+    registry.register({ clusterId: 1, typedTemplate: 'alpha one', id: 'tpl-7' });
+    registry.register({ clusterId: 2, typedTemplate: 'beta two', id: 'custom' });
+
+    const entry = registry.register({ clusterId: 3, typedTemplate: 'gamma three' });
+
+    expect(entry.id).toBe('tpl-8');
+    expect(registry.size).toBe(3);
+    expect(registry.getByClusterId(1)?.typedTemplate).toBe('alpha one');
+  });
+
+  it('round-trips registry metrics and rejects malformed ones', () => {
+    const registry = new TemplateRegistry();
+    registry.register({ clusterId: 1, typedTemplate: 'alpha <NUM>' });
+    registry.matchStrict('alpha 12');
+    registry.matchStrict('nomatch');
+    const metrics = registry.exportMetrics();
+    expect(metrics).toEqual({ hits: 1, lookups: 2 });
+
+    const restored = new TemplateRegistry();
+    restored.importMetrics(metrics);
+    restored.importMetrics({ hits: 5, lookups: 1 }); // hits > lookups is refused
+    restored.importMetrics({ hits: -1, lookups: 2 });
+    restored.importMetrics({ hits: 1.5, lookups: 2 });
+    restored.importMetrics({ hits: 'x', lookups: 2 });
+    restored.importMetrics({ hits: 1, lookups: -1 });
+    restored.importMetrics({ hits: 1, lookups: 1.5 });
+    restored.importMetrics(null);
+    expect(restored.exportMetrics()).toEqual(metrics);
+    expect(restored.hitRate).toBeCloseTo(0.5);
+  });
 });

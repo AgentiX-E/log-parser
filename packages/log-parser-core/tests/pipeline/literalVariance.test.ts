@@ -7,7 +7,13 @@
  * full Spark log has 33,947 such lines.
  */
 import { describe, it, expect } from 'vitest';
-import { divergences, mergeNames, skeleton, widened } from '../../src/pipeline/literalVariance.js';
+import {
+  VarianceLedger,
+  divergences,
+  mergeNames,
+  skeleton,
+  widened,
+} from '../../src/pipeline/literalVariance.js';
 
 describe('divergences', () => {
   it('names a literal that two members spell differently', () => {
@@ -231,5 +237,59 @@ describe('widened with replacements', () => {
 
   it('falls back to the bare wildcard when no replacement is given', () => {
     expect(widened(['a', 'MB'], [1], new Map())).toEqual(['a', '<*>']);
+  });
+});
+
+describe('VarianceLedger serialization', () => {
+  it('keeps a partially accumulated quorum across a round trip', () => {
+    const ledger = new VarianceLedger(['a', 'MB', 'b'], { quorum: 2, maxValues: 4 });
+    ledger.observe(['a', 'GB', 'c']);
+    expect(ledger.settled()).toEqual([]);
+
+    const restored = VarianceLedger.fromJSON(JSON.parse(JSON.stringify(ledger.toJSON())))!;
+    expect(restored).not.toBeNull();
+    expect(restored.toJSON().columns.map(([position]) => position)).toEqual([1, 2]);
+    restored.observe(['a', 'GB', 'c']);
+
+    expect(restored.settled()).toEqual([
+      { position: 1, token: '<*>', literal: true, values: ['MB', 'GB'] },
+      { position: 2, token: '<*>', literal: true, values: ['b', 'c'] },
+    ]);
+    expect(ledger.observe(['a', 'GB', 'c'])).toBe(true);
+    expect(ledger.settled()).toEqual(restored.settled());
+  });
+
+  it('rejects malformed ledger states instead of throwing', () => {
+    const refuse = (value: unknown) => expect(VarianceLedger.fromJSON(value)).toBeNull();
+    refuse(null);
+    refuse([]);
+    refuse({ current: 'a', quorum: 2, maxValues: 4, columns: [] });
+    refuse({ current: ['a'], quorum: 0, maxValues: 4, columns: [] });
+    refuse({ current: ['a'], quorum: 2, maxValues: 0, columns: [] });
+    refuse({ current: ['a'], quorum: 2, maxValues: 4, columns: 'bad' });
+    refuse({ current: ['a'], quorum: 2, maxValues: 4, columns: [[0, null]] });
+    refuse({
+      current: ['a'],
+      quorum: 2,
+      maxValues: 4,
+      columns: [[-1, { dissent: 1, values: ['x'] }]],
+    });
+    refuse({
+      current: ['a'],
+      quorum: 2,
+      maxValues: 4,
+      columns: [[5, { dissent: 1, values: ['x'] }]],
+    });
+    refuse({
+      current: ['a'],
+      quorum: 2,
+      maxValues: 4,
+      columns: [[0, { dissent: 0, values: ['x'] }]],
+    });
+    refuse({ current: ['a'], quorum: 2, maxValues: 4, columns: [[0, { dissent: 1, values: [] }]] });
+    refuse({ current: ['a'], quorum: 2, maxValues: 4, columns: [['x']] });
+    expect(
+      VarianceLedger.fromJSON({ current: ['a'], quorum: 1, maxValues: 1, columns: [] }),
+    ).not.toBeNull();
   });
 });

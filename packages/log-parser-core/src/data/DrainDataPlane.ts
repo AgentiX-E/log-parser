@@ -2,6 +2,7 @@ import {
   TemplateMiner,
   TemplateMinerConfig,
   LogCluster,
+  Node,
   JaccardDrain,
   DEFAULT_MASKING_INSTRUCTIONS,
   type ExtractedParameter,
@@ -429,7 +430,15 @@ export class DrainDataPlane {
       log_template_tokens: [...c.logTemplateTokens],
       size: c.size,
     }));
-    return new TextEncoder().encode(JSON.stringify({ clusters }));
+    // The prefix tree is saved with the clusters because rebuilding it from the final
+    // templates is lossy. drain-ts keys the root by `tokenCount#paramCount` of the
+    // template *at insertion time*, and a cluster's template grows wildcards later
+    // without moving the cluster to a new key; re-inserting the final template
+    // computes a different key (`7#1` became `7#2` on Linux) so `match()` walked an
+    // empty bucket and answered `null` for lines the live pipeline matched. The tree
+    // is the only state that remembers the original path.
+    const tree = serializePrefixTree(this.miner.drain.rootNode);
+    return new TextEncoder().encode(JSON.stringify({ clusters, tree }));
   }
 
   /**
@@ -439,15 +448,26 @@ export class DrainDataPlane {
     const raw = JSON.parse(new TextDecoder().decode(data));
     if (!raw.clusters || !Array.isArray(raw.clusters)) return;
     this.miner.drain.idToCluster.clear();
+    // A snapshot replaces every cluster, so the prefix tree has to be rebuilt from
+    // the snapshot alone: importing into a pipeline that already parsed lines left
+    // the old tree entries in place beside the restored ones, and a lookup could
+    // land on a cluster the snapshot no longer contains.
+    this.miner.drain.rootNode.keyToChildNode.clear();
+    this.miner.drain.rootNode.clusterIds = [];
+    const restoredTree = parsePrefixTree(raw.tree);
     let maxId = 0;
     for (const c of raw.clusters) {
       const tokens: readonly string[] = Object.freeze([...c.log_template_tokens]);
       const cluster = new LogCluster(tokens, c.cluster_id);
       cluster.size = c.size;
       this.miner.drain.idToCluster.set(c.cluster_id, cluster);
-      this.miner.drain.addSeqToPrefixTree(this.miner.drain.rootNode, cluster);
+      // Legacy snapshots carry no tree: rebuild it the old way.
+      if (restoredTree === null) {
+        this.miner.drain.addSeqToPrefixTree(this.miner.drain.rootNode, cluster);
+      }
       if (c.cluster_id > maxId) maxId = c.cluster_id;
     }
+    if (restoredTree !== null) copyPrefixTree(restoredTree, this.miner.drain.rootNode);
     this.miner.drain.clustersCounter = maxId;
   }
 
@@ -507,5 +527,57 @@ export class DrainDataPlane {
     maskName: string;
   }[] {
     return params.map((p) => ({ value: p.value, maskName: p.maskName }));
+  }
+}
+
+/** JSON form of one prefix-tree node (`keyToChildNode` + `clusterIds`). */
+interface SerializedPrefixTree {
+  readonly clusterIds: readonly number[];
+  readonly children: ReadonlyArray<readonly [string, SerializedPrefixTree]>;
+}
+
+function serializePrefixTree(node: Node): SerializedPrefixTree {
+  return {
+    clusterIds: [...node.clusterIds],
+    children: [...node.keyToChildNode.entries()].map(
+      ([token, child]): [string, SerializedPrefixTree] => [token, serializePrefixTree(child)],
+    ),
+  };
+}
+
+/**
+ * Parse a serialised tree into a fresh drain-ts `Node` tree, or `null` when the
+ * shape is not a well-formed tree (a legacy or damaged snapshot falls back to
+ * rebuilding from the clusters).
+ */
+function parsePrefixTree(raw: unknown): Node | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const record = raw as { clusterIds?: unknown; children?: unknown };
+  const ids = record.clusterIds;
+  const children = record.children;
+  if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'number')) return null;
+  if (!Array.isArray(children)) return null;
+
+  const node = new Node();
+  node.clusterIds = [...(ids as number[])];
+  for (const entry of children) {
+    if (!Array.isArray(entry) || entry.length !== 2) return null;
+    const [token, childRaw] = entry as [unknown, unknown];
+    if (typeof token !== 'string') return null;
+    const child = parsePrefixTree(childRaw);
+    if (child === null) return null;
+    node.keyToChildNode.set(token, child);
+  }
+  return node;
+}
+
+/** Copy a parsed tree onto the miner's root node (which is readonly but mutable inside). */
+function copyPrefixTree(source: Node, target: Node): void {
+  target.keyToChildNode.clear();
+  target.clusterIds = [...source.clusterIds];
+  for (const [token, child] of source.keyToChildNode) {
+    const copy = new Node();
+    copyPrefixTree(child, copy);
+    target.keyToChildNode.set(token, copy);
   }
 }

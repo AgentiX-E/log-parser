@@ -53,7 +53,7 @@ describe('LogParserPipeline persistence provider wiring', () => {
     expect(provider.saveCalls).toBe(1);
     expect(provider.bytes).not.toBeNull();
     const json = new TextDecoder().decode(provider.bytes!);
-    expect(JSON.parse(json).version).toBe('2.0.0');
+    expect(JSON.parse(json).version).toBe('2.1.0');
   });
 
   it('restore() reads bytes from the provider and rebuilds state', async () => {
