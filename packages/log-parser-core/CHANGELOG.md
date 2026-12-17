@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0 — 2026-12-17
+
+Custom granularity penalties, learner seeding from the data plane, cache bound validation, linear identifier classification and documentation examples pinned to the shipped API.
+
 ## 1.0.0
 
 Initial release.

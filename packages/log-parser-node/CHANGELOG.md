@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0 — 2026-12-17
+
+Node.js engine declaration, atomic snapshot persistence and streaming adapter documentation.
+
 ## 1.0.0
 
 Initial release.

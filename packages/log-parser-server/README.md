@@ -237,7 +237,7 @@ Health check endpoint.
 
 **Response (200):**
 ```json
-{ "status": "ok", "uptime": 43200000, "version": "1.1.0" }
+{ "status": "ok", "uptime": 43200000, "version": "1.2.0" }
 ```
 
 ## API Reference

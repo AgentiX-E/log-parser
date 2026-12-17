@@ -108,7 +108,7 @@ log-parser stats --help
 #   -a, --adapter <type>   Log format adapter (syslog, apache, json, auto) (default: "auto")
 
 log-parser --version
-# 1.1.0
+# 1.2.0
 ```
 
 ## Programmatic Usage

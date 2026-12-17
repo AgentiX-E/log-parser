@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.2.0] — 2026-12-17
 
 ### Fixed — published packages did not declare the Node.js runtime they require
 

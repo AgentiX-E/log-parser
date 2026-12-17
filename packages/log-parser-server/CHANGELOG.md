@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0 — 2026-12-17
+
+Validated JSON request types, version from the shipped manifest and documentation updates.
+
 ## 1.0.0
 
 Initial release.

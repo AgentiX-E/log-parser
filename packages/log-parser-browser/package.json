@@ -1,6 +1,6 @@
 {
   "name": "@agentix-e/log-parser-browser",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "license": "MIT",
   "description": "Browser I/O adapters for the log-parser framework \u2014 FileReader, Drag & Drop, IndexedDB persistence, Web Workers, and ReadableStream.",
   "type": "module",

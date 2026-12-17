@@ -1,6 +1,6 @@
 {
   "name": "@agentix-e/log-parser-llm",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "license": "MIT",
   "description": "Convenient OpenAI-compatible LLM provider for the log-parser framework. Implements ILLMProvider using the Vercel AI SDK.",
   "type": "module",
