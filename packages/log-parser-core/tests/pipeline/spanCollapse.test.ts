@@ -11,19 +11,24 @@ import { describe, it, expect } from 'vitest';
 import { LogParserPipeline } from '../../src/pipeline/LogParserPipeline.js';
 
 /**
- * One Proxifier event, rendered at four widths.
+ * One proxy close event, rendered at four widths.
+ *
+ * The Proxifier close event itself is now normalised by the masking chain (host:port,
+ * byte direction and lifetime have their own rules), so the mechanism is exercised on a
+ * close-shaped event whose framing words no mask claims: widths still differ by the
+ * optional parenthesised quantity between the number and its direction word.
  *
  * The thousands separators are deliberately absent: `1,190` is masked as two numbers, and
  * two numbers at one position is a literal frame (`<*>,<*>`) the licence is right to
  * refuse — a property pinned in `SpanCollapse.test.ts`, not something to work around here.
  */
 const WIDTH_LINES = [
-  'proxy:5070 close, 0 bytes sent, 0 bytes received, lifetime 00:01',
-  'proxy:5070 close, 0 bytes sent, 0 bytes received, lifetime 00:02',
-  'proxy:5070 close, 350 bytes sent, 0 bytes received, lifetime 00:03',
-  'proxy:5070 close, 1190 bytes (1 KB) sent, 1671 bytes (2 KB) received, lifetime 00:04',
-  'proxy:5070 close, 1190 bytes (1 KB) sent, 900 bytes received, lifetime 00:05',
-  'proxy:5070 close, 0 bytes sent, 1024 bytes (1 KB) received, lifetime 00:06',
+  'gate:5070 end, 0 items sent, 0 items received, elapsed 00:01',
+  'gate:5070 end, 0 items sent, 0 items received, elapsed 00:02',
+  'gate:5070 end, 350 items sent, 0 items received, elapsed 00:03',
+  'gate:5070 end, 1190 items (1 KB) sent, 1671 items (2 KB) received, elapsed 00:04',
+  'gate:5070 end, 1190 items (1 KB) sent, 900 items received, elapsed 00:05',
+  'gate:5070 end, 0 items sent, 1024 items (1 KB) received, elapsed 00:06',
 ];
 
 const answerOf = (pipeline: LogParserPipeline, line: string): string =>
@@ -39,7 +44,7 @@ describe('span collapse', () => {
     // The run renders as `<*>`: the annotation has no notation for a span, and scoring
     // reads the abstract form.
     expect([...answers][0]).toBe(
-      'proxy:<*> close, <*> bytes <*> sent, <*> bytes <*> received, lifetime <*>:<*>',
+      'gate:<*> end, <*> items <*> sent, <*> items <*> received, elapsed <*>:<*>',
     );
   });
 
@@ -86,7 +91,7 @@ describe('span collapse', () => {
   });
 
   it('does not absorb an event that differs by a word', () => {
-    const sibling = 'proxy:5070 close, 0 bytes forwarded, 0 bytes received, lifetime 00:07';
+    const sibling = 'gate:5070 end, 0 items forwarded, 0 items received, elapsed 00:07';
     const pipeline = new LogParserPipeline();
     pipeline.parseBatch([...WIDTH_LINES, sibling]);
 

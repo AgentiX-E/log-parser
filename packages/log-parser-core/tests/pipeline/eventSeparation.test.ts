@@ -128,6 +128,43 @@ describe('LogParserPipeline — event separation', () => {
     expect(run.match(line('scip0'))?.abstractTemplate).toContain('interface scip0');
   });
 
+  it('keeps a keyed skeleton word that carries numeric placeholders', () => {
+    // Mac's CCFile capture notices: the reason kind names the event while the counters
+    // beside it are values. The annotation keeps every kind word.
+    const reason = (kind: string): string =>
+      `CCFile::captureLog Received Capture notice id: 1498928900.759059, reason = ${kind}:sts:5_rsn:0`;
+    const lines = [
+      ...Array.from({ length: 5 }, () => reason('AuthFail')),
+      ...Array.from({ length: 2 }, () => reason('AssocFail')),
+      ...Array.from({ length: 2 }, () => reason('DeauthInd')),
+      reason('RoamFail'),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(1);
+    expect(run.match(lines[0]!)?.abstractTemplate).toContain('AuthFail:sts:<*>_rsn:<*>');
+    expect(run.match(lines[9]!)?.abstractTemplate).toContain('RoamFail:sts:<*>_rsn:<*>');
+  });
+
+  it('separates a named symbol pair with a trailing placeholder', () => {
+    const line = (symbol: string): string => `thread worker pool handles ${symbol}.7 active now`;
+    const lines = [
+      ...Array.from({ length: 4 }, () => line('__tcp_connection_tls_session_handle_read_error')),
+      line('__tcp_connection_handle_read_block_invoke'),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(1);
+    expect(run.match(lines[0]!)?.abstractTemplate).toContain(
+      '__tcp_connection_tls_session_handle_read_error.<*> active now',
+    );
+    expect(run.match(lines[4]!)?.abstractTemplate).toContain(
+      '__tcp_connection_handle_read_block_invoke.<*> active now',
+    );
+  });
+
   it('can be switched off, which is how its gain is priced', () => {
     const line = (iface: string): string =>
       `NIFF: node node-129 has detected an available network connection on network 10.128.0.0 via interface ${iface}`;
@@ -457,6 +494,25 @@ describe('LogParserPipeline — a literal field with a value sibling', () => {
     expect(run.match(lines[0]!)?.abstractTemplate).toBe('shard <*> replied ok');
   });
 
+  it('keeps a keyed skeleton word that carries numeric placeholders', () => {
+    // Mac's CCFile capture notices: the reason kind names the event while the counters
+    // beside it are values. The annotation keeps every kind word.
+    const reason = (kind: string): string =>
+      `CCFile::captureLog Received Capture notice id: 1498928900.759059, reason = ${kind}:sts:5_rsn:0`;
+    const lines = [
+      ...Array.from({ length: 5 }, () => reason('AuthFail')),
+      ...Array.from({ length: 2 }, () => reason('AssocFail')),
+      ...Array.from({ length: 2 }, () => reason('DeauthInd')),
+      reason('RoamFail'),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(1);
+    expect(run.match(lines[0]!)?.abstractTemplate).toContain('AuthFail:sts:<*>_rsn:<*>');
+    expect(run.match(lines[9]!)?.abstractTemplate).toContain('RoamFail:sts:<*>_rsn:<*>');
+  });
+
   it('can be switched off, which is how its gain is priced', () => {
     const run = new LogParserPipeline({
       drain: { simTh: 0.7, depth: 4, maxChildren: 100 },
@@ -590,9 +646,11 @@ describe('LogParserPipeline — a vocabulary of names is text, not a value', () 
     expect(run.match(lines[0]!)?.abstractTemplate).toContain('error <*> <*> on node');
   });
 
-  it('refuses the pair when a position belongs to a key', () => {
-    // `EventType: <*>` is the annotation's own notation for a keyed field, and two
-    // keyed positions are two fields rather than two pieces of text.
+  it('keeps a keyed word field whose spellings repeat, and refuses its values', () => {
+    // Mac's `IOPMPowerSource ... onSleep ... 'ExternalConnected': Yes` and Android's
+    // `ledNotification == null?true` keep the word the annotation keeps: a keyed plain
+    // word that repeats is a field the event spells out, not a misspelt value. A keyed
+    // position holding numbers or placeholder skins stays a value and is not separated.
     const line = (kind: string, phase: string): string =>
       `event EventType: ${kind} Phase: ${phase} channel alpha beta gamma delta`;
     const lines = [
@@ -602,12 +660,48 @@ describe('LogParserPipeline — a vocabulary of names is text, not a value', () 
     const run = pipeline();
     run.parseBatch(lines);
 
-    expect(run.stats.eventsSeparated).toBe(0);
-    // Both positions are keyed fields, so both keep their key and mask their value —
-    // which is the annotation's own notation for a field, and not a discriminator.
+    expect(run.stats.eventsSeparated).toBe(1);
     expect(run.match(line('Task', 'Start'))?.abstractTemplate).toBe(
-      'event EventType: <*> Phase: <*> channel alpha beta gamma delta',
+      'event EventType: Task Phase: Start channel alpha beta gamma delta',
     );
+    expect(run.match(line('Attempt', 'Stop'))?.abstractTemplate).toBe(
+      'event EventType: Attempt Phase: Stop channel alpha beta gamma delta',
+    );
+  });
+
+  it('refuses a keyed field carrying a value skin', () => {
+    const line = (kind: string): string =>
+      `event EventType: ${kind} channel alpha beta gamma delta`;
+    const lines = [
+      ...Array.from({ length: 12 }, () => line('<NUM>')),
+      ...Array.from({ length: 12 }, () => line('<IP>')),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(0);
+    expect(run.match(line('<NUM>'))?.abstractTemplate).toBe(
+      'event EventType: <*> channel alpha beta gamma delta',
+    );
+  });
+
+  it('keeps a keyed skeleton word that carries numeric placeholders', () => {
+    // Mac's CCFile capture notices: the reason kind names the event while the counters
+    // beside it are values. The annotation keeps every kind word.
+    const reason = (kind: string): string =>
+      `CCFile::captureLog Received Capture notice id: 1498928900.759059, reason = ${kind}:sts:5_rsn:0`;
+    const lines = [
+      ...Array.from({ length: 5 }, () => reason('AuthFail')),
+      ...Array.from({ length: 2 }, () => reason('AssocFail')),
+      ...Array.from({ length: 2 }, () => reason('DeauthInd')),
+      reason('RoamFail'),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(1);
+    expect(run.match(lines[0]!)?.abstractTemplate).toContain('AuthFail:sts:<*>_rsn:<*>');
+    expect(run.match(lines[9]!)?.abstractTemplate).toContain('RoamFail:sts:<*>_rsn:<*>');
   });
 
   it('can be switched off, which is how its gain is priced', () => {

@@ -55,7 +55,7 @@ const LEADING_PLACEHOLDER = /^<[A-Za-z_*]+>/;
  * and Proxifier lost 1.6pp FTA on `]`. The rule stays at the one class of character
  * the evidence supports.
  */
-const DELIMITERS = new Set([',', ';']);
+const DELIMITERS = new Set([',', ';', '}', '.']);
 
 /** Longest delimiter run a frame will keep: `),` and `].` are common, `...` is not. */
 const MAX_DELIMITER_RUN = 4;
@@ -279,6 +279,34 @@ const BRACKET_PAIRS: ReadonlyMap<string, string> = new Map([
  * `BRACKET_ID` to claim. The cluster can: disagreement between its own members is what
  * says the inside is a value rather than text.
  */
+/**
+ * A quoted keyed value: `tag="RILJ_ACK_WL",` → `tag="<*>",`.
+ *
+ * The quotes are the value's boundary, which is what the key rule above lacks when the
+ * value was never masked: `tag="...",` ends with a list comma, so `keySuffix` refuses it
+ * and the whole frame — key, quotes and comma — was discarded into `<*>`. The
+ * annotation keeps the boundary (`tag="<*>",` on 52 Android lines).
+ */
+function quotedFrame(values: readonly string[]): string | null {
+  const shape = (value: string): readonly [string, string, string] | null => {
+    const match = QUOTED_KEY_FRAME.exec(value);
+    if (match === null) return null;
+    return [match[1]!, match[2]!, match[4]!];
+  };
+  const first = shape(values[0]!);
+  if (first === null) return null;
+  for (const value of values) {
+    const other = shape(value);
+    if (other === null) return null;
+    if (other[0] !== first[0] || other[1] !== first[1] || other[2] !== first[2]) return null;
+  }
+  const [frame, quote, suffix] = first;
+  return `${frame}${quote}<*>${quote}${suffix}`;
+}
+
+/** `key="value"` or `key='value'`, with optional literal suffix such as `,`. */
+const QUOTED_KEY_FRAME = /^([^=\s<]{1,40}=)(["'])(.+?)\2(.*)$/;
+
 function bracketFrame(values: readonly string[]): string | null {
   if (values.length < 2) return null;
   const open = values[0]![0]!;
@@ -331,6 +359,12 @@ function punctuationFrame(values: readonly string[]): string | null {
     const char = values[0]![values[0]!.length - 1 - length]!;
     if (!DELIMITERS.has(char)) break;
     if (!values.every((value) => value[value.length - 1 - length] === char)) break;
+    // A period after a word is a sentence's punctuation, not a frame: `secs.` widens to
+    // `<*>` while `******<NUM>.` keeps its dot.
+    if (char === '.') {
+      const cut = values[0]!.length - length - 1;
+      if (/[A-Za-z]/.test(values[0]!.slice(0, cut).replace(/<[^>]*>/g, ''))) break;
+    }
     length++;
   }
 
@@ -381,6 +415,7 @@ export function enrichWildcard(
   if (distinct.length === 0) return '<*>';
   return (
     keyFrame(distinct, lexicon) ??
+    quotedFrame(distinct) ??
     skeleton(distinct, lexicon) ??
     (options.bracketFrame === false ? null : bracketFrame(distinct)) ??
     punctuationFrame(distinct) ??

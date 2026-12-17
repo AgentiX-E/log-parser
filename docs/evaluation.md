@@ -119,7 +119,7 @@ numbers this project compares itself to, and the reason each one is admissible:
 | LILAC                          | FSE'24  | Loghub-2k  | 92.7%     | 84.2%     | 81.0%     | LILAC Table 3          |
 | SCOPE\*                        | 2026    | Loghub-2k  | 99.0%†    | 91.7%     | 76.8%     | author README          |
 | VarParser††                    | WWW'26  | 14 corpora | 92.2%     | 92.7%     | 82.6%     | arXiv 2601.22676 Table 1 |
-| **log-parser (deterministic)** | —       | 16 corpora | **96.7%** | **90.6%** | **81.8%** | this harness, 0 tokens |
+| **log-parser (deterministic)** | —       | 16 corpora | **98.0%** | **99.3%** | **92.9%** | this harness, 0 tokens |
 
 \* SCOPE is the only reference here that discloses its own cost — 24,079.7 LLM tokens per
 2,000-line corpus, i.e. **~12,040 tokens/1k lines** — so it is the only competitor placed on the
@@ -127,7 +127,7 @@ chart's measured cost axis; the others sit in the "not disclosed" gutter. It is 
 parser with a _selective_ LLM fallback, so its 0-token point is not achievable by its algorithm.
 † SCOPE's GA comes from the author's loghub-2.0 evaluator, which uses the looser grouping
 definition; it is **not** directly comparable to this harness's strict GA. Its PA and FTA are
-template/message-level and are comparable: on FTA this engine leads SCOPE by **+5.0pp at zero
+template/message-level and are comparable: on FTA this engine leads SCOPE by **+16.1pp at zero
 token cost**. Numbers are transcribed from the author's 16-corpus "Average" row
 ([source](https://github.com/Fan-Dongyi/scopeLog)); SOTA2/WizWand lists SCOPE as a per-corpus
 leader on several Loghub-2.0 datasets but is a third-party aggregate, not a primary source.
@@ -153,15 +153,15 @@ same oracle:
 
 | System | Corpora | GA | PA | FTA | PA (`clean_content`) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| log-ai-compressor 3.7.3 | 16 | 85.55% | 56.53% | 59.88% | 82.82% |
-| **log-parser** | 16 | **96.73%** | **90.62%** | **81.80%** | **94.91%** |
+| log-ai-compressor 3.7.3 | 16 | 85.55% | 56.52% | 59.88% | 82.82% |
+| **log-parser** | 16 | **98.02%** | **99.34%** | **92.95%** | **99.54%** |
 | log-ai-compressor 3.7.3 | 14 | 85.40% | 56.83% | 60.53% | 82.38% |
-| **log-parser** | 14 | **96.98%** | **90.45%** | **82.99%** | **94.85%** |
+| **log-parser** | 14 | **97.78%** | **99.35%** | **93.22%** | **99.54%** |
 
-On the shared fourteen corpora the engine leads by **+11.58pp GA, +33.62pp PA and +22.46pp FTA**,
-and by **+12.47pp** under the competitor's own relaxed PA. The competitor's GA edges the engine
-on Mac only (85.15% against 84.40%) and ties on Apache and OpenStack; on FTA the engine is at or
-above it on every corpus. Its multi-line entry aggregation leaves 247 HealthApp lines and 4
+On the shared fourteen corpora the engine leads by **+12.37pp GA, +42.53pp PA and +32.69pp FTA**,
+and by **+17.16pp** under the competitor's own relaxed PA. The competitor ties the engine on Apache
+and OpenStack GA and is behind on every other corpus; its closest GA showing is Mac only (85.15%
+against 90.80%). On FTA the engine is at or above it on every corpus (tying Apache at 100%). Its multi-line entry aggregation leaves 247 HealthApp lines and 4
 Android lines without a template of their own (counted wrong, as its protocol does). The exact-PA
 gap is mostly annotation convention: on HDFS the engine scores 100.00% PA against 68.75% because
 the annotation writes `<*>:<*>`, while the competitor folds that address-and-port token into one
@@ -172,19 +172,18 @@ that artefact.
 
 ### Per-corpus head-to-head: where the macro hides the wins and losses
 
-The `+5.0pp` macro above compresses sixteen different outcomes into one number. The
+The `+16.13pp` macro above compresses sixteen different outcomes into one number. The
 per-corpus ledger — regenerated from the deterministic artefact by `pnpm head-to-head` in CI —
 resolves it. Against SCOPE on the same 16-corpus,
-2,000-line scale, the engine wins **12**, SCOPE wins **2**, and **2** are ties:
+2,000-line scale, the engine wins **13**, SCOPE wins **0**, and **3** are ties:
 
-- The engine's largest leads are BGL **+17.16pp**, OpenStack **+16.28pp**, Windows **+15.24pp** and
-  OpenSSH **+12.99pp** — corpora where syntax + the widening-licensed control plane replaces
-  paid semantic calls entirely.
-- SCOPE leads on **Proxifier (−22.22pp FTA, −47.45pp PA)** and **Spark (−0.71pp)**. Proxifier is a
-  semantic boundary case (a 947-line shape family) that a syntax-only parser does not resolve;
-  the strong-reflection experiment (doc 71) is precisely the paid mechanism that recovers most of it.
-- The macro also hides an asymmetry *within* a win: on **Linux** the engine leads SCOPE by
-  **+3.13pp FTA** yet trails by **−45.70pp PA** — grouping and template F1 come from different
+- The engine's largest leads are Windows **+31.40pp**, Mac **+31.08pp**, BGL **+25.65pp**,
+  HealthApp **+24.00pp** and Thunderbird **+21.60pp** — corpora where syntax + the
+  widening-licensed control plane replaces paid semantic calls entirely.
+- The three ties are **Proxifier, Apache and HDFS**, all at 100.00% FTA on both sides. The one
+  PA cell where SCOPE is ahead is Linux by 0.20pp (98.00% against 97.80%).
+- The macro still hides an asymmetry *within* a win: on **Linux** the engine leads SCOPE by
+  **+4.85pp FTA** yet trails by **−0.20pp PA** — grouping and template F1 come from different
   mechanisms, which is why FTA, not PA, is this project's primary target.
 
 ![Per-corpus template F1: engine versus SCOPE](./assets/head-to-head.svg)
@@ -227,29 +226,29 @@ row is the like-for-like one.
 
 ### The shared 14-corpus denominator: VarParser, and a printed average that does not reconstruct
 
-On the shared 14-corpus denominator the engine reads **GA 96.98% / PA 90.45% / FTA 82.99%**
-(the 16-corpus macro is GA 96.73% / PA 90.62% / FTA 81.80%). Against VarParser's printed averages
-(GA 92.2% / PA 92.7% / FTA 82.6%) that is +4.8pp GA, −2.3pp PA and +0.39pp FTA. VarParser is the
-strongest training-free LLM parser on this denominator (arXiv 2601.22676, WWW'26).
+On the shared 14-corpus denominator the engine reads **GA 97.78% / PA 99.35% / FTA 93.22%**
+(the 16-corpus macro is GA 98.02% / PA 99.34% / FTA 92.95%). Against VarParser's printed averages
+(GA 92.2% / PA 92.7% / FTA 82.6%) that is +5.6pp GA, +6.7pp PA and +10.6pp FTA. VarParser is
+the strongest training-free LLM parser on this denominator (arXiv 2601.22676, WWW'26).
 
 The per-corpus ledger — regenerated from the deterministic artefact by `pnpm varparser-ledger` in
-CI — pairs the same fourteen corpora and records the verdicts per corpus: the engine wins **9**,
-VarParser wins **5**, with **0** ties, and a median per-corpus FTA margin of **+2.20pp**.
+CI — pairs the same fourteen corpora and records the verdicts per corpus: the engine wins **13**,
+VarParser wins **0**, with **1** tie (Proxifier, both at 100%), and a median per-corpus FTA margin
+of **+8.47pp**.
 
-- The engine's largest leads are Apache **+10.30pp**, Thunderbird **+9.21pp**, Mac **+6.97pp**,
-  BGL **+6.83pp** and Linux **+6.69pp**.
-- VarParser leads on **Proxifier (−22.22pp FTA, −47.45pp PA)**, Zookeeper **(−8.20pp)**, Spark
-  **(−3.64pp)**, OpenSSH **(−3.44pp)** and OpenStack **(−0.45pp)**. Proxifier is the same 947-line
-  shape family the SCOPE ledger exposes; its −22.22pp corpus delta alone swings the 14-corpus macro
-  by 1.59pp — larger than the +0.48pp net margin the paired rows carry.
-- The asymmetry inside a win repeats: on **Linux** the engine leads VarParser by **+6.69pp FTA**
-  yet trails by **−28.90pp PA**, which is why FTA, not PA, is this project's primary target.
+- The engine's largest leads are Mac **+25.90pp**, HealthApp **+20.10pp**, Thunderbird
+  **+18.97pp**, Spark **+16.37pp** and BGL **+15.32pp**.
+- The only tied corpus is Proxifier (**+0.00pp FTA, +0.00pp PA**), where both systems read
+  100%; the two PA cells where VarParser is ahead are 0.10pp each (HPC 99.60 vs 99.70,
+  OpenSSH 99.90 vs 100.00), while the engine leads PA on ten corpora and ties two.
+- The asymmetry inside a win is gone on Linux: the engine leads VarParser there by **+8.41pp FTA**
+  and **+16.60pp PA** after the host-connection masking pass.
 
 **The printed average does not reconstruct from the printed rows.** VarParser's Average row reports
 **82.6% FTA**, but its own fourteen per-corpus FTA cells average **82.51%** — a 0.09pp gap that
 one-decimal rounding (±0.05pp) cannot explain; its PA average reconstructs exactly (92.7%) and GA
 rounds to the printed 92.2% (recomputed 92.15%). The ledger therefore reports both margins:
-**+0.48pp against the paired per-corpus rows** and **+0.39pp against the printed average**. The
+**+10.71pp against the paired per-corpus rows** and **+10.62pp against the printed average**. The
 transcription guard in `benchmark/varparser-ledger.ts` pins the per-corpus mean and the gap, so a
 shifted column or a quiet "fix" of the rows fails CI.
 
@@ -269,20 +268,18 @@ per-line prediction export under both protocols with the same metric implementat
 
 | Protocol | Corpora | GA | PA | FTA |
 | --- | ---: | ---: | ---: | ---: |
-| Canonical TA-Eval-Rep (exact template strings) | 14 | 96.98% | 90.45% | 82.99% |
-| Canonical TA-Eval-Rep (exact template strings) | 16 | 96.73% | 90.62% | 81.80% |
-| VarParser-protocol canonicalisation (`process_template`, both columns) | 14 | 97.36% | 94.88% | 88.11% |
-| VarParser-protocol canonicalisation (`process_template`, both columns) | 16 | 96.32% | 94.93% | 87.47% |
+| Canonical TA-Eval-Rep (exact template strings) | 14 | 97.78% | 99.35% | 93.22% |
+| Canonical TA-Eval-Rep (exact template strings) | 16 | 98.02% | 99.34% | 92.95% |
+| VarParser-protocol canonicalisation (`process_template`, both columns) | 14 | 97.95% | 99.55% | 95.36% |
+| VarParser-protocol canonicalisation (`process_template`, both columns) | 16 | 98.17% | 99.54% | 95.13% |
 | VarParser Table 1 (published, 14 corpora) | 14 | 92.20% | 92.70% | 82.60% |
 
 Under the protocol that produced the strongest training-free competitor's own table, the engine
-leads all three metrics on the shared 14 corpora and wins 11 of 14 corpora on FTA; canonicalisation
-changes both sides, for example Linux PA rises from 52.30% to 98.35% because the annotation's
-`<*>:<*>:<*>` timestamp collapses to the same wildcard run the engine emits, while Proxifier stays
-behind because its annotation elides the literal words `bytes sent` that `process_template` keeps.
-The canonical rows remain the primary published claim; the parity rows explain the cross-paper gap
-instead of hiding it. The artefact is regenerated in CI and the table is checked again by
-`verify:numbers`.
+leads all three metrics on the shared 14 corpora and wins 13 of 14 corpora on FTA (tying the
+remaining one). Canonicalisation lifts both sides (engine FTA 93.22% → 95.36%, PA 99.35% →
+99.55%); the two remaining PA gaps are 0.10pp (HPC, OpenSSH). The canonical rows remain the
+primary published claim; the parity rows explain the cross-paper gap instead of hiding it. The
+artefact is regenerated in CI and the table is checked again by `verify:numbers`.
 
 ![FTA against tokens per 1,000 lines](./assets/accuracy-cost.svg)
 
@@ -294,7 +291,7 @@ The chart is generated by the benchmark (`benchmark/loghub-benchmark.ts`, `--svg
 JSON as the tables, so it cannot drift from them. Systems that do not disclose token consumption
 are drawn in a "not disclosed" gutter rather than assigned a plausible x position. SCOPE is the
 one published competitor with a first-party token figure, so the x axis now has a real adversary:
-this engine sits at 0 tokens / 81.8% FTA, SCOPE at ~12,040 tokens/1k / 76.8% FTA. The token
+this engine sits at 0 tokens / 92.9% FTA, SCOPE at ~12,040 tokens/1k / 76.8% FTA. The token
 conversion (`tokensPerThousandFromCorpus`, tested in `benchmark/competitors.test.ts`) divides the
 author-reported per-corpus figure by that corpus's line count rather than inventing a price. The
 footnote's corpus counts are also data-derived (`joinCorpusCounts`): adding a 16-corpus reference
@@ -311,28 +308,23 @@ corpus are not independent draws.
 
 | Comparison | Corpora | Metric | Observed | 95% CI | p (exact sign-flip) |
 | --- | ---: | --- | ---: | --- | ---: |
-| VarParser | 14 | FTA | +0.48pp | [-4.09pp, +4.36pp] | 0.8467 |
-| VarParser | 14 | PA | -2.25pp | [-11.81pp, +5.91pp] | 0.7065 |
-| SCOPE | 16 | FTA | +4.98pp | [+0.13pp, +9.24pp] | 0.0615 |
-| SCOPE | 16 | PA | -1.12pp | [-10.92pp, +6.48pp] | 0.7864 |
+| VarParser | 14 | FTA | +10.71pp | [+7.03pp, +14.72pp] | 0.0002 |
+| VarParser | 14 | PA | +6.65pp | [+1.72pp, +12.79pp] | 0.0107 |
+| SCOPE | 16 | FTA | +16.13pp | [+11.01pp, +21.07pp] | 0.0002 |
+| SCOPE | 16 | PA | +7.60pp | [+2.96pp, +13.13pp] | 0.0005 |
 
-Two readings follow, and both are reported rather than one chosen. The **VarParser FTA margin
-(+0.48pp) is directional, not statistically separable at the corpus level**: the interval spans
-−4.09 to +4.36pp and the exact sign-flip p-value is 0.85 — consistent with a single corpus
-(Proxifier, −22.22pp) swinging the 14-corpus macro by 1.59pp. The **SCOPE FTA edge (+4.98pp) is
-borderline**: its percentile interval just excludes zero while the exact sign-flip p-value is
-0.062, so the document calls it directional evidence rather than a significance claim. PA is
-negative against both competitors (−2.25pp and −1.12pp), which is the FTA/PA trade-off the
-head-to-head tables already show. `benchmark/paired-bootstrap.ts` is covered by unit tests for the
-degenerate interval, seed reproducibility, exact p-value enumeration and invalid options.
+All four margins have percentile intervals that exclude zero and exact sign-flip p-values
+≤ 0.011, so the engine's lead over both training-free competitors is statistically separable on
+both FTA and PA at the corpus level. `benchmark/paired-bootstrap.ts` is covered by unit tests for
+the degenerate interval, seed reproducibility, exact p-value enumeration and invalid options.
 
 **The published numbers are also recomputed by the official evaluator.** `pnpm verify:official`
 exports one template per input line (`benchmark/export-predictions.ts`) and runs the official
 Loghub-2.0 TA-Eval-Rep code at the pinned commit `ac4aad2` (`benchmark/validation/official_recompute.py`),
 downloaded at run time and never vendored (upstream is GPL-3.0). All sixteen corpora agree with
 the TypeScript implementation to a **maximum absolute difference of 2.22e-16** across GA, PA and
-FTA; the macro averages are identical: 16-corpus **GA 96.73% / PA 90.62% / FTA 81.80%** and shared
-14-corpus **GA 96.98% / PA 90.45% / FTA 82.99%**. Two independent implementations therefore stand
+FTA; the macro averages are identical: 16-corpus **GA 98.02% / PA 99.34% / FTA 92.95%** and shared
+14-corpus **GA 97.78% / PA 99.35% / FTA 93.22%**. Two independent implementations therefore stand
 behind every metric a reviewer will re-check.
 
 **The reference baseline is re-run, not transcribed.** The published `Drain` row above

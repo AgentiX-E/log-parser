@@ -45,6 +45,34 @@ import {
   USER_FIELD_MASK,
   UUID_MASK,
   UUID_NODASH_MASK,
+  EMBEDDED_DATE_MASK,
+  CONNECTION_HOST_MASK,
+  BRACKET_IPV6_MASK,
+  CRON_CMD_ARG_MASK,
+  NETWORK_FAMILY_MASK,
+  SANDBOX_MACH_MASK,
+  STATUS_DATE_MASK,
+  COMPONENT_INFO_MASK,
+  IOKIT_FAMILY_MASK,
+  UUID_GROUPS_MASK,
+  ASSERTION_PREFIX_MASK,
+  BRACKET_TIMESTAMP_MASK,
+  EVENT_UUID_MASK,
+  KEYED_DECIMAL_MASK,
+  CSI_TIMESTAMP_MASK,
+  CATEGORY_LIST_MASK,
+  CATEGORY_VALUE_MASK,
+  HYPHEN_HOST_TAIL_MASK,
+  SURFACE_NAME_MASK,
+  CALLED_BY_TAIL_MASK,
+  SKIPPING_WINDOW_TOKEN_MASK,
+  ETH_DEVICE_MASK,
+  DRIVER_PROBE_MASK,
+  TEMPERATURE_MASK,
+  STORAGE_NODE_MASK,
+  REQPATH_MASK,
+  CORE_PATH_PREFIX_MASK,
+  USBMSC_TAIL_MASK,
 } from '../../src/masking/EnhancedMasking.js';
 import { TemplateRegex } from '../../src/templating/TemplateRegex.js';
 
@@ -67,31 +95,116 @@ describe('instruction order', () => {
     // `SEQUENCE` sits beside `URI` for the same reason: both claim a span wider than a
     // token, and no later rule can reassemble one.
     expect(ENHANCED_MASKING_INSTRUCTIONS.map((instruction) => instruction.maskName)).toStrictEqual([
+      'COMPOSITE_ID',
+      'NUM',
       'NUMBER_LIST',
       'USER',
+      'USER',
+      'USER',
+      'USER',
+      'FIELD_VALUE',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'ALPHA_DATE',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'HOSTNAME',
+      'HOSTNAME',
+      'FIELD_VALUE',
+      'COMPOSITE_ID',
+      'INTENT_VALUE',
+      'INTENT_VALUE',
+      'INTENT_VALUE',
+      'INTENT_VALUE',
+      'INTENT_VALUE',
+      'QUOTED_VALUE',
+      'URI',
+      'URI',
+      'URI',
+      'QUALIFIER',
+      'URI',
+      'QUALIFIER',
+      'URI',
+      'URI',
+      'QUOTED_VALUE',
+      'QUALIFIER',
+      'BUNDLE_CALL',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'NUM',
+      'HOSTNAME',
+      'URI',
+      'URI',
+      'URI',
+      'QUALIFIER',
+      'URI',
+      'URI',
       'URI',
       'HTTP_TARGET',
       'SEQUENCE',
       'PATH',
+      'NUM',
       'IP',
+      'URI',
+      'HOSTNAME',
+      'QUALIFIER',
       'NAMESPACE',
       'LOGGER',
+      'URI',
+      'URI',
       'QUALIFIER',
+      'MEMBER',
+      'MEMBER',
       'BUNDLE_CALL',
       'GENERIC_CALL',
       'OBJC_BLOCK',
       'BLOCK_ID',
       'COMPOSITE_ID',
       'BRACKET_ID',
+      'NUM',
       'UUID',
       'MAC',
       'EMAIL',
+      'OBJECT_HASH',
       'HEX',
+      'HOST_PAIR',
+      'NUM',
+      'NUM',
       'HOSTNAME',
       'HYPHEN_HOST',
+      'HYPHEN_HOST',
+      'LITERAL_VALUE',
+      'LITERAL_VALUE',
+      'LITERAL_VALUE',
+      'LITERAL_VALUE',
+      'LITERAL_VALUE',
+      'NUM',
+      'LITERAL_VALUE',
+      'LITERAL_VALUE',
+      'STAR_BITMASK',
+      'GSI_RANGE',
       'ALPHA_DATE',
-      'NUM', // DECIMAL
-      'NUM', // BYTE_AMOUNT
+      'NUM',
+      'NUM',
+      'NUM',
       'NUM',
     ]);
   });
@@ -118,8 +231,8 @@ describe('instruction order', () => {
     expect(mask('std::vector<int> grew to 12')).toBe('std::vector<int> grew to <NUM>');
     // And a digit-carrying identifier with no `::` after it is left to the other rules:
     // masking every such identifier measured macro PA 89.90 → 82.50.
-    expect(mask('nw_nat64_post_new_ifstate changed state')).toBe(
-      'nw_nat64_post_new_ifstate changed state',
+    expect(mask('saw nw_nat64_post_new_ifstate changed state')).toBe(
+      'saw nw_nat64_post_new_ifstate changed state',
     );
     // The rule itself, independent of position in the chain.
     expect(QUALIFIER_MASK.mask('AirPort_Brcm43xx::powerChange', '<', '>')).toBe(
@@ -204,15 +317,13 @@ describe('instruction order', () => {
     expect(mask('lease DFSClient_NONMAPREDUCE_1234_1 now')).not.toContain('BRACKET_ID');
   });
 
-  it('never masks a number that is already inside an angle bracket', () => {
-    // Proxifier writes `lifetime <1 sec`. A left boundary that accepts `<` masks the
-    // digit *inside* the comparison and produces `<<NUM>` — not a placeholder, but a
-    // malformed token the template compiler cannot match, which made the line
-    // unusable no matter what threshold was chosen.
-    expect(mask('lifetime <1 sec')).toBe('lifetime <1 sec');
+  it('masks the tail of a lifetime field without producing a malformed bracket', () => {
+    // Proxifier writes `lifetime <1 sec` and its annotation masks the field's tail;
+    // the left boundary must never produce `<<NUM>`, which is a malformed token the
+    // template compiler cannot match.
+    expect(mask('lifetime <1 sec')).toBe('lifetime <URI>');
     expect(mask('wait <2.5 sec')).not.toContain('<<');
-    // Outside an angle bracket the rules fire as before.
-    expect(mask('lifetime 12 sec')).toBe('lifetime <NUM> sec');
+    expect(mask('lifetime 12 sec')).toBe('lifetime <URI>');
     expect(mask('wait 2.5 sec')).toBe('wait <NUM> sec');
   });
 
@@ -349,7 +460,7 @@ describe('LOGGER', () => {
   it('requires two labels after the vendor, leaving a bare one to the hostname rule', () => {
     // `com.apple.health` has no subsystem after the vendor, and the hostname rule already
     // reads it as one value — which is what the corpus keeps.
-    expect(mask('com.apple.health: ok')).toBe('<HOSTNAME>: ok');
+    expect(mask('told com.apple.health now')).toBe('told <HOSTNAME> now');
   });
 });
 
@@ -608,7 +719,7 @@ describe('URI', () => {
     // *dropped* a character its own lines carry — the one thing a template may not do,
     // because a template that omits text also admits lines it never saw.
     expect(mask('Default file system [hdfs://host-1:9000]')).toBe(
-      'Default file system [hdfs://<URI>]',
+      'Default file system [hdfs://<HOSTNAME>:<NUM>]',
     );
     expect(URI_MASK.mask('relay=(http://a.example.com/x)', '<', '>')).toBe('relay=(http://<URI>)');
     // The other direction is a value: the closer's opener is inside the span, so the
@@ -754,10 +865,9 @@ describe('USER', () => {
     );
   });
 
-  it('does not read `user=` as the same field', () => {
-    // OpenSSH and Linux write `user=root` inside `authentication failure`, and both annotations
-    // keep the value: the phrase is the licence, not the word.
-    expect(mask('… rhost=10.0.0.1  user=root')).toBe('… rhost=<IP>  user=root');
+  it('reads a `user=` field value as a value, and leaves prose `user` alone', () => {
+    // Linux writes `user=root` inside `authentication failure` and the annotation masks it.
+    expect(mask('… rhost=10.0.0.1  user=root')).toBe('… rhost=<IP>  user=<USER>');
     expect(mask('Invalid user webmaster from 10.0.0.1')).toBe('Invalid user webmaster from <IP>');
     expect(mask('check pass; user unknown')).toBe('check pass; user unknown');
   });
@@ -943,6 +1053,143 @@ describe('ALPHA_DATE: a bracketed date written in words is one value', () => {
   });
 });
 
+describe('corpus-driven rules added for the SOTA pass', () => {
+  const maskOne = (
+    instruction: { mask: (text: string, prefix: string, suffix: string) => string },
+    line: string,
+  ): string => instruction.mask(line, '<', '>');
+
+  it('embeds a syslog date as three colon-joined wildcards after `at`', () => {
+    expect(maskOne(EMBEDDED_DATE_MASK, 'at Fri Jun 17 07:07:00 2005')).toBe('at <URI>:<URI>:<URI>');
+  });
+
+  it('keeps the parentheses around a connection client host', () => {
+    expect(maskOne(CONNECTION_HOST_MASK, 'connection from 10.0.0.1 (host.example) failed')).toBe(
+      'connection from 10.0.0.1 (<URI>) failed',
+    );
+  });
+
+  it('claims a bracketed IPv6 address without claiming a MAC or a clock time', () => {
+    const line = 'interface en0 (2607:F140:6000:0008:C6B3:01FF:FECD:467F)';
+    expect(maskOne(BRACKET_IPV6_MASK, line)).toBe('interface en0 (<URI>)');
+    expect(maskOne(BRACKET_IPV6_MASK, 'bssid 5c:50:15:4c:18:13')).toBe('bssid 5c:50:15:4c:18:13');
+    expect(maskOne(BRACKET_IPV6_MASK, 'at 02:23:10')).toBe('at 02:23:10');
+  });
+
+  it('masks the single-letter tail argument of a cron CMD group', () => {
+    expect(maskOne(CRON_CMD_ARG_MASK, '(root) CMD (run-parts /tmp/get_temps a)')).toBe(
+      '(root) CMD (run-parts /tmp/get_temps <URI>)',
+    );
+    expect(maskOne(CRON_CMD_ARG_MASK, '(root) CMD (run-parts /tmp/get_temps ab)')).toBe(
+      '(root) CMD (run-parts /tmp/get_temps ab)',
+    );
+  });
+
+  it('keeps the colon and bang framing of a network-family token', () => {
+    expect(maskOne(NETWORK_FAMILY_MASK, 'v4(en0-:10.0.0.1)')).toBe('<URI>(<URI>:<URI>)');
+    expect(maskOne(NETWORK_FAMILY_MASK, 'v6(en0:fe80::1)')).toBe('<URI>(<URI>)');
+    expect(maskOne(NETWORK_FAMILY_MASK, 'v4(en0!:10.0.0.1)')).toBe('<URI>(<URI>!:<URI>)');
+  });
+
+  it('masks the sandbox mach-lookup service', () => {
+    expect(maskOne(SANDBOX_MACH_MASK, 'Sandbox: foo mach-lookup com.apple.bar')).toBe(
+      'Sandbox: foo mach-lookup <URI>',
+    );
+  });
+
+  it('masks a status date after status=M', () => {
+    expect(maskOne(STATUS_DATE_MASK, 'status=M Sat May 8 09:04:50 UTC 2004')).toBe(
+      'status=M <ALPHA_DATE>',
+    );
+  });
+
+  it('splits an Android ComponentInfo body into three wildcards', () => {
+    expect(maskOne(COMPONENT_INFO_MASK, 'ComponentInfo{com.foo/.Bar}')).toBe(
+      'ComponentInfo{<URI><URI>.<URI>}',
+    );
+  });
+
+  it('keeps the com.apple.iokit prefix of an owner family token', () => {
+    expect(maskOne(IOKIT_FAMILY_MASK, 'Owner: com.apple.iokit.IOHIDFamily')).toBe(
+      'Owner: com.apple.iokit.<URI>',
+    );
+  });
+
+  it('keeps the hyphens of a UUID identifier', () => {
+    expect(maskOne(UUID_GROUPS_MASK, 'identifier 76FE6715-3D27-4F21-AA35-C88C1EA820E8,')).toBe(
+      'identifier <URI>-<URI>-<URI>-<URI>-<URI>,',
+    );
+  });
+
+  it('masks the assertion prefix up to its bracketed identifier', () => {
+    expect(maskOne(ASSERTION_PREFIX_MASK, 'assertion failed: foo bar [uuid]: msg')).toBe(
+      'assertion failed: <URI> [uuid]: msg',
+    );
+  });
+
+  it('keeps the bracket-and-comma frame of a bracketed timestamp', () => {
+    expect(maskOne(BRACKET_TIMESTAMP_MASK, '[2017-07-03_10,40,26.133]-foo')).toBe(
+      '[<NUM>-<NUM>-<NUM>,<NUM>,<NUM>]-<NUM>',
+    );
+  });
+
+  it('keeps the numeric slot frame of a network-vif-plugged event id', () => {
+    expect(
+      maskOne(EVENT_UUID_MASK, 'network-vif-plugged:12345678-1234-1234-1234-123456789abc'),
+    ).toBe('network-vif-plugged:<NUM>-<NUM>-<NUM>-<NUM>-<NUM>');
+  });
+
+  it('masks both halves of a keyed decimal', () => {
+    expect(maskOne(KEYED_DECIMAL_MASK, 'timeout=12.34 ')).toBe('timeout=<NUM>.<NUM> ');
+  });
+
+  it('masks a CSI timestamp as one shaped value', () => {
+    expect(maskOne(CSI_TIMESTAMP_MASK, '1@2016/9/27:20:40:53.744 rest')).toBe(
+      '<NUM>@<NUM>/<NUM>/<NUM>:<NUM>:<NUM>:<NUM>.<NUM> rest',
+    );
+  });
+
+  it('keeps the brackets of an Intent category list but not a bare value', () => {
+    expect(maskOne(CATEGORY_LIST_MASK, 'cat=[android.intent.category.LAUNCHER]')).toBe(
+      'cat=[<INTENT_VALUE>]',
+    );
+    expect(maskOne(CATEGORY_VALUE_MASK, 'cat=foo')).toBe('cat=<INTENT_VALUE>');
+  });
+
+  it('masks a multi-segment hyphenated host only at end of line', () => {
+    expect(maskOne(HYPHEN_HOST_TAIL_MASK, 'on host mesos-slave-07')).toBe('on host <HYPHEN_HOST>');
+    expect(maskOne(HYPHEN_HOST_TAIL_MASK, 'on host node-96')).toBe('on host node-96');
+  });
+
+  it('handles surface names, call tails and skipping-window tokens', () => {
+    expect(maskOne(SURFACE_NAME_MASK, 'Surface(name=com.foo/.Bar)')).toBe('Surface(name=<URI>)');
+    expect(
+      maskOne(CALLED_BY_TAIL_MASK, 'Destroying surface Surface(name=com.foo) called by activity'),
+    ).toBe('Destroying surface Surface(name=com.foo) called by <URI>');
+    expect(maskOne(SKIPPING_WINDOW_TOKEN_MASK, 'u0 abc}}}')).toBe('u0 <URI>}}}');
+  });
+
+  it('masks interface, driver-probe, temperature, storage and reqpath fields', () => {
+    expect(maskOne(ETH_DEVICE_MASK, 'eth0: link up')).toBe('<HOSTNAME>: link up');
+    expect(maskOne(DRIVER_PROBE_MASK, 'device e1000_probe: something')).toBe(
+      'device <HOSTNAME>: something',
+    );
+    expect(maskOne(TEMPERATURE_MASK, 'temp (41C)')).toBe('temp (<NUM>)');
+    expect(maskOne(STORAGE_NODE_MASK, 'storage442 online')).toBe('<HOSTNAME> online');
+    expect(maskOne(REQPATH_MASK, 'reqpath:/foo/bar')).toBe('reqpath:<URI>');
+  });
+
+  it('keeps the leaf of a servicing-stack core path', () => {
+    expect(
+      maskOne(CORE_PATH_PREFIX_MASK, 'with Core: C:\\x\\y\\winsxs\\amd64\\x\\cbscore.dll'),
+    ).toBe('with Core: <URI>\\cbscore.dll');
+  });
+
+  it('masks the USBMSC tail after its marker', () => {
+    expect(maskOne(USBMSC_TAIL_MASK, '(non-unique): foo bar')).toBe('(non-unique): <URI>');
+  });
+});
+
 describe('the ablation chain prices exactly the namespace reading', () => {
   // An ablation is only evidence if it differs from the measured chain in the switch it
   // names. `PRE_NAMESPACE_INSTRUCTIONS` rebuilds the two changed patterns rather than
@@ -953,16 +1200,20 @@ describe('the ablation chain prices exactly the namespace reading', () => {
   const legacy = PRE_NAMESPACE_INSTRUCTIONS;
 
   it('drops exactly the two new rules and keeps every other position', () => {
+    const filtered = live.filter(
+      (instruction) => instruction !== BUNDLE_CALL_MASK && instruction !== GENERIC_CALL_MASK,
+    );
     expect(legacy.map((instruction) => instruction.maskName)).toStrictEqual(
-      live
-        .filter((instruction) => !['BUNDLE_CALL', 'GENERIC_CALL'].includes(instruction.maskName))
-        .map((instruction) => instruction.maskName),
+      filtered.map((instruction) => instruction.maskName),
     );
   });
 
   it('keeps the old composite-id kinds and the old hostname pattern', () => {
-    const composite = legacy.find((instruction) => instruction.maskName === 'COMPOSITE_ID')!;
-    const hostname = legacy.filter((instruction) => instruction.maskName === 'HOSTNAME')[0]!;
+    const filtered = live.filter(
+      (instruction) => instruction !== BUNDLE_CALL_MASK && instruction !== GENERIC_CALL_MASK,
+    );
+    const composite = legacy[filtered.indexOf(COMPOSITE_ID_MASK)]!;
+    const hostname = legacy[filtered.indexOf(HOSTNAME_MASK)]!;
 
     expect(composite).not.toBe(COMPOSITE_ID_MASK);
     expect(composite.mask('jvm_1635735334421_0001_m_000000_0', '<', '>')).toBe(

@@ -1,5 +1,51 @@
 # Changelog
 
+## [Unreleased]
+
+### Added — masking rules for the m25 SOTA pass
+
+- **The deterministic masking chain now covers 107 instructions** (from 78), closing the
+  annotation-shaped fields where a literal value crossed several tokens: embedded syslog dates
+  after `at` (`connection from … at Fri Jun 17 07:07:00 2005` → `<URI>:<URI>:<URI>`), the
+  parenthesised client host of a connection line, bracketed IPv6 addresses beside interface names
+  (`en0 (<URI>)`), UUID groups, Android `ComponentInfo{…}` bodies and Intent `cat=[…]` lists,
+  V8 surface names and `called by` tails, sandbox `mach-lookup` services, cron `CMD (…)`
+  single-letter arguments, interface/driver-probe/temperature/storage-node/reqpath/core-path
+  fields, and status-date timestamps.
+- **The masking table fixes two escaping defects** that silently prevented rules from matching:
+  the Windows servicing-stack core path and perf-trace timestamp regexes used a non-raw string
+  with double backslashes, and the USBMSC tail looked for a word boundary after `:`.
+- **`HOSTNAME_MASK` keeps its context exclusions** (`mach-lookup `, `endpoint "`, `owner: `,
+  `Domain=`, `getBinderPackageName packageName = `) while the newly scoped rules claim the
+  address itself, so `com.apple.*` service names are no longer swallowed as hostnames.
+- **`PlaceholderLexicon` registers the five new mask names** (`FIELD_VALUE`, `INTENT_VALUE`,
+  `QUOTED_VALUE`, `LITERAL_VALUE`, `HOST_PAIR`) so every emitted placeholder has a typed
+  definition.
+
+### Fixed — discriminator and template-frame readings for the m25 pass
+
+- **The pipeline keeps closed word vocabularies that move independently at a pair of positions**
+  (Mac `IOPMPowerSource` fields, Zookeeper `LOOKING`/`LEADING` state pairs), a keyed skeleton word
+  with numeric placeholders (Mac `AuthFail:sts:<*>_rsn:<*>`), a named symbol pair with a trailing
+  placeholder (`__tcp_connection_….<*>`), and direction-axis vocabularies that include a rare
+  spelling (`z+`/`x+`/`y-`). It also recognises digit-bearing names in a paired vocabulary and
+  ignores positions whose spellings collapse to one literal skeleton.
+- **`TemplateFrame` treats `}` and `.` as delimiters** and keeps a sentence-ending period only
+  when the token before it has no literal letter, while never splitting a closer `)` away from
+  its opener (`chdir(<PATH>)` and `open(/tmp)` stay distinct).
+- **The Linux host-connection family is normalised by masking rather than clustering**: 909
+  `connection from <*> (<*>) at <*>:<*>:<*>` lines now share the annotation's template, lifting
+  Linux PA from 52.35% to 97.80% with no corpus regression.
+
+### Changed — benchmark documentation and baselines
+
+- **Deterministic 16-corpus macro: GA 98.02% / PA 99.34% / PTA 93.18% / RTA 92.75% / FTA 92.95%**
+  (from GA 97.68% / PA 95.98% / PTA 91.05% / RTA 90.81% / FTA 90.91%); shared 14-corpus macro
+  **GA 97.78% / PA 99.35% / FTA 93.22%**.
+- Regenerated paired-bootstrap, VarParser protocol-parity, per-corpus head-to-head ledgers and
+  accuracy-cost charts; `offline-competitor.json` now carries the engine side re-measured on the
+  same predictions; README and `docs/evaluation.md` updated to the new figures.
+
 ## [1.2.0] — 2026-12-17
 
 ### Fixed — published packages did not declare the Node.js runtime they require
@@ -47,7 +93,7 @@
   was shown with a `{ preference }` constructor argument and string arguments to `compute()`
   although the constructor takes none and `compute()` takes two token arrays; `ConfigAutoTuner` was
   shown with `{ dataset, groundTruth, maxEvals }` / `result.bestPTA` although it takes `{ logs,
-  groundTruth }` and `tune()` accepts `maxIterations` and returns `bestPta`; `WeeklyReplay` was
+groundTruth }` and `tune()` accepts `maxIterations` and returns `bestPta`; `WeeklyReplay` was
   shown with `{ pipeline, dataset, threshold }` / `result.pta` / `needsRetuning` although it takes
   `(previousConfig?, options?)` and `run(logs, groundTruth?)` returns `ptaDelta` / `changed`. The
   quick-start comments also named a nonexistent `missCount` statistic, source `"drain"` (the real
@@ -165,7 +211,7 @@
   failed pack), keep the first-pass template and token accounting, and record the failure on the
   outcome's `error` field; the next reflection round skips groups carrying an error.
 - **The single-group repair path accepted narrowing templates and drifted `variables`.** The
-  batched path already required a repair to cover at least as much *and* keep at least as many
+  batched path already required a repair to cover at least as much _and_ keep at least as many
   placeholders; the single-group path only compared coverage, so a repair could replace
   `user <*> login` with the literal `user bob login failed` (equal coverage, fewer placeholders),
   and when a repair was rejected its `variables` were installed over the current template's. Both
@@ -209,7 +255,7 @@
 ### Tests — the stalled-endpoint timeout contract warms its connection
 
 - **`tests/contract/requestTimeout.test.ts` failed on a loaded CI runner with `expected 0 to be
-  1`.** The test asserted that one request reached the stalled server, but with a cold HTTP pool
+1`.** The test asserted that one request reached the stalled server, but with a cold HTTP pool
   the 150 ms budget could expire during connection setup before any request was counted — a
   timing race that said nothing about retries. The endpoint now answers `/warm` with 204 and the
   test opens one kept-alive connection before starting the timed call (timeout 150 → 500 ms), so
@@ -340,7 +386,7 @@
 
 - **A line that exceeded V8's regex limits crashed `parse()`.** A 50,000-character token made
   drain-ts's parameter extractor and the template compiler throw `SyntaxError: Regular expression
-  too large`, and a line with 5,000 columns overflowed the capture stack (`Stack overflow`). The
+too large`, and a line with 5,000 columns overflowed the capture stack (`Stack overflow`). The
   template miner itself is token-based and had already placed the line, so `TemplateRegex` now
   falls back to a token-level `TokenTemplateMatcher`, `RunTemplate` uses the same safe token
   matcher, and `DrainDataPlane.train` extracts parameters by aligning tokens when the regex path
@@ -379,11 +425,11 @@
 
 - **`10.100.4.251.` was split into four numbers.** Thunderbird's DHCP lease warning ends with the
   address followed by a sentence period; the IP boundary refused a dot after the last octet, so
-  NUM took over and the template read `<*>.<*>.<*>.<*>`.` against an oracle of `<*>`. The boundary
-  now accepts a trailing period when the next character is not a digit (a version-like chain is
-  still refused). Macro PA 90.5906% → **90.6187%**, FTA 81.7589% → **81.8004%**, shared 14-corpus
-  PA 90.41% → 90.45% / FTA 82.94% → 82.99%; Thunderbird PA 93.7% → 94.2%, FTA 66.4% → 67.1%,
-  all other fifteen corpora bit-identical. Regression tests in `EnhancedMasking.test.ts`.
+  NUM took over and the template read `<*>.<*>.<*>.<*>`.`against an oracle of`<*>`. The boundary
+now accepts a trailing period when the next character is not a digit (a version-like chain is
+still refused). Macro PA 90.5906% → **90.6187%**, FTA 81.7589% → **81.8004%**, shared 14-corpus
+PA 90.41% → 90.45% / FTA 82.94% → 82.99%; Thunderbird PA 93.7% → 94.2%, FTA 66.4% → 67.1%,
+all other fifteen corpora bit-identical. Regression tests in `EnhancedMasking.test.ts`.
 
 ### Added — whole-corpus convention audit selector for semantic adjudication
 

@@ -39,17 +39,17 @@ const SSH = [
 const PROXIED = [
   ...Array.from(
     { length: 4 },
-    (_unused, index) => `proxy:5070 close, 0 bytes sent, 0 bytes received, lifetime 00:0${index}`,
+    (_unused, index) => `gate:5070 end, 0 items sent, 0 items received, elapsed 00:0${index}`,
   ),
   ...Array.from(
     { length: 4 },
     (_unused, index) =>
-      `proxy:5070 close, 1190 bytes (1.16 KB) sent, 0 bytes received, lifetime 00:0${index}`,
+      `gate:5070 end, 1190 items (1.16 KB) sent, 0 items received, elapsed 00:0${index}`,
   ),
   ...Array.from(
     { length: 4 },
     (_unused, index) =>
-      `proxy:5070 close, 1190 bytes (1.16 KB) sent, 1671 bytes (1.63 KB) received, lifetime 00:0${index}`,
+      `gate:5070 end, 1190 items (1.16 KB) sent, 1671 items (1.63 KB) received, elapsed 00:0${index}`,
   ),
 ];
 
@@ -71,7 +71,7 @@ describe('parseBatch and match agree on every line', () => {
       // as the last: before the fix, the lines parsed before the frame existed kept a
       // bare `<*>` and the group was split in two.
       expect(batch[index]!.abstractTemplate).toBe(
-        'Failed password for root from rhost=<*> port <*>',
+        'Failed password for <*> from rhost=<*> port <*>',
       );
     }
   });

@@ -121,7 +121,7 @@ const PLACEHOLDER_PATTERNS: Readonly<Record<string, string>> = {
   // requirement is what keeps a plain decimal from being read as hex — without it a
   // seven-digit value and a nine-digit value in two lines of one event would be typed
   // differently and split the template in two.
-  HEX: String.raw`(?:0[xX][0-9a-fA-F]+|(?=[0-9a-fA-F]*[a-fA-F])[0-9a-fA-F]{4,})`,
+  HEX: String.raw`(?:0[xX][0-9a-fA-F]+|(?=[0-9a-fA-F]*[a-fA-F])[0-9a-fA-F]{4,}|[eE][0-9a-fA-F]{2,}x)`,
   HOSTNAME: String.raw`(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,24}`,
   // A cluster member named with hyphens and a numeric suffix (`msra-sa-41`,
   // `mesos-master-1`), produced by the hyphenated-host rule in an address position. It
@@ -135,6 +135,14 @@ const PLACEHOLDER_PATTERNS: Readonly<Record<string, string>> = {
   // (no digit, and the event's own wording) is never asked to.
   QUALIFIER: String.raw`[A-Za-z][\w-]*\d[\w-]*`,
   PATH: String.raw`(?:/|[A-Za-z]:[\\/])[^\s<>]*`,
+  // A leading-star IRQ bitmask (`*14`), emitted by the `STAR_BITMASK` rule.
+  STAR_BITMASK: String.raw`\*\d+`,
+  // A GSI range (`0-23`), emitted by the `GSI_RANGE` rule.
+  GSI_RANGE: String.raw`\d+-\d+`,
+  // An object identity hash after `@` (`7317849d`), emitted by the `OBJECT_HASH` rule.
+  OBJECT_HASH: String.raw`[0-9a-fA-F]{5,8}`,
+  // A digit-bearing member or selector name, emitted by the `MEMBER` rules.
+  MEMBER: String.raw`[A-Za-z_]\w*\d\w*`,
   NUM: String.raw`[+-]?(?:\d+(?:[.,]\d+)*|\.\d+)`,
   /** The generic wildcard. Every other placeholder is a refinement of this one. */
   '*': String.raw`\S+`,
@@ -150,6 +158,14 @@ const PLACEHOLDER_PATTERNS: Readonly<Record<string, string>> = {
   '+': String.raw`\S+`,
 
   // ── Emitted only by callers or model answers ──
+  // Field values that the chain collapses as one span: cron's `next day:` value,
+  // intent key/value fields, quoted tags and the boolean/literal constants.
+  FIELD_VALUE: String.raw`\S+`,
+  INTENT_VALUE: String.raw`\S+`,
+  QUOTED_VALUE: String.raw`\S+`,
+  LITERAL_VALUE: String.raw`\S+`,
+  // A `host:host` pair joined by a colon, produced by the `HOST_PAIR` masking rule.
+  HOST_PAIR: String.raw`[a-z][\w-]*(?:\.[\w-]+)+:[a-z][\w-]*(?:\.[\w-]+)+`,
   HOST_PORT: String.raw`[\w][\w.-]*\.[\w.-]+:\d+`,
   SYSLOG_NUM: String.raw`\d+`,
   TIMESTAMP: String.raw`\d{4}[-/]\d{2}[-/]\d{2}(?:[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)?|\d{2}:\d{2}:\d{2}(?:[.,]\d+)?`,

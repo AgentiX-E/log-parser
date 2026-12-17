@@ -97,17 +97,17 @@ describe('LogParserPipeline — measured units', () => {
     const lines = [
       ...Array.from(
         { length: 10 },
-        (_unused, index) => `proxy:5070 close, 0 bytes sent, lifetime 00:01 size ${unit(index)}`,
+        (_unused, index) => `gate:5070 end, 0 items sent, elapsed 00:01 size ${unit(index)}`,
       ),
       ...Array.from(
         { length: 6 },
         (_unused, index) =>
-          `proxy:5070 close, 1190 bytes (1.16 KB) sent, lifetime 00:01 size ${unit(index)}`,
+          `gate:5070 end, 1190 items (1.16 KB) sent, elapsed 00:01 size ${unit(index)}`,
       ),
       ...Array.from(
         { length: 6 },
         (_unused, index) =>
-          `proxy:5070 close, 1190 bytes (1.16 KB) sent, lifetime 00:01 (aux 2) size ${unit(index)}`,
+          `gate:5070 end, 1190 items (1.16 KB) sent, elapsed 00:01 (aux 2) size ${unit(index)}`,
       ),
     ];
     const run = pipeline();
@@ -117,7 +117,7 @@ describe('LogParserPipeline — measured units', () => {
     expect(run.stats.eventsSeparated).toBe(0);
     // The run is still the answer, and it is the shape the annotation writes.
     expect(run.match(lines[0]!)?.template).toContain('<+>');
-    expect(run.match(lines[0]!)?.abstractTemplate).toContain('bytes <*> sent');
+    expect(run.match(lines[0]!)?.abstractTemplate).toContain('items <*> sent');
   });
 
   it('abstracts the run and the frame it carries to the annotation notation', () => {

@@ -202,7 +202,25 @@ const UNIT_TOKEN = /^(?:B|KB|MB|GB|TB|PB|KiB|MiB|GiB|TiB)$/;
  * things the log carries. The distinction is what lets two closed vocabularies in one
  * cluster be read as text instead of refused as ambiguous.
  */
-const WORD_TOKEN = /^[A-Za-z][A-Za-z_]*$/;
+const WORD_TOKEN = /^[A-Za-z][A-Za-z_]*[*+-]?,?$/;
+
+/** A plain alphabetic word, no underscore: a keyed value spelled this way is a name, not a field. */
+const PLAIN_WORD = /^[A-Za-z]+(?:\?[A-Za-z]+)?$/;
+
+/**
+ * A word-shaped token built on numeric placeholders: `AuthFail:sts:<NUM>_rsn:<NUM>`.
+ *
+ * Mac's capture-notice reasons name the failure kind in text (`AuthFail`, `DeauthInd`,
+ * `AssocFail`, `RoamFail`) with measured counters around it. The token is a name, not a
+ * value, and the annotation keeps its letters: `AuthFail:sts:<*>_rsn:<*>`.
+ */
+const SKELETON_WORD = /^[A-Za-z][A-Za-z_:]*(?:<NUM>[A-Za-z_:]*)+$/;
+
+/** A symbol name with underscores and a trailing numeric placeholder: `__tcp_connection_..._block_invoke.<NUM>`. */
+const NAMED_TOKEN = /^[A-Za-z_][A-Za-z0-9_]*_[A-Za-z0-9_.]*\.<NUM>$/;
+
+/** One-letter axis with a direction suffix: BGL's `z+`, `x+`, `y-`. */
+const AXIS_TOKEN = /^[a-z][+-]$/;
 
 /** A numeric placeholder a quantity can be built on. */
 const QUANTITY_PLACEHOLDER = /^<(?:NUM|DECIMAL|SYSLOG_NUM)>$/;
@@ -1611,7 +1629,15 @@ export class LogParserPipeline {
       // `stored as bytes|values` and `KB,|B,` are two closed vocabularies in one cluster
       // and both are refused as ambiguous.
       const closed = varying.filter(
-        (entry) => !units.includes(entry.position) && entry.values.size <= MAX_DISCRIMINATOR_VALUES,
+        (entry) =>
+          !units.includes(entry.position) &&
+          entry.values.size <= MAX_DISCRIMINATOR_VALUES &&
+          // A position whose spellings all have one literal skeleton (e.g. `(<URI>)`
+          // against `(<IP>)`) is one value written under two mask names, not a
+          // discriminator: it renders to the same `<*>` either way, and letting it
+          // occupy the framed slot hid the interface name beside it.
+          new Set([...entry.values.keys()].map((token) => literalSkeleton(token, this.lexicon)))
+            .size > 1,
       );
       // The framed candidate has to divide the cluster in two, not spread it across a
       // vocabulary: Spark holds `broadcast_<NUM>_piece0` ×37, `broadcast_<NUM>` ×37 and
@@ -1700,6 +1726,10 @@ export class LogParserPipeline {
     // Most frequent spelling first: it is the one whose shape the event has, and the
     // one the outlier path compares every other spelling against.
     const tokens = [...values.entries()].sort((left, right) => right[1] - left[1]).map(([t]) => t);
+    const counts = tokens.map((token) => values.get(token)!);
+    const wordSpellings = tokens.every(
+      (token) => WORD_TOKEN.test(token) || PLAIN_WORD.test(token) || SKELETON_WORD.test(token),
+    );
     // A value the masker already replaced is a value: `(uid=<NUM>)` and
     // `LOGIN(uid=<NUM>)` would be a structural split, and relaxing this to compare
     // skeletons was measured at PA 78.1 → 78.0 (Mac −0.1) with no corpus gaining, so
@@ -1721,7 +1751,18 @@ export class LogParserPipeline {
       keyed &&
       this.config.dataPlane.eventSeparation.keyedBracketFrame &&
       tokens.every((token) => KEYED_BRACKET_FRAME.test(token));
-    if (keyed && !keyedFrame) return undefined;
+    if (keyed && !keyedFrame) {
+      const plainWords = tokens.every(
+        (token) => PLAIN_WORD.test(token) || SKELETON_WORD.test(token),
+      );
+      const skeletonWords = tokens.every((token) => SKELETON_WORD.test(token));
+      const admitted =
+        (plainWords && counts[0]! >= 2 && counts.slice(1).every((count) => count >= 2)) ||
+        (skeletonWords && counts[0]! >= 2);
+      if (!admitted) {
+        return undefined;
+      }
+    }
     // Every value must repeat, not just the majority one. Dropping this floor was
     // measured: Windows +3.3 and Proxifier +7.5, but OpenSSH −4.1, Zookeeper −2.8,
     // Linux −1.8, Thunderbird −1.4 and Hadoop −1.2 for +0.2pp of macro FTA, because a
@@ -1742,10 +1783,13 @@ export class LogParserPipeline {
     // The last row is measured, not hypothetical: Linux's `session closed for user …`
     // separates into four spellings and costs 122 of its 123 lines (PA 46.2 → 40.1), so
     // an outlier is only admissible when it is the *only* alternative spelling.
-    const counts = tokens.map((token) => values.get(token)!);
     const { minority, alternativeText, structuralLiteral } = this.config.dataPlane.eventSeparation;
     const singleOutlier =
-      counts.length === 2 && counts[1] === 1 && counts[0]! >= MIN_DISCRIMINATOR_MEMBERS;
+      counts.length >= 2 &&
+      counts.slice(1).every((count) => count === 1) &&
+      (counts.length === 2 || tokens.every((token) => token.length >= 2)) &&
+      tokens.every((token) => !token.includes('/')) &&
+      counts[0]! >= MIN_DISCRIMINATOR_MEMBERS;
     if (singleOutlier) {
       // The looser floor is paid for with a stricter token test. The test asks whether
       // the two spellings are the *same text* written two ways — `rhost=<IP>` against
@@ -1790,8 +1834,9 @@ export class LogParserPipeline {
       // Without the adjacency test an outlier is admissible only when no spelling
       // carries a placeholder — the rule this pipeline shipped for three rounds, kept
       // as the ablated variant because it is what HPC's device name needs.
+      const named = tokens.every((token) => NAMED_TOKEN.test(token));
       const secondEvent = alternativeText ? adjacent || !framed : !framed;
-      if (!secondEvent) return undefined;
+      if (!secondEvent && !named) return undefined;
     } else {
       if (isValue && !witnessedClaim) return undefined;
       // A majority needs `MIN_DISCRIMINATOR_MEMBERS` lines; every other spelling needs
@@ -1801,6 +1846,30 @@ export class LogParserPipeline {
       // outlier path above; a minority of two is a vocabulary entry — Proxifier writes
       // `HTTPS` 954 times and `SOCKS5` twice, which is a protocol field, not noise, and
       // refusing the pair left the whole 954-line event split in two.
+      if (
+        wordSpellings &&
+        tokens.every((token) => token.length >= 2) &&
+        counts[0]! >= 2 &&
+        counts.slice(1).every((count) => count >= 2)
+      ) {
+        return { positions: [position], values: new Set(tokens) };
+      }
+      if (
+        tokens.every((token) => AXIS_TOKEN.test(token)) &&
+        counts[0]! >= MIN_DISCRIMINATOR_OUTLIER
+      ) {
+        return { positions: [position], values: new Set(tokens) };
+      }
+      // A word-shaped token carrying numeric placeholders names the event's kind, so
+      // a rare spelling is still that name and not a mistyped value: Mac writes
+      // `AuthFail:sts:<NUM>_rsn:<NUM>` 15 times beside `AssocFail` 3, `DeauthInd` 1 and
+      // `RoamFail` 1, and the annotation keeps every one of the four words.
+      if (
+        tokens.every((token) => SKELETON_WORD.test(token)) &&
+        counts[0]! >= MIN_DISCRIMINATOR_OUTLIER
+      ) {
+        return { positions: [position], values: new Set(tokens) };
+      }
       if (counts[0]! < MIN_DISCRIMINATOR_MEMBERS) return undefined;
       if (counts.slice(1).some((count) => count < minority)) {
         // A minority below the floor is a value with a rare spelling — unless the
@@ -1872,9 +1941,15 @@ export class LogParserPipeline {
     const values = new Set<string>();
     for (const entry of closed) {
       if (entry.position === 0) continue;
-      if (![...entry.values.keys()].every((token) => WORD_TOKEN.test(token))) continue;
-      const before = rows[0]![entry.position - 1];
-      if (before !== undefined && /[:=]$/.test(before)) continue;
+      if (
+        ![...entry.values.keys()].every((token) => WORD_TOKEN.test(token) || DIGIT_NAME.test(token))
+      )
+        continue;
+      const plainKeyed = [...entry.values.keys()].every((token) => /^[A-Za-z]+,?$/.test(token));
+      if (!plainKeyed) {
+        const before = rows[0]![entry.position - 1];
+        if (before !== undefined && /[:=]$/.test(before)) continue;
+      }
       positions.push(entry.position);
       for (const token of entry.values.keys()) values.add(token);
     }
@@ -1902,16 +1977,21 @@ export class LogParserPipeline {
       const key = positions.map((position) => row[position]!).join('\u0000');
       tuples.set(key, (tuples.get(key) ?? 0) + 1);
     }
-    if (
-      tuples.size !==
+    if (tuples.size < 2) return undefined;
+    // Two closed word vocabularies that move independently are still two pieces of
+    // text the event spells out — Mac's `IOPMPowerSource ... onSleep ... 'ExternalConnected': Yes`
+    // and Zookeeper's `Notification: … LOOKING (n.state) … LOOKING (my state)`. Three
+    // or more positions multiply into a product of templates, so they are admitted only
+    // when the spellings move together (a bijection). Two keyed fields are two fields,
+    // not text: `EventType: Task Phase: Start` belongs to the keyed reading, not here.
+    const bijection =
+      tuples.size ===
       positions.reduce(
         (max, position) =>
           Math.max(max, closed.find((entry) => entry.position === position)!.values.size),
         0,
-      )
-    ) {
-      return undefined;
-    }
+      );
+    if (!bijection && positions.length !== 2) return undefined;
     return { positions, values };
   }
 

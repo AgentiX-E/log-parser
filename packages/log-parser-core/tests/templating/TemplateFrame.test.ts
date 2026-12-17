@@ -99,6 +99,13 @@ describe('enrichWildcard — key frames', () => {
     expect(enrichWildcard(['tty=NODEVssh', 'tty=NODEVpts'])).toBe('tty=<*>');
   });
 
+  it('keeps the quotes around a quoted keyed value', () => {
+    // Android, 52 lines: `tag="RILJ_ACK_WL",` varies while the key, the quotes and the
+    // list comma are fixed. The annotation writes `tag="<*>",`, not `<*>,`.
+    expect(enrichWildcard(['tag="RILJ_ACK_WL",', 'tag="*launch*",'])).toBe('tag="<*>",');
+    expect(enrichWildcard(["label='foo';", "label='bar';"])).toBe("label='<*>';");
+  });
+
   it('does not treat a colon as a key separator', () => {
     // Proxifier writes `localhost:80`; reading that as key `localhost:` turned one
     // value into a frame and cost 1.5pp FTA.

@@ -126,7 +126,7 @@ describe('LogParserPipeline — per-cluster adoption', () => {
       '[ib_sm_sweep.c:<*>]: No topology change',
     );
     expect(pipeline.match('(root) CMD (run-parts /etc/cron.hourly)')?.abstractTemplate).toBe(
-      '(root) CMD (run-parts <*>)',
+      '(<*>) CMD (run-parts <*>)',
     );
     // `drain.match` returns the placeholder-only cluster on a similarity tie; the
     // fallback must still find the literal cluster this line already belongs to.

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { MaskingInstruction } from '@agentix-e/drain-ts';
 import { LogParserPipeline } from '../../src/pipeline/LogParserPipeline.js';
 import { toAbstractTemplate } from '../../src/templating/TemplateCanonicalizer.js';
 import type { ILLMProvider, LlmTemplateResult } from '../../src/llm/ILLMProvider.js';
@@ -106,7 +107,7 @@ describe('LogParserPipeline', () => {
       const same = pipeline.match(lines[0]!);
       expect(same).not.toBeNull();
       expect(same!.templateId).toBe(parsed[0]!.templateId);
-      expect(same!.template).toContain('<*>,');
+      expect(same!.template).toBe(parsed[0]!.template);
 
       // A tag the cluster has never seen is the same event.
       expect(
@@ -128,7 +129,10 @@ describe('LogParserPipeline', () => {
       // not the bare wildcard the data plane's matcher recognises, and nothing wrote a
       // template into memory here — so structure is the only tier that can answer.
       const pipeline = new LogParserPipeline({
-        drain: { enableAffixPreserving: true },
+        drain: {
+          enableAffixPreserving: true,
+          maskingInstructions: [new MaskingInstruction('(?<=\\btag=")[^"]*(?=")', '*')],
+        },
         layers: { dataPlane: { templateEnrichment: { enabled: false } } },
       });
       const lines = [

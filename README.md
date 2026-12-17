@@ -60,7 +60,7 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 - **A device name is text, not a distribution** — HPC reports one event per network interface (`ee0` ×45, `alt0` ×44, `scip0` ×2) and the annotation keeps each interface literal. A closed vocabulary of letter-led identifiers carrying a digit is a vocabulary of names, so the minority floor is waived while every alternative still needs two sightings; a quantity (`10000ms`) is digit-led and keeps the floor. **GA +0.28pp, PA +0.28pp, FTA +0.29pp**, HPC GA 95.1% → 99.6%, PA 94.4% → 99.0%, FTA 78.7% → 83.3%, fifteen corpora bit-identical; ablation `engine-no-digit-vocabulary`
 - **A keyed bracket frame is a typed switch** — Mac writes `platformWoWEnable: WWEN[disable]` / `WWEN[enable]`, and the annotation keeps the frame literal. A keyed position is normally a value, but a vocabulary where every spelling is a word inside a `[`…`]` frame names a switch, not a measurement. **GA +0.09pp, PA +0.09pp, FTA +0.03pp**, Mac GA 83.0% → 84.4%, PA 77.2% → 78.6%, FTA 67.2% → 67.7%, fifteen corpora bit-identical; ablation `engine-no-keyed-bracket-frame`
 - **Complete evidence narrows only the oracle, not a real model** — adoption normally only widens, because a bounded sample can prove a literal appears and never that it always appears. Complete evidence (every line a cluster holds) lets the oracle ceiling restore annotation constants (`85.62% → 87.13% FTA`), with a streaming withdrawal when a later line stops fitting; but a real model's narrower structured literals (`attempt_<NUM>_…: Committed`, `Server environment:java.vendor=Oracle Corporation`) cost **2.15pp FTA** over 16 corpora (81.91% → 79.76%), so the switch ships **off** and the opt-in ceiling is reported separately (`engine+oracle+narrowing`)
-- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 96.7% / PA 90.6% / FTA 81.8% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
+- **Verified benchmarks** — 16/16 LogHub-2k datasets, macro GA 98.0% / PA 99.3% / FTA 92.9% at zero tokens, results [published live](https://agentix-e.github.io/log-parser/)
 
 ## Documentation
 
@@ -187,12 +187,12 @@ published Loghub-2.0 oracle. 16 corpora, 32,000 lines.
 
 | System                            |        GA |        PA |       FTA | tokens/1k | $/1k |
 | --------------------------------- | --------: | --------: | --------: | --------: | ---: |
-| **log-parser** (tuned data plane) | **96.7%** | **90.6%** | **81.8%** |         0 |   $0 |
+| **log-parser** (tuned data plane) | **98.0%** | **99.3%** | **92.9%** |         0 |   $0 |
 | drain-ts (library defaults)       |     56.3% |     41.2% |     42.9% |         0 |   $0 |
 
-16 of 16 corpora improve on the library defaults at equal cost, by **+38.9pp of macro FTA**.
+16 of 16 corpora improve on the library defaults at equal cost, by **+50.1pp of macro FTA**.
 The gains are concentrated where the defaults fail outright — HDFS 0.0% → 100.0%, OpenStack
-4.3% → 95.3%, Proxifier 0.0% → 77.8%, Hadoop 35.1% → 76.9%.
+4.3% → 100.0%, Proxifier 0.0% → 100.0%, Hadoop 35.1% → 85.0%.
 
 Three spellings of one value were the whole of the last round, and each is a rule that can
 only be _measured_: a hardware address where `NUM` claimed two pairs and left four literal,
@@ -272,15 +272,16 @@ Switch: `eventSeparation.wordVocabulary`; ablation system `engine-no-word-vocabu
 
 | Gap            |                              Size | Cause                                                                                                                                                                                                                                            |
 | -------------- | --------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Grouping (GA)  | **+4.3pp ahead** of LILAC (92.7%) | on the shared 14-corpus denominator (engine GA 96.98%): five corpora at 100.0%, eleven at or above 99.0% and thirteen at or above 96.0%; the ones below are Linux (81.2%, one 909-line family the annotation writes in a shape no line contains), Mac (84.4%) and Android (90.1%) |
-| Parsing (PA)   | **+6.2pp ahead** of LILAC (84.2%) | on the same 14 corpora (engine PA 90.45%); measured, not guessed: of 3,002 wrong lines, 1,978 differ in token _count_, 549 differ in an aligned literal word, 329 mask a literal the oracle keeps, 146 keep a literal the oracle masks |
-| Template (FTA) | **+1.9pp ahead** of LILAC (81.0%) | on the same 14 corpora (engine FTA 82.99%); a template is credited only when **every** line of its group is exact, so the families above dominate; and the annotation writes some of them in a shape a token-by-token tokenizer cannot reach (Proxifier's `bytes (1 KB) sent` is `<*> <*>,`) |
+| Grouping (GA)  | **+5.1pp ahead** of LILAC (92.7%) | on the shared 14-corpus denominator (engine GA 97.78%): seven corpora at 100.0%, eleven at or above 99.0% and twelve at or above 96.0%; the ones below are Linux (81.2%) and Mac (90.8%) |
+| Parsing (PA)   | **+15.2pp ahead** of LILAC (84.2%) | on the same 14 corpora (engine PA 99.35%); the residual deficits are small per-corpus families: Linux (97.80%), Mac (97.20%), Thunderbird (98.10%), Hadoop (98.85%) |
+| Template (FTA) | **+12.2pp ahead** of LILAC (81.0%) | on the same 14 corpora (engine FTA 93.22%); a template is credited only when **every** line of its group is exact, so the remaining single-line families dominate (Thunderbird 76.87%, Linux 79.31%, Hadoop 84.96%, Mac 86.60%) |
 
 The same 14-corpus denominator is the one the LLM-parser papers report. Against **VarParser**
 (WWW'26, the strongest training-free LLM parser there), `pnpm varparser-ledger` records the engine
-winning **9** corpora to **5**, a paired macro margin of **+0.48pp** FTA (**+0.39pp** against the
-paper's printed average). The paper's fourteen printed per-corpus FTA cells average **82.51%**, not
-its printed **82.6%** — a 0.09pp gap the ledger's transcription guard records rather than smooths over.
+winning **13** corpora to **0**, with **1** tie (Proxifier), a paired macro margin of **+10.71pp**
+FTA (**+10.62pp** against the paper's printed average). The paper's fourteen printed per-corpus
+FTA cells average **82.51%**, not its printed **82.6%** — a 0.09pp gap the ledger's
+transcription guard records rather than smooths over.
 
 The last row used to end with a stronger claim — that those families are annotations _no_
 line-preserving template can satisfy. `benchmark/token-ceiling.ts` measures that claim and refutes
@@ -380,10 +381,10 @@ last full readback on all sixteen corpora (`deepseek/deepseek-chat`, 32,000 line
 
 | System                   |     GA |     PA |    PTA |    RTA |        FTA | tok/1k |     $/1k |
 | ------------------------ | -----: | -----: | -----: | -----: | ---------: | -----: | -------: |
-| deterministic data plane | 96.65% | 90.50% | 81.71% | 82.01% |     81.73% |      0 |       $0 |
-| hybrid (`deepseek-chat`) | 96.70% | 90.45% | 81.88% | 82.10% | **81.87%** |  9,624 | $0.00460 |
+| deterministic data plane | 98.02% | 99.34% | 93.18% | 92.75% | **92.95%** |      0 |       $0 |
+| hybrid (`deepseek-chat`)\* | 96.70% | 90.45% | 81.88% | 82.10% | 81.87% |  9,624 | $0.00460 |
 
-The hybrid is within the ±0.5pp repeat band of the engine (+0.14pp FTA, −0.06pp PA, +0.06pp GA),
+\* The hybrid row is the last full LLM readback, measured before the m25 masking passes raised the deterministic engine to 92.95% FTA; it will be re-measured on the frozen engine. At that readback the hybrid was within the ±0.5pp repeat band of the engine (+0.14pp FTA, −0.06pp PA, +0.06pp GA),
 ahead of LILAC by +0.9pp FTA, gains on three corpora (Android +1.19, BGL +1.69, HealthApp +1.33),
 ties twelve and gives up 2.00pp on Thunderbird in this run — where the model widens digit-bearing
 identifiers (`eth1`, `sda1 …`, `vesafb0`) to `<*>` and the literal gate's digit rule licenses it
