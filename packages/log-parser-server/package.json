@@ -1,6 +1,7 @@
 {
   "name": "@agentix-e/log-parser-server",
   "version": "1.1.0",
+  "license": "MIT",
   "description": "REST API server for the log-parser framework. Built on Fastify with OpenTelemetry instrumentation.",
   "type": "module",
   "module": "./dist/index.js",

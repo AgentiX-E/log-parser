@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fixed — license metadata and two README drifts
+
+- **The repository linked to a `LICENSE` file that did not exist and every published
+  `package.json` lacked a `license` field.** Added the MIT `LICENSE` (matching the README badge),
+  declared `"license": "MIT"` in the root and all seven package manifests, removed a duplicated
+  `Post-processing` line from the README architecture diagram, and listed
+  `examples/custom-provider.mjs` in the README example table (it was already run by `pnpm example`
+  and referenced from `docs/README.md`).
+
 ### Fixed — variance evidence survives a one-spelling cap
 
 - **`VarianceLedger` with `maxValues: 1` dropped the dissenting spelling and settled unchanged.**

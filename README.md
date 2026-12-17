@@ -21,7 +21,6 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
        Language detection     Prefix-tree              ILLMProvider (DI)
        Multi-lang tokenize    Masking                  Batched extraction
        Structured extract     Persistence              Post-processing
-                                                       Post-processing
 ```
 
 ### Key Features
@@ -81,6 +80,7 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 | [`examples/generic-text.mjs`](./examples/generic-text.mjs)                 | four text corpora and a custom chain, asserted in CI               |
 | [`examples/aggregation.mjs`](./examples/aggregation.mjs)                   | silent windows, drops, numeric scales, rollups, asserted in CI     |
 | [`examples/persistence.mjs`](./examples/persistence.mjs)                   | snapshot resume with a provider and with a string, asserted in CI  |
+| [`examples/custom-provider.mjs`](./examples/custom-provider.mjs)           | a user-written LLM and embedding provider through DI, asserted in CI |
 
 ## Packages
 

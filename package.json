@@ -2,6 +2,7 @@
   "name": "log-parser",
   "private": true,
   "version": "1.1.0",
+  "license": "MIT",
   "description": "A production-grade, composable intelligent log parsing engine for Node.js and Browser, built on TypeScript with dependency-injection-driven architecture.",
   "type": "module",
   "scripts": {
