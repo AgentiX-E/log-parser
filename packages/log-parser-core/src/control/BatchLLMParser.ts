@@ -245,8 +245,17 @@ export class BatchLLMParser {
         for (const group of groups) {
           const current = byPartition.get(group.partitionId);
           if (!current || current.coverage >= 1 || current.error !== undefined) continue;
-          const refined = await this.reflect(group, current, { batchId, modelId });
-          byPartition.set(group.partitionId, refined);
+          try {
+            const refined = await this.reflect(group, current, { batchId, modelId });
+            byPartition.set(group.partitionId, refined);
+          } catch (error) {
+            // A failed repair must not discard the template the first pass already
+            // produced for every group; the outcome records the failure instead.
+            byPartition.set(group.partitionId, {
+              ...current,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
         }
       }
     }
@@ -286,7 +295,19 @@ export class BatchLLMParser {
         maxGroupsPerCall: this.maxGroupsPerCall,
         maxEstimatedTokensPerCall: this.maxEstimatedTokensPerCall,
       })) {
-        const answers = await this.reflectPack(pack, byPartition, reflectionContext, provider);
+        let answers: (LlmTemplateResult | undefined)[];
+        try {
+          answers = await this.reflectPack(pack, byPartition, reflectionContext, provider);
+        } catch (error) {
+          // Keep every first-pass outcome in the failed pack and stop retrying it:
+          // `error` makes `needsReflection` false, so the next round skips it.
+          const message = error instanceof Error ? error.message : String(error);
+          for (const group of pack) {
+            const current = byPartition.get(group.partitionId)!;
+            byPartition.set(group.partitionId, { ...current, error: message });
+          }
+          continue;
+        }
 
         for (let index = 0; index < pack.length; index++) {
           const group = pack[index]!;
@@ -502,13 +523,16 @@ export class BatchLLMParser {
     );
 
     const coverage = this.coverageOf(refined.template, group.samples);
+    const accepted =
+      refined.template.length > 0 &&
+      coverage >= current.coverage &&
+      countPlaceholders(refined.template) >= countPlaceholders(current.template);
     return {
       ...current,
-      template:
-        coverage >= current.coverage && refined.template ? refined.template : current.template,
-      variables: refined.template ? refined.variables : current.variables,
+      template: accepted ? refined.template : current.template,
+      variables: accepted ? refined.variables : current.variables,
       confidence: Math.max(current.confidence, refined.confidence),
-      coverage: Math.max(current.coverage, coverage),
+      coverage: accepted ? coverage : current.coverage,
       calls: current.calls + refined.iterations,
       promptTokens: current.promptTokens + usage.promptTokens,
       completionTokens: current.completionTokens + usage.completionTokens,

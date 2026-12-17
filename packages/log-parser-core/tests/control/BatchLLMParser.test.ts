@@ -24,6 +24,11 @@ import {
   NonErrorRejectingProvider,
   SparseBatchProvider,
 } from '../support/referenceProvider.js';
+import type {
+  IBatchLLMProvider,
+  LlmBatchExtractionResult,
+  LlmTemplateResult,
+} from '../../src/llm/ILLMProvider.js';
 
 const GROUP_A: SampleGroup = {
   partitionId: 0,
@@ -412,5 +417,78 @@ describe('dedicated reflection provider', () => {
     await parser.parseGroups([ragged]);
     const reflectorRecords = ledger.entries.filter((e) => e.modelId === 'reference/reflector');
     expect(reflectorRecords.length).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * A non-batching provider whose repair answer specialises the template to one
+ * sample. It is the single-group twin of {@link NarrowingBatchProvider}.
+ */
+class NarrowingSingleProvider extends LongestCommonPrefixProvider {
+  override async extractTemplate(logSamples: readonly string[]): Promise<LlmTemplateResult> {
+    const callIndex = this.calls.length;
+    const result = await super.extractTemplate(logSamples);
+    if (callIndex === 0) return result;
+    return {
+      template: logSamples[logSamples.length - 1] ?? '',
+      variables: [{ position: 1, value: 'bob', category: 'GENERIC' }],
+      confidence: 0.99,
+      usage: result.usage,
+    };
+  }
+}
+
+/** A batch provider whose repair round fails, leaving the first pass intact. */
+class FailingReflectionBatchProvider
+  extends LongestCommonPrefixProvider
+  implements IBatchLLMProvider
+{
+  readonly supportsBatching = true as const;
+
+  async extractTemplateBatches(): Promise<LlmBatchExtractionResult> {
+    throw new Error('reflection gateway unavailable');
+  }
+}
+
+describe('reflection provider failure containment', () => {
+  const ragged: SampleGroup = {
+    partitionId: 30,
+    samples: ['user alice login', 'user bob login failed'],
+  };
+
+  it('keeps the first-pass outcome when the single-group repair call fails', async () => {
+    const provider = new LongestCommonPrefixProvider({ failOnCall: [1] });
+    const parser = new BatchLLMParser(provider, new TokenLedger(), {
+      selfReflectionIterations: 2,
+    });
+
+    const [outcome] = await parser.parseGroups([ragged]);
+    expect(outcome!.template).toBe('user <*> login');
+    expect(outcome!.coverage).toBeCloseTo(0.5, 6);
+    expect(outcome!.error).toContain('simulated failure');
+  });
+
+  it('keeps the first-pass outcome when the batched repair call fails', async () => {
+    const primary = new BatchEchoProvider({ modelId: 'reference/primary' });
+    const reflector = new FailingReflectionBatchProvider({ modelId: 'reference/reflector' });
+    const parser = new BatchLLMParser(primary, new TokenLedger(), {
+      reflectionProvider: reflector,
+      selfReflectionIterations: 2,
+    });
+
+    const [outcome] = await parser.parseGroups([ragged]);
+    expect(outcome!.template).toBe('user <*> login');
+    expect(outcome!.error).toContain('reflection gateway unavailable');
+  });
+
+  it('refuses a single-group repair that narrows and keeps the current variables', async () => {
+    const parser = new BatchLLMParser(new NarrowingSingleProvider(), new TokenLedger(), {
+      selfReflectionIterations: 2,
+    });
+
+    const [outcome] = await parser.parseGroups([ragged]);
+    expect(outcome!.calls).toBeGreaterThan(1);
+    expect(outcome!.template).toBe('user <*> login');
+    expect(outcome!.variables.map((variable) => variable.position)).toEqual([1]);
   });
 });

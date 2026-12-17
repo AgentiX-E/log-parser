@@ -153,4 +153,12 @@ describe('RagTemplateRetriever — index hygiene', () => {
     expect(retriever.templateCount).toBe(0);
     expect(retriever.findSimilar(['unique', 'token'])).toBeNull();
   });
+
+  it('clears templates and the token index together', () => {
+    const retriever = new RagTemplateRetriever();
+    retriever.addTemplate(createTemplate('t1', ['a', 'b']));
+    retriever.clear();
+    expect(retriever.templateCount).toBe(0);
+    expect(retriever.findTopK(['a', 'b'], 3)).toEqual([]);
+  });
 });

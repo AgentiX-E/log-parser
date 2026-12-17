@@ -312,12 +312,15 @@ export class TemplateRegistry {
 
     // A run template is narrower than its lines, so it cannot be filed by token count.
     // It is tried first and it is only ever strict: `RunTemplate` validates each typed
-    // placeholder against the token it covers, so there is no looser reading of it.
-    for (const { entry, compiled } of this.runEntries.values()) {
-      if (!compiled.matches(text)) continue;
-      entry.hits += 1;
-      this.hits += 1;
-      return entry;
+    // placeholder against the token it covers, so there is no looser reading of it and
+    // a loose lookup must not report one as a loose match.
+    if (tier === 'strict') {
+      for (const { entry, compiled } of this.runEntries.values()) {
+        if (!compiled.matches(text)) continue;
+        entry.hits += 1;
+        this.hits += 1;
+        return entry;
+      }
     }
 
     const tokens = this.tokenize(text);
@@ -418,6 +421,7 @@ export class TemplateRegistry {
     this.regexCache.clear();
     this.regexUsers.clear();
     this.runEntries.clear();
+    this.retriever.clear();
     this.hits = 0;
     this.lookups = 0;
   }

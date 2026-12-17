@@ -343,3 +343,28 @@ describe('TemplateRegistry — the data plane owns the text model', () => {
     expect(restored.hitRate).toBeCloseTo(0.5);
   });
 });
+
+describe('TemplateRegistry — clearing drops every index', () => {
+  it('does not let a cleared template win the refine decision', () => {
+    const registry = new TemplateRegistry({ mergeThreshold: 0.5 });
+    for (let clusterId = 1; clusterId <= 3; clusterId += 1) {
+      registry.register({
+        clusterId,
+        typedTemplate: `Node <*> reported disk usage ${clusterId} pct`,
+      });
+    }
+    registry.clear();
+    registry.register({ clusterId: 1, typedTemplate: 'Node <*> reported disk usage 85 pct' });
+
+    const decision = registry.decide('Node <*> reported disk usage <*> pct');
+    expect(decision.action).toBe('merge');
+  });
+
+  it('never reports a strict run-template match as loose', () => {
+    const registry = new TemplateRegistry();
+    registry.register({ clusterId: 1, typedTemplate: 'close <+> sent' });
+
+    expect(registry.matchStrict('close 10 bytes sent')?.clusterId).toBe(1);
+    expect(registry.matchLoose('close 10 bytes sent')).toBeNull();
+  });
+});

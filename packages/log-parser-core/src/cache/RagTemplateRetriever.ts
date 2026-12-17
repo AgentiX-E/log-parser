@@ -36,6 +36,13 @@ export class RagTemplateRetriever {
     }
   }
 
+  /** Drop every template and its index entries. */
+  clear(): void {
+    this.templates.clear();
+    this.tokenIndex.clear();
+    this.templateList = [];
+  }
+
   /**
    * Remove a template from every index.
    *

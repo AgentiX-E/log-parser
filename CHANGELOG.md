@@ -2,6 +2,42 @@
 
 ## [Unreleased]
 
+### Fixed — clearing the template registry now clears its retrieval index too
+
+- **`TemplateRegistry.clear()` left every previously registered template in the internal
+  `RagTemplateRetriever`.** After a clear and a fresh registration, `decide()` still ranked the
+  stale templates first (their ids no longer existed in `byId`), so the top-three literal-overlap
+  candidates could all be dead entries and a candidate that should have merged with a live template
+  was reported as `insert`. `RagTemplateRetriever` gained a `clear()` method and the registry calls
+  it alongside its other indexes. Regression test clears a registry of three near-duplicate
+  templates, registers one live template, and asserts `decide()` still merges
+  (`tests/cache/TemplateRegistry.test.ts`, +2 tests; `tests/cache/RagTemplateRetriever.test.ts`,
+  +1 test).
+
+### Fixed — a run template is never reported by the loose lookup
+
+- **`TemplateRegistry.matchLoose()` returned run templates (`<+>`) that had matched strictly.**
+  The run-template loop ran before the tier check, so a line that strictly matched a run template
+  was reported as a loose match and bumped the hit counter twice across the two tiers. Run
+  templates are strict-only by construction (`RunTemplate` validates each typed placeholder), so
+  the loop now runs only for the strict tier.
+
+### Fixed — a failed repair call cannot discard first-pass templates, and single-group repair cannot narrow
+
+- **Self-reflection failures escaped `BatchLLMParser.parseGroups()` and rejected the whole call.**
+  A single failing repair round-trip — per-group or batched — threw away every first-pass outcome
+  the caller had already paid for. Both repair paths now contain the failure per group (or per
+  failed pack), keep the first-pass template and token accounting, and record the failure on the
+  outcome's `error` field; the next reflection round skips groups carrying an error.
+- **The single-group repair path accepted narrowing templates and drifted `variables`.** The
+  batched path already required a repair to cover at least as much *and* keep at least as many
+  placeholders; the single-group path only compared coverage, so a repair could replace
+  `user <*> login` with the literal `user bob login failed` (equal coverage, fewer placeholders),
+  and when a repair was rejected its `variables` were installed over the current template's. Both
+  paths now share the same acceptance rule and replace `template`/`variables`/`coverage` together.
+  Regression tests cover failing single-group and batched reflection calls, plus narrowing and
+  variable retention on the single-group path (`tests/control/BatchLLMParser.test.ts`, +3 tests).
+
 ### Fixed — a WebWorkerPipeline call can no longer resolve with another call's result
 
 - **Concurrent `parse()` calls shared one message listener pair on the worker.** Each call resolved
