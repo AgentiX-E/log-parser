@@ -24,6 +24,9 @@ pnpm paired-bootstrap
 
 # independent recomputation with the official TA-Eval-Rep code (needs Python + pandas)
 pnpm verify:official
+
+# re-run the official Python Drain baseline on the same 16 corpora (needs Python + pandas)
+pnpm verify:drain
 ```
 
 In CI the same harness runs from `.github/workflows/sota-benchmark.yml`. The zero-token
@@ -266,6 +269,21 @@ the TypeScript implementation to a **maximum absolute difference of 2.22e-16** a
 FTA; the macro averages are identical: 16-corpus **GA 96.73% / PA 90.59% / FTA 81.76%** and shared
 14-corpus **GA 96.98% / PA 90.41% / FTA 82.94%**. Two independent implementations therefore stand
 behind every metric a reviewer will re-check.
+
+**The reference baseline is re-run, not transcribed.** The published `Drain` row above
+(84.3 / 46.8 / 28.2) belongs to the legacy Loghub-2k annotation. `pnpm verify:drain` downloads
+the official Loghub-2.0 Python Drain implementation and its published per-corpus settings
+(depth, similarity threshold, preprocessing regexes) at the same pinned commit `ac4aad2`, parses
+the same 2,000-line corrected-annotation corpora, and scores the output with the official
+TA-Eval-Rep evaluator. The scripts stay out of the repository (MIT header on the Drain file;
+the surrounding loghub-2.0 repository is GPL-3.0).
+
+| System | Corpora | GA | PA | FTA |
+| --- | ---: | ---: | ---: | ---: |
+| Official Python Drain (`ac4aad2`) | 14 | 85.31% | 31.13% | 27.95% |
+| Official Python Drain (`ac4aad2`) | 16 | 86.57% | 32.66% | 31.16% |
+
+The re-run also reproduces the official RQ2 effectiveness table's Drain cells at the same commit on 40 of 42 shared-corpus cells within 0.001; exceptions: HDFS PA 0.500 vs 0.354, HDFS FTA 0.323 vs 0.267. Differences are recorded in `official-drain.json` instead of smoothed over. `benchmark/verify-drain.ts` compares both macro rows and this sentence against the rerun artefact and fails on a stale number or a missing row.
 
 ### Leaders on a different scale — baselines, not plotted points
 

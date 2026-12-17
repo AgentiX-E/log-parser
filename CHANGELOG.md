@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Added — official Python Drain baseline re-run
+
+- **The reference baseline is re-run from upstream code.** `benchmark/validation/official_drain_recompute.py`
+  downloads the official Loghub-2.0 Python Drain implementation, its per-corpus benchmark
+  settings and the TA-Eval-Rep evaluator at the pinned commit `ac4aad2` (at run time, never
+  vendored), parses the same 16 corrected-annotation corpora with the published depth,
+  similarity threshold and preprocessing regexes, and writes `benchmark/results/official-drain.json`.
+  Macros: 14-corpus **GA 85.31% / PA 31.13% / FTA 27.95%**; 16-corpus **GA 86.57% / PA 32.66% /
+  FTA 31.16%**.
+- **Reproduction gap recorded, not smoothed over.** The rerun matches the official RQ2
+  effectiveness table's Drain column on 40 of 42 shared-corpus cells within 0.001; the two
+  exceptions are HDFS PA (0.500 published vs 0.354 rerun) and HDFS FTA (0.323 vs 0.267), both
+  produced by the pinned official code. `pnpm verify:drain` re-runs the script and
+  `benchmark/verify-drain.ts` checks both published macro rows and the RQ2 comparison sentence
+  against the artefact (4 tests); wired into the SOTA Benchmark deterministic job before the
+  paid stage and documented in `docs/evaluation.md`.
+
 ### Added — journal-grade statistical evidence for the head-to-head margins
 
 - **Paired corpus-level bootstrap and exact sign-flip test.** `benchmark/paired-bootstrap.ts`

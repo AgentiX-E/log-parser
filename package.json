@@ -38,7 +38,8 @@
     "typecheck:tests": "pnpm -r run typecheck:tests",
     "semantic-judge": "npx tsx benchmark/semantic-judge-cli.ts --datasets all --runs 1 --out benchmark/results/semantic-judge.json --md benchmark/results/semantic-judge.md",
     "paired-bootstrap": "npx tsx benchmark/paired-bootstrap-cli.ts --json benchmark/results/deterministic.json --out benchmark/results/paired-bootstrap.json --md benchmark/results/paired-bootstrap.md",
-    "verify:official": "npx tsx benchmark/export-predictions.ts --out benchmark/results/predictions.json && python3 benchmark/validation/official_recompute.py --predictions benchmark/results/predictions.json --deterministic benchmark/results/deterministic.json --out benchmark/results/official-recompute.json"
+    "verify:official": "npx tsx benchmark/export-predictions.ts --out benchmark/results/predictions.json && python3 benchmark/validation/official_recompute.py --predictions benchmark/results/predictions.json --deterministic benchmark/results/deterministic.json --out benchmark/results/official-recompute.json",
+    "verify:drain": "python3 benchmark/validation/official_drain_recompute.py --out benchmark/results/official-drain.json && npx tsx benchmark/verify-drain.ts --json benchmark/results/official-drain.json --evaluation docs/evaluation.md"
   },
   "engines": {
     "node": ">=22.0.0",

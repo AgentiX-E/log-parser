@@ -162,6 +162,13 @@ jobs:
       - name: Independent recomputation with the official TA-Eval-Rep evaluator
         run: pnpm verify:official
 
+      # The upstream Python Drain implementation and its published per-corpus
+      # settings, downloaded at the same pinned commit and run over the same 16
+      # corrected-annotation corpora. Establishes the training-free baseline from
+      # the reference code itself instead of transcribing a table row.
+      - name: Official Python Drain baseline
+        run: pnpm verify:drain
+
       # The experiment's best-scoring deliverable combination must be the default
       # the product ships. Oracle ceilings and failed runs are excluded by score,
       # and accuracy is priced against tokens, so a free engine beats a paid hybrid
