@@ -478,7 +478,10 @@ await pipeline.persist(); // Drain tree, templates, aliases, ledger, counters
 which is what a remote store needs because a constructor cannot await. Ready-made providers
 ship in `@agentix-e/log-parser-node` (`FilePersistence`, `MemoryPersistence`) and
 `@agentix-e/log-parser-browser` (`IndexedDBPersistence`). With no provider injected,
-`persist()` / `restore()` are safe no-ops and the default path does no I/O.
+`persist()` / `restore()` are safe no-ops and the default path does no I/O. The shipped
+providers keep the durability contract: `FilePersistence` writes a temporary file beside the
+target and renames it into place, and `IndexedDBPersistence.saveState()` resolves only after the
+transaction commits (and `loadState()` refuses a stored value that is not a `Uint8Array`).
 
 For a caller-managed snapshot instead, `serializeState()` is a string and `importState()`
 tolerates missing sections, so a snapshot from an older version still loads:

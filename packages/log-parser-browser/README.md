@@ -155,8 +155,8 @@ Implements `IPersistenceProvider` from `@agentix-e/log-parser-core`. Stores seri
 | Method | Description |
 |--------|-------------|
 | `init()` | Open or create the IndexedDB database. Must be called before `saveState()` / `loadState()`. |
-| `saveState(state: Uint8Array)` | Persist a serialized Drain snapshot. |
-| `loadState()` | Retrieve the previously persisted snapshot, or `null`. |
+| `saveState(state: Uint8Array)` | Persist a serialized Drain snapshot. Resolves only after the transaction commits; rejects on request, transaction, or abort failure. |
+| `loadState()` | Retrieve the previously persisted snapshot, or `null`. Rejects with a `TypeError` if the stored value is not a `Uint8Array`. |
 | `isInitialized()` | Returns `true` if the database is ready. |
 
 ### `WebWorkerPipeline`
@@ -164,8 +164,8 @@ Implements `IPersistenceProvider` from `@agentix-e/log-parser-core`. Stores seri
 | Method | Description |
 |--------|-------------|
 | `new WebWorkerPipeline(worker: Worker)` | Wrap a Web Worker for offloading log parsing. |
-| `parse(lines: string[])` | Send batch to the worker, returns parsed templates as `Promise`. |
-| `terminate()` | Terminate the underlying Web Worker and release resources. |
+| `parse(lines: string[])` | Send batch to the worker, returns parsed templates as `Promise`. Calls are dispatched one at a time; overlapping calls queue and run in order as each previous call settles. |
+| `terminate()` | Terminate the underlying Web Worker and release resources. Rejects in-flight and queued calls and makes later calls fail fast. |
 
 ## Related Packages
 

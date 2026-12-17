@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { IPersistenceProvider } from '@agentix-e/log-parser-core';
@@ -51,7 +52,20 @@ export class FilePersistence implements IPersistenceProvider {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
-    fs.writeFileSync(this.filePath, state);
+    // Write beside the target and rename into place: rename is atomic on the
+    // same filesystem, so a crash or a failed write never leaves a truncated
+    // snapshot where a reader expects a complete one.
+    const tempPath = path.join(
+      dir,
+      `.${path.basename(this.filePath)}.${process.pid}.${randomUUID()}.tmp`,
+    );
+    try {
+      fs.writeFileSync(tempPath, state);
+      fs.renameSync(tempPath, this.filePath);
+    } catch (error) {
+      fs.rmSync(tempPath, { force: true });
+      throw error;
+    }
   }
 
   loadState(): Uint8Array | null {

@@ -126,7 +126,7 @@ await pipeline.persist();   // creates parent dirs and writes the snapshot
 | `FilePersistence` | Local filesystem       | Durable single-node state, cold-start resume |
 | `MemoryPersistence` | In-process memory    | Tests, transient sessions, reference impl    |
 
-`FilePersistence` returns `null` when the snapshot file is absent (normal cold start). Both providers are structurally compatible with drain-ts `PersistenceHandler`. For remote stores, implement `IPersistenceProvider` directly (async `saveState`/`loadState`).
+`FilePersistence` returns `null` when the snapshot file is absent (normal cold start) and replaces snapshots atomically (temporary file beside the target, then rename), so a crash or failed write never leaves a partial snapshot behind. Both providers are structurally compatible with drain-ts `PersistenceHandler`. For remote stores, implement `IPersistenceProvider` directly (async `saveState`/`loadState`).
 
 ## Related Packages
 

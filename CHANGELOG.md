@@ -2,6 +2,39 @@
 
 ## [Unreleased]
 
+### Fixed — a WebWorkerPipeline call can no longer resolve with another call's result
+
+- **Concurrent `parse()` calls shared one message listener pair on the worker.** Each call resolved
+  on the next message to arrive, so two overlapping parses both received the first response and the
+  second was dropped; a `postMessage` that threw left its listeners attached, and `terminate()` left
+  pending promises unsettled forever. Calls are now dispatched one at a time (queued calls start as
+  soon as the previous one settles, whether it resolved or failed), a synchronous `postMessage`
+  failure cleans up its listeners before rejecting, and `terminate()` rejects in-flight and queued
+  calls and makes later calls fail fast. The worker protocol (`{ type: 'parse', lines }` in, bare
+  payload out) is unchanged. Regression tests cover serialisation, queue recovery after failure,
+  throwing `postMessage`, and termination (`tests/WebWorkerPipeline.test.ts`, 6 → 11 tests).
+
+### Fixed — IndexedDB persistence waits for the commit and refuses foreign values
+
+- **`IndexedDBPersistence.saveState()` resolved on the request's `success` event, before the
+  transaction committed.** A transaction aborted afterwards (quota exhausted, disk full) had rolled
+  the write back while the caller had already been told it was durable. It now awaits the
+  transaction's `complete` event and rejects with the request, transaction or abort reason.
+  `loadState()` also validated the stored value: a non-`Uint8Array` left under the key by another
+  writer used to be returned with a cast, breaking the contract at the pipeline's deserializer; it
+  now rejects with a readable `TypeError` (a tag check, so structured clone across realms still
+  loads). Regression tests cover commit timing, abort/error reasons, the null result and a
+  non-byte value (`tests/IndexedDBPersistence.test.ts`, 12 → 23 tests).
+
+### Fixed — FilePersistence replaces snapshots atomically
+
+- **`FilePersistence.saveState()` truncated the snapshot in place with `writeFileSync`.** A crash
+  or a failed write mid-stream left a partial file where the next cold start expected a complete
+  snapshot. It now writes a uniquely named temporary file beside the target and renames it into
+  place (atomic on the same filesystem), removing the temporary on failure. Two regression tests
+  assert the inode changes on replacement with no temporary left behind, and that a failed replace
+  leaves the directory clean (`tests/Persistence.test.ts`, 8 → 10 tests).
+
 ### Tests — the stalled-endpoint timeout contract warms its connection
 
 - **`tests/contract/requestTimeout.test.ts` failed on a loaded CI runner with `expected 0 to be

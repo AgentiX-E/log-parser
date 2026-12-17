@@ -303,3 +303,170 @@ describe('IndexedDBPersistence — failure paths', () => {
     await expect(persistence.loadState()).rejects.toThrow(/Request failed: unknown error/);
   });
 });
+
+describe('IndexedDBPersistence — commit semantics and stored shape', () => {
+  function openWith(createTransaction: () => unknown): IDBFactory {
+    const fakeDb = {
+      transaction: () => createTransaction(),
+    };
+    return {
+      open: () => {
+        const request = {
+          onsuccess: null as unknown as ((ev: Event) => void) | null,
+          onerror: null as unknown as ((ev: Event) => void) | null,
+          onupgradeneeded: null as unknown as ((ev: Event) => void) | null,
+          result: fakeDb,
+          error: null,
+        };
+        queueMicrotask(() => request.onsuccess?.(new Event('success')));
+        return request as unknown as IDBOpenDBRequest;
+      },
+    } as unknown as IDBFactory;
+  }
+
+  it('resolves saveState only after the transaction commits', async () => {
+    const events: string[] = [];
+    const tx = {
+      error: null as DOMException | null,
+      oncomplete: null as unknown as (() => void) | null,
+      onerror: null as unknown as (() => void) | null,
+      onabort: null as unknown as (() => void) | null,
+      objectStore: () => ({
+        put: () => {
+          const request = {
+            onsuccess: null as unknown as (() => void) | null,
+            onerror: null as unknown as (() => void) | null,
+            error: null as DOMException | null,
+          };
+          queueMicrotask(() => request.onsuccess?.());
+          return request;
+        },
+      }),
+    };
+    const persistence = new IndexedDBPersistence(openWith(() => tx));
+    await persistence.init();
+
+    const saving = persistence.saveState(new Uint8Array([1])).then(() => events.push('resolved'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(events).toEqual([]);
+
+    tx.oncomplete?.();
+    await saving;
+    expect(events).toEqual(['resolved']);
+
+    // A later event cannot settle an already-finished save a second time.
+    tx.onerror?.();
+    tx.onabort?.();
+  });
+
+  it('rejects saveState when the transaction aborts after the request succeeds', async () => {
+    const tx = {
+      error: new DOMException('Quota exceeded', 'QuotaExceededError') as DOMException | null,
+      oncomplete: null as unknown as (() => void) | null,
+      onerror: null as unknown as (() => void) | null,
+      onabort: null as unknown as (() => void) | null,
+      objectStore: () => ({
+        put: () => {
+          const request = {
+            onsuccess: null as unknown as (() => void) | null,
+            onerror: null as unknown as (() => void) | null,
+            error: null as DOMException | null,
+          };
+          queueMicrotask(() => request.onsuccess?.());
+          return request;
+        },
+      }),
+    };
+    const persistence = new IndexedDBPersistence(openWith(() => tx));
+    await persistence.init();
+
+    const saving = persistence.saveState(new Uint8Array([1]));
+    queueMicrotask(() => tx.onabort?.());
+    await expect(saving).rejects.toThrow(/Transaction aborted: Quota exceeded/);
+  });
+
+  it('reports a missing abort reason instead of rejecting with undefined', async () => {
+    const tx = {
+      error: null as DOMException | null,
+      oncomplete: null as unknown as (() => void) | null,
+      onerror: null as unknown as (() => void) | null,
+      onabort: null as unknown as (() => void) | null,
+      objectStore: () => ({
+        put: () => ({
+          onsuccess: null as unknown as (() => void) | null,
+          onerror: null as unknown as (() => void) | null,
+          error: null as DOMException | null,
+        }),
+      }),
+    };
+    const persistence = new IndexedDBPersistence(openWith(() => tx));
+    await persistence.init();
+
+    const saving = persistence.saveState(new Uint8Array([1]));
+    queueMicrotask(() => tx.onabort?.());
+    await expect(saving).rejects.toThrow(/Transaction aborted: unknown error/);
+  });
+
+  it('rejects saveState when the transaction itself errors', async () => {
+    const tx = {
+      error: new DOMException('Disk full', 'QuotaExceededError') as DOMException | null,
+      oncomplete: null as unknown as (() => void) | null,
+      onerror: null as unknown as (() => void) | null,
+      onabort: null as unknown as (() => void) | null,
+      objectStore: () => ({
+        put: () => ({
+          onsuccess: null as unknown as (() => void) | null,
+          onerror: null as unknown as (() => void) | null,
+          error: null as DOMException | null,
+        }),
+      }),
+    };
+    const persistence = new IndexedDBPersistence(openWith(() => tx));
+    await persistence.init();
+
+    const saving = persistence.saveState(new Uint8Array([1]));
+    queueMicrotask(() => tx.onerror?.());
+    await expect(saving).rejects.toThrow(/Transaction failed: Disk full/);
+  });
+
+  it('rejects loadState when the stored value is not a Uint8Array', async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('log-parser-persistence', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('snapshots');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(new Error('open failed'));
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(['snapshots'], 'readwrite');
+      tx.objectStore('snapshots').put('not-bytes', 'drain-snapshot');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(new Error('put failed'));
+    });
+    db.close();
+
+    const persistence = new IndexedDBPersistence();
+    await persistence.init();
+    await expect(persistence.loadState()).rejects.toThrow(/not a Uint8Array \(received string\)/);
+  });
+
+  it('returns null when the store answers with null', async () => {
+    const tx = {
+      objectStore: () => ({
+        get: () => {
+          const request = {
+            onsuccess: null as unknown as (() => void) | null,
+            onerror: null as unknown as (() => void) | null,
+            result: null,
+            error: null,
+          };
+          queueMicrotask(() => request.onsuccess?.());
+          return request;
+        },
+      }),
+    };
+    const persistence = new IndexedDBPersistence(openWith(() => tx));
+    await persistence.init();
+    await expect(persistence.loadState()).resolves.toBeNull();
+  });
+});

@@ -14,8 +14,8 @@ const STATE_KEY = 'drain-snapshot';
  * the contract rather than a belt-and-braces default. Kept in one place because
  * opening and reading both need it.
  */
-function requestErrorMessage(request: { readonly error: DOMException | null }): string {
-  return request.error?.message ?? 'unknown error';
+function requestErrorMessage(source: { readonly error: DOMException | null }): string {
+  return source.error?.message ?? 'unknown error';
 }
 
 /** Wraps an IDBRequest into a Promise, rejecting on error. */
@@ -79,17 +79,34 @@ export class IndexedDBPersistence implements IPersistenceProvider {
   /**
    * Saves the serialized snapshot state to IndexedDB.
    * Throws if init() has not been called.
+   *
+   * Resolves only once the transaction has committed: a request's `success`
+   * event fires before the transaction finishes, so awaiting the request alone
+   * would report a durable save that a later abort (quota, disk) had rolled
+   * back.
    */
   async saveState(state: Uint8Array): Promise<void> {
     if (!this.#initialized) {
       throw new Error('IndexedDBPersistence is not initialized. Call init() first.');
     }
     const db = this.#db!;
-    const request = db
-      .transaction([STORE_NAME], 'readwrite')
-      .objectStore(STORE_NAME)
-      .put(state, STATE_KEY);
-    await promisifyRequest(request);
+    const transaction = db.transaction([STORE_NAME], 'readwrite');
+    const request = transaction.objectStore(STORE_NAME).put(state, STATE_KEY);
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const settle = (failure: Error | null): void => {
+        if (settled) return;
+        settled = true;
+        if (failure) reject(failure);
+        else resolve();
+      };
+      transaction.oncomplete = () => settle(null);
+      transaction.onabort = () =>
+        settle(new Error(`Transaction aborted: ${requestErrorMessage(transaction)}`));
+      transaction.onerror = () =>
+        settle(new Error(`Transaction failed: ${requestErrorMessage(transaction)}`));
+      request.onerror = () => settle(new Error(`Request failed: ${requestErrorMessage(request)}`));
+    });
   }
 
   /**
@@ -103,6 +120,17 @@ export class IndexedDBPersistence implements IPersistenceProvider {
     const db = this.#db!;
     const request = db.transaction([STORE_NAME], 'readonly').objectStore(STORE_NAME).get(STATE_KEY);
     const result = await promisifyRequest(request);
-    return result ?? null;
+    if (result === null || result === undefined) {
+      return null;
+    }
+    // The store is a plain key/value store, so a foreign writer can leave a
+    // value of another type under this key. Returning it cast would break the
+    // contract at the pipeline's deserializer; refuse it with a readable error.
+    // A tag check rather than `instanceof` because structured clone can hand
+    // back a typed array from another realm (iframe, worker, jsdom).
+    if (Object.prototype.toString.call(result) !== '[object Uint8Array]') {
+      throw new TypeError(`Stored snapshot is not a Uint8Array (received ${typeof result}).`);
+    }
+    return result as Uint8Array;
   }
 }
