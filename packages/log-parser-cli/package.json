@@ -1,6 +1,6 @@
 {
   "name": "@agentix-e/log-parser-cli",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "license": "MIT",
   "description": "Command-line interface for the log-parser framework. Parse logs from files or stdin.",
   "type": "module",

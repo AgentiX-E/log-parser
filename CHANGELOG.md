@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.3.0] — 2026-12-17
+
 ### Added — masking rules for the m26 SOTA pass
 
 - **The masking chain now covers 123 instructions** (from 107), closing the remaining
