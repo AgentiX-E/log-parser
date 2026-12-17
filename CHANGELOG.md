@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added — audit trail for semantic adjudication edits
+
+`benchmark/semantic-judge.ts` now records every family the adjudicator changed
+(`CorpusAdjudicationScore.edits`: original template, validated variable positions,
+changed lines and the distinct rebuilt templates) and renders an "Edited families"
+table in the Markdown report. The SOTA workflow gained a `batch` input so a slower
+reasoning model can be run at a batch size that fits the provider timeout. No
+shipped behaviour changes; the edits list is optional for reading older artefacts.
+
 ### Added — official Python Drain baseline re-run
 
 - **The reference baseline is re-run from upstream code.** `benchmark/validation/official_drain_recompute.py`

@@ -249,6 +249,18 @@ export const SHARED_14: readonly string[] = [
   'Proxifier',
 ];
 
+/** One family the adjudicator changed, kept so a failed selector can be inspected. */
+export interface FamilyEdit {
+  /** The template the engine produced before adjudication. */
+  readonly template: string;
+  /** Validated variable positions the adjudicator returned. */
+  readonly variables: readonly number[];
+  /** Number of member lines whose template changed. */
+  readonly changedLines: number;
+  /** Distinct templates produced after the edit, in member order. */
+  readonly after: readonly string[];
+}
+
 /** One corpus's before/after reading. */
 export interface CorpusAdjudicationScore {
   readonly dataset: string;
@@ -258,6 +270,8 @@ export interface CorpusAdjudicationScore {
   readonly eligibleFamilies: number;
   readonly editedFamilies: number;
   readonly changedLines: number;
+  /** Every family whose rebuilt template differs; absent or empty when nothing changed. */
+  readonly edits?: readonly FamilyEdit[];
 }
 
 /** Cost summary of one adjudication run. */
@@ -341,12 +355,28 @@ export function scoreCorpora(
     const after = [...corpus.parsed];
     let editedFamilies = 0;
     let changedLines = 0;
+    const edits: FamilyEdit[] = [];
 
     for (const family of selection.families) {
       const decision = decisions[familyCursor] ?? { variablePositions: [] };
       familyCursor += 1;
       const result = applyFamilyDecisions(family, corpus.lines, decision.variablePositions);
-      if (result.changed > 0) editedFamilies += 1;
+      if (result.changed > 0) {
+        editedFamilies += 1;
+        const distinct: string[] = [];
+        for (const template of result.templates.values()) {
+          if (!distinct.includes(template)) distinct.push(template);
+        }
+        edits.push({
+          template: family.template,
+          variables: normalizeVariablePositions(
+            decision.variablePositions,
+            templateTokens(family.template).length,
+          ),
+          changedLines: result.changed,
+          after: distinct,
+        });
+      }
       changedLines += result.changed;
       for (const [index, template] of result.templates) after[index] = template;
     }
@@ -359,6 +389,7 @@ export function scoreCorpora(
       eligibleFamilies: selection.families.length,
       editedFamilies,
       changedLines,
+      edits,
     });
   }
 
@@ -403,6 +434,11 @@ export function summarizeRun(
     },
     clearsTarget: macro14.after.fta >= SEMANTIC_FTA_TARGET,
   };
+}
+
+/** Escape a template so a literal `|` cannot split a Markdown table cell. */
+function tableCell(text: string): string {
+  return text.replace(/\|/g, '\\|');
 }
 
 const pct = (value: number): string => `${(value * 100).toFixed(2)}%`;
@@ -457,6 +493,21 @@ export function renderSemanticReport(
         `${score.changedLines} | ${pct(score.before.fta)} | ${pct(score.after.fta)} | ` +
         `${pp(score.after.fta - score.before.fta)} | ${pct(score.after.pa)} |`,
     );
+  }
+  const edits = first.corpora.flatMap((score) =>
+    (score.edits ?? []).map((edit) => ({ dataset: score.dataset, edit })),
+  );
+  if (edits.length > 0) {
+    lines.push('', '## Edited families (first run)', '');
+    lines.push('| Dataset | Lines | Variables | Before | After |');
+    lines.push('|---|---:|---|---|---|');
+    for (const { dataset, edit } of edits) {
+      const before = tableCell(edit.template);
+      const after = tableCell(edit.after.join(' / '));
+      lines.push(
+        `| ${dataset} | ${edit.changedLines} | ${edit.variables.join(',')} | ${before} | ${after} |`,
+      );
+    }
   }
   lines.push('', `Calls: ${first.usage.calls}; lines: ${first.usage.totalLines}.`, '');
   return `${lines.join('\n')}\n`;

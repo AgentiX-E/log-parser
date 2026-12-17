@@ -54,6 +54,10 @@ on:
         options: ['probe', 'blind', 'rare']
         default: 'probe'
         required: false
+      batch:
+        description: 'Families per adjudication request (empty = CLI default 25)'
+        default: ''
+        required: false
       model:
         description: 'Model id override, e.g. deepseek-reasoner (empty = repository variable)'
         default: ''
@@ -497,7 +501,6 @@ jobs:
           path: benchmark/results/
           retention-days: 90
 
-
   semantic:
     name: Semantic position adjudication probe
     runs-on: ubuntu-latest
@@ -542,6 +545,7 @@ jobs:
           npx tsx benchmark/semantic-judge-cli.ts \
             --datasets "${{ inputs.datasets || 'all' }}" \
             --selector "${{ inputs.selector || 'probe' }}" \
+            --batch "${{ inputs.batch || '25' }}" \
             --runs "${{ inputs.repeat || '1' }}" \
             --out benchmark/results/semantic-judge.json \
             --md benchmark/results/semantic-judge.md

@@ -208,6 +208,31 @@ describe('macroOver and scoring', () => {
     expect(scores[0]!.eligibleFamilies).toBe(1);
   });
 
+  it('records which positions changed each edited family and the distinct templates it produced', () => {
+    const input = corpus();
+    const selection = selectWrongFamilies(input);
+    const scores = scoreCorpora([input], [selection], [{ variablePositions: [4] }]);
+    expect(scores[0]!.edits).toHaveLength(1);
+    expect(scores[0]!.edits![0]).toEqual({
+      template: 'Changing <*> acls to: yarn,curi',
+      variables: [4],
+      changedLines: 2,
+      after: ['Changing view acls to: <*>', 'Changing modify acls to: <*>'],
+    });
+  });
+
+  it('omits the edits list when a family keeps its template', () => {
+    const input = corpus({
+      lines: ['Server started'],
+      oracle: ['Server started'],
+      parsed: ['Server started'],
+    });
+    const selection = selectBlindFamilies(input);
+    const scores = scoreCorpora([input], [selection], [{ variablePositions: [] }]);
+    expect(scores[0]!.editedFamilies).toBe(0);
+    expect(scores[0]!.edits).toEqual([]);
+  });
+
   it('falls back to an empty decision when fewer answers than families exist', () => {
     const input = corpus();
     const selection = selectWrongFamilies(input);
@@ -322,5 +347,37 @@ describe('summarizeRun and renderSemanticReport', () => {
     expect(renderSemanticReport('x', [])).toContain('No runs recorded');
     expect(renderSemanticReport('x', [report], 'blind')).toContain('without the oracle');
     expect(renderSemanticReport('x', [report], 'rare')).toContain('at most 3 times');
+  });
+
+  it('renders an edited-families section only when edits exist', () => {
+    const withEdits = [
+      {
+        ...scores[0]!,
+        edits: [
+          {
+            template: 'a | b <*>',
+            variables: [2],
+            changedLines: 1,
+            after: ['a | b <*>'],
+          },
+        ],
+      },
+    ];
+    const report = summarizeRun('deepseek/deepseek-chat', 1, withEdits, {
+      promptTokens: 100,
+      completionTokens: 20,
+      calls: 1,
+    });
+    const markdown = renderSemanticReport('deepseek/deepseek-chat', [report]);
+    expect(markdown).toContain('## Edited families (first run)');
+    expect(markdown).toContain('| HDFS | 1 | 2 | a \\| b <*> | a \\| b <*> |');
+    const plain = summarizeRun('deepseek/deepseek-chat', 1, scores, {
+      promptTokens: 100,
+      completionTokens: 20,
+      calls: 1,
+    });
+    expect(renderSemanticReport('deepseek/deepseek-chat', [plain])).not.toContain(
+      'Edited families',
+    );
   });
 });
