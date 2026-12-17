@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Fixed — replacing a cached template drops its old token path
+
+- **`AdaptiveTemplateCache.put()` with an existing id left the previous token sequence
+  resolving to the stale template.** The pipeline re-registers a cluster whenever its
+  template is refined (frame enrichment, LLM adoption, literal widening), and callers of the
+  public cache hit the same path: `get(oldTokens)` returned the superseded template object
+  while `templateMap` held the new one, and the dead trie branch stayed alive for the life of
+  the cache. `put()` now detaches the id's previous path (pruning nodes no longer shared)
+  before inserting the new tokens. Three regression tests cover full replacement, a shared prefix,
+  and an id whose old path an earlier eviction had already pruned
+  (`tests/cache/AdaptiveTemplateCache.test.ts`, 12 → 15 tests).
+
 ### Fixed — parseAsync returns the same template as parse and survives a failed line
 
 - **`parseAsync()` skipped event specialisation and a thrown parse poisoned its queue.** It called

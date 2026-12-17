@@ -61,6 +61,14 @@ export class AdaptiveTemplateCache {
    * Store a template in the cache. Triggers LRU eviction if capacity exceeded.
    */
   put(template: LogTemplate): void {
+    // Re-putting an id is a refinement: the registry replaces a cluster's template
+    // when its shape changes, and the old token path must stop resolving. Leaving it
+    // behind made `get(oldTokens)` return a template that `templateMap` no longer held
+    // under that id, and kept the stale branch alive in the trie for the life of the
+    // cache.
+    const previous = this.templateMap.get(template.id);
+    if (previous !== undefined) this.removeFromTrie(previous.tokens, template.id);
+
     this.templateMap.set(template.id, template);
     this.trieInsert(template.tokens, template);
     this.freqMap.set(template.id, 1);
@@ -115,6 +123,30 @@ export class AdaptiveTemplateCache {
       node = child;
     }
     return node;
+  }
+
+  /**
+   * Detach one template's token path, pruning nodes that no longer lead anywhere.
+   * Only the node holding this id is cleared: another template can share the path.
+   */
+  private removeFromTrie(tokens: readonly string[], id: string): void {
+    const path: Array<{ parent: CacheTrieNode; key: string; node: CacheTrieNode }> = [];
+    let node = this.trie;
+    for (const token of tokens) {
+      const child = node.children.get(token);
+      if (!child) return;
+      path.push({ parent: node, key: token, node: child });
+      node = child;
+    }
+    if (node.template?.id === id) node.template = null;
+    for (let index = path.length - 1; index >= 0; index -= 1) {
+      const entry = path[index]!;
+      if (entry.node.template === null && entry.node.children.size === 0) {
+        entry.parent.children.delete(entry.key);
+      } else {
+        break;
+      }
+    }
   }
 
   private trieInsert(tokens: readonly string[], template: LogTemplate): void {

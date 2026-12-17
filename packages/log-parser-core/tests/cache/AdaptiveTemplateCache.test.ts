@@ -84,6 +84,43 @@ describe('AdaptiveTemplateCache', () => {
   });
 });
 
+describe('AdaptiveTemplateCache — replacement', () => {
+  it('drops the old token path when a template id is refined', () => {
+    const cache = new AdaptiveTemplateCache(10);
+    cache.put({ id: 'c1', template: 'alpha beta', tokens: ['alpha', 'beta'] });
+    cache.put({ id: 'c1', template: 'gamma delta', tokens: ['gamma', 'delta'] });
+
+    expect(cache.size).toBe(1);
+    expect(cache.get(['alpha', 'beta'])).toBeNull();
+    expect(cache.get(['gamma', 'delta'])?.template).toBe('gamma delta');
+  });
+
+  it('replaces an id whose trie path was already pruned by another eviction', () => {
+    const cache = new AdaptiveTemplateCache(2);
+    cache.put({ id: 'a', template: 'alpha', tokens: ['x'] });
+    cache.get(['x']); // a is now hotter than b
+    cache.put({ id: 'b', template: 'beta', tokens: ['x'] });
+    cache.put({ id: 'c', template: 'gamma', tokens: ['y'] }); // evicts b and prunes ['x']
+
+    cache.put({ id: 'a', template: 'delta', tokens: ['z'] });
+
+    expect(cache.get(['x'])).toBeNull();
+    expect(cache.get(['z'])?.template).toBe('delta');
+    expect(cache.size).toBeLessThanOrEqual(2);
+  });
+
+  it('keeps a shared prefix reachable after replacing one id', () => {
+    const cache = new AdaptiveTemplateCache(10);
+    cache.put({ id: 'c1', template: 'User <*> logged', tokens: ['User', '<*>', 'logged'] });
+    cache.put({ id: 'c2', template: 'User <*> failed', tokens: ['User', '<*>', 'failed'] });
+    cache.put({ id: 'c1', template: 'User <*> opened', tokens: ['User', '<*>', 'opened'] });
+
+    expect(cache.get(['User', 'bob', 'logged'])).toBeNull();
+    expect(cache.get(['User', 'bob', 'failed'])?.template).toBe('User <*> failed');
+    expect(cache.get(['User', 'bob', 'opened'])?.template).toBe('User <*> opened');
+  });
+});
+
 describe('AdaptiveTemplateCache — eviction', () => {
   it('tracks frequencies and evicts the least used entry', () => {
     const cache = new AdaptiveTemplateCache(2);
