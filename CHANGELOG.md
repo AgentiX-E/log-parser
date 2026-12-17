@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Fixed — oversized lines are parsed, not thrown
+
+- **A line that exceeded V8's regex limits crashed `parse()`.** A 50,000-character token made
+  drain-ts's parameter extractor and the template compiler throw `SyntaxError: Regular expression
+  too large`, and a line with 5,000 columns overflowed the capture stack (`Stack overflow`). The
+  template miner itself is token-based and had already placed the line, so `TemplateRegex` now
+  falls back to a token-level `TokenTemplateMatcher`, `RunTemplate` uses the same safe token
+  matcher, and `DrainDataPlane.train` extracts parameters by aligning tokens when the regex path
+  refuses the template. Normal lines keep the regex path bit-identically; oversized lines get a
+  template, a stable id and parameters instead of an exception. Regression tests cover both
+  boundaries and the pipeline batch path (`TokenTemplate.test.ts`, `long-line.test.ts`,
+  `DrainDataPlane.test.ts`).
+- **`POST /api/v1/parse` rejected `{"log": ""}`** as if neither field was supplied: the route
+  tested truthiness instead of the type, so a valid empty line returned 400. It now checks
+  `typeof body.log === 'string'` (and `Array.isArray(body.logs)`) and returns a parse result for
+  the empty line.
+
 ### Fixed — reported versions are the shipped package version
 
 - **`log-parser --version` and `GET /api/v1/health` both hard-coded `0.1.0`** while the packages

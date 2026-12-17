@@ -321,3 +321,41 @@ describe('DrainDataPlane convention switches', () => {
     );
   });
 });
+
+describe('DrainDataPlane — oversized lines', () => {
+  it('trains a single token longer than the regex source limit without throwing', () => {
+    // drain-ts compiles one regex per template. A 50,000-character token made
+    // `extractParameters` throw `SyntaxError: Regular expression too large`, so
+    // parsing a real line with a large payload crashed the pipeline.
+    const plane = new DrainDataPlane();
+    const line = 'x'.repeat(50_000);
+    const result = plane.train(line);
+    expect(result.template).toBe(line);
+    expect(result.parameters).toEqual([]);
+  });
+
+  it('trains a line with thousands of columns and extracts the changed value', () => {
+    // Five thousand tokens overflowed V8's capture stack in the extraction regex
+    // (`Stack overflow`). The template is still built by the token-based miner; the
+    // fallback parameter walk reads the changed position from the template itself.
+    const plane = new DrainDataPlane();
+    const base = Array.from({ length: 5000 }, () => 'tok');
+    const first = plane.train(base.join(' '));
+    expect(first.templateId).toBeGreaterThan(0);
+
+    const changed = base.map((token, index) => (index === 10 ? 'other' : token)).join(' ');
+    const second = plane.train(changed);
+    expect(second.templateId).toBe(first.templateId);
+    expect(second.parameters).toEqual([{ value: 'other', maskName: '*' }]);
+  });
+
+  it('keeps inference working after an oversized line was trained', () => {
+    const plane = new DrainDataPlane();
+    const line = 'y'.repeat(40_000);
+    const trained = plane.train(line);
+    expect(plane.match(line)).toEqual({
+      templateId: trained.templateId,
+      template: line,
+    });
+  });
+});

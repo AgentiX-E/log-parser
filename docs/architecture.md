@@ -43,7 +43,7 @@ design parameter rather than a surprise on the invoice.
 | `pipeline/`                                  | the facade, layer config, persistence, stats                    |      yes      |
 | `data/`                                      | `DrainDataPlane`: tokenize, mask, cluster, retemplate           |      yes      |
 | `masking/`                                   | ordered masking instructions, specificity-first                 |      yes      |
-| `templating/`                                | placeholder grammar, abstract form, regex compilation           |      yes      |
+| `templating/`                                | placeholder grammar, abstract form, regex + token-level matching |      yes      |
 | `cache/`                                     | `TemplateRegistry` (authority), trie cache, RAG retriever       |      yes      |
 | `control/`                                   | miss accumulation, partitioning, sampling, batching, ledger     |    partly     |
 | `llm/`                                       | the provider contracts                                          |       —       |
@@ -114,6 +114,7 @@ worker, Deno and Bun. Platform I/O lives in the sibling packages (`node`, `brows
 | Provider returns a malformed batch | answers are aligned by declared index; invalid, duplicate and out-of-range indexes are dropped |
 | Budget exhausted                   | further calls are refused and counted in `stats.budgetExhausted`                               |
 | Cluster evicted by LRU             | template memory still answers; the tree re-learns on demand                                    |
+| Line exceeds the regex engine's size limits | matched token-wise by `TokenTemplateMatcher`; parameters extracted by token alignment; no exception |
 
 ## Testing strategy
 

@@ -28,6 +28,7 @@
 import { RunTemplate, hasRunToken } from './RunTemplate.js';
 import { DEFAULT_PLACEHOLDER_LEXICON, PlaceholderLexicon } from './PlaceholderLexicon.js';
 import { escapeRegExp } from './escape.js';
+import { TokenTemplateMatcher, isRegExpOverflowError } from './TokenTemplate.js';
 
 export { escapeRegExp };
 
@@ -79,8 +80,11 @@ export class TemplateRegex {
   readonly template: string;
   /** Placeholder names in template order (empty string for literals). */
   readonly placeholders: readonly string[];
-  private readonly strictRe: RegExp;
-  private readonly looseRe: RegExp;
+  private readonly lexicon: PlaceholderLexicon;
+  private strictRe: RegExp | null;
+  private looseRe: RegExp | null;
+  private fallbackStrict: TokenTemplateMatcher | null = null;
+  private fallbackLoose: TokenTemplateMatcher | null = null;
   /**
    * The run-aware reader, when the template has one.
    *
@@ -94,6 +98,7 @@ export class TemplateRegex {
 
   constructor(template: string, options: TemplateRegexOptions = {}) {
     const lexicon = options.lexicon ?? DEFAULT_PLACEHOLDER_LEXICON;
+    this.lexicon = lexicon;
     this.template = template.trim().replace(/\s+/g, ' ');
     const placeholders: string[] = [];
     const strictParts: string[] = [];
@@ -158,19 +163,53 @@ export class TemplateRegex {
     }
 
     this.placeholders = placeholders;
-    this.strictRe = new RegExp(`^\\s*${strictParts.join('')}\\s*$`);
-    this.looseRe = new RegExp(`^\\s*${looseParts.join('')}\\s*$`);
+    let strictRe: RegExp | null = null;
+    let looseRe: RegExp | null = null;
+    try {
+      strictRe = new RegExp(`^\\s*${strictParts.join('')}\\s*$`);
+      looseRe = new RegExp(`^\\s*${looseParts.join('')}\\s*$`);
+    } catch (error) {
+      if (!isRegExpOverflowError(error)) throw error;
+    }
+    this.strictRe = strictRe;
+    this.looseRe = looseRe;
     this.run = hasRunToken(this.template) ? new RunTemplate(this.template, { lexicon }) : null;
   }
 
   /** True when the log satisfies the structure *and* every placeholder type. */
   matchStrict(log: string): boolean {
-    return this.run === null ? this.strictRe.test(log) : this.run.matches(log);
+    if (this.run !== null) return this.run.matches(log);
+    if (this.strictRe !== null) {
+      try {
+        return this.strictRe.test(log);
+      } catch (error) {
+        if (!isRegExpOverflowError(error)) throw error;
+        this.strictRe = null;
+      }
+    }
+    this.fallbackStrict ??= new TokenTemplateMatcher(this.template, {
+      lexicon: this.lexicon,
+      strict: true,
+    });
+    return this.fallbackStrict.matches(log);
   }
 
   /** True when the log satisfies the structure, regardless of placeholder types. */
   matchLoose(log: string): boolean {
-    return this.run === null ? this.looseRe.test(log) : this.run.matches(log);
+    if (this.run !== null) return this.run.matches(log);
+    if (this.looseRe !== null) {
+      try {
+        return this.looseRe.test(log);
+      } catch (error) {
+        if (!isRegExpOverflowError(error)) throw error;
+        this.looseRe = null;
+      }
+    }
+    this.fallbackLoose ??= new TokenTemplateMatcher(this.template, {
+      lexicon: this.lexicon,
+      strict: false,
+    });
+    return this.fallbackLoose.matches(log);
   }
 
   /**

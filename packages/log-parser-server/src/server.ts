@@ -99,14 +99,14 @@ export async function createServer(config: ServerConfig = {}): Promise<ServerIns
     },
     async (request, reply) => {
       const body = request.body as { log?: string; logs?: string[] };
-      if (body.log) {
+      if (typeof body.log === 'string') {
         try {
           return { results: [instrumented.parse(body.log)] };
         } catch (err) {
           return reply.status(500).send({ error: 'Parse failed', detail: String(err) });
         }
       }
-      if (body.logs) {
+      if (Array.isArray(body.logs)) {
         try {
           return { results: body.logs.map((l) => instrumented.parse(l)) };
         } catch (err) {

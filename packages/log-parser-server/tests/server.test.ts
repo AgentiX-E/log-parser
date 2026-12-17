@@ -56,6 +56,21 @@ describe('Log Parser Server', () => {
     expect(body.results).toHaveLength(3);
   });
 
+  // POST /api/v1/parse — an empty string is a log line, not a missing field
+  it('POST /api/v1/parse should parse an empty-string log instead of rejecting it', async () => {
+    const fastify = await initServer();
+    const res = await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/parse',
+      payload: { log: '' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body) as { results: Array<{ template: string }> };
+    expect(body.results).toHaveLength(1);
+    expect(body.results[0]!.template).toBe('');
+  });
+
   // POST /api/v1/parse — empty body
   it('POST /api/v1/parse should return error for empty body', async () => {
     const fastify = await initServer();

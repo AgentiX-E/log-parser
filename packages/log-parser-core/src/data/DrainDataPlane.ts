@@ -14,6 +14,7 @@ import {
   DEFAULT_PLACEHOLDER_LEXICON,
   PlaceholderLexicon,
 } from '../templating/PlaceholderLexicon.js';
+import { extractTokenParameters, isRegExpOverflowError } from '../templating/TokenTemplate.js';
 
 /** Available Drain algorithm variants from drain-ts v1.1.0. */
 export type DrainEngineType = 'Drain' | 'JaccardDrain';
@@ -345,7 +346,7 @@ export class DrainDataPlane {
     const result = this.miner.addLogMessage(logMessage);
     const tokens = this.miner.drain.getContentAsTokens(logMessage);
     const params = this.toExtractedParams(
-      this.miner.extractParameters(result.templateMined, logMessage),
+      this.extractParametersSafely(result.templateMined, logMessage),
     );
 
     return {
@@ -473,6 +474,32 @@ export class DrainDataPlane {
     const plane = new DrainDataPlane(config);
     plane.loadSnapshot(snapshot);
     return plane;
+  }
+
+  /**
+   * Extract template parameters without letting the regex engine reject a huge line.
+   *
+   * drain-ts builds one anchored regex per template; on an oversized token or a line
+   * with thousands of columns V8 throws `SyntaxError: Regular expression too large`
+   * or `Stack overflow`. The template itself is already found by the token-based
+   * miner, so the parameter list falls back to a token-aligned walk and the line is
+   * still answered instead of crashing the pipeline.
+   */
+  private extractParametersSafely(
+    template: string,
+    logMessage: string,
+  ): readonly ExtractedParameter[] {
+    try {
+      return this.miner.extractParameters(template, logMessage);
+    } catch (error) {
+      if (!isRegExpOverflowError(error)) throw error;
+      const fallback = extractTokenParameters(
+        template,
+        this.tokenize(this.preprocess(logMessage)).join(' '),
+        this.placeholderLexicon,
+      );
+      return fallback ?? [];
+    }
   }
 
   private toExtractedParams(params: readonly ExtractedParameter[]): readonly {

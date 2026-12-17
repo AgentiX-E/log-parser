@@ -135,6 +135,20 @@ leader on several Loghub-2.0 datasets but is a third-party aggregate, not a prim
 Its printed Average row reads GA 92.2% / PA 92.7% / FTA 82.6%; the fourteen printed per-corpus FTA
 cells recompute to 82.51%, a 0.09pp gap the ledger below records rather than smooths over.
 
+### An offline non-LLM reference at full scale
+
+`log-ai-compressor` v3.7.3 (Gitee, MIT, offline / non-LLM) reports on its README **14-corpus full
+corpora** (50,416,623 lines) with the official `evaluator_main` and `Content` inputs: **PA 97.53% /
+GA 97.11% / FGA 90.56%** (general profile 97.50 / 97.11), with a non-author reproduction receipt
+(#IL2GLN). It is tracked here but not placed in the 2k table or the cost chart, because the scale
+and label source differ: this harness scores the 2,000-line Loghub-2.0 corrected-annotation slices.
+The competitor's own Loghub-2k probe (`docs/3.7_LOGHUB2K_PROBE.md`) read older Loghub labels and
+reported PA 41.33 / GA 83.12, which it explicitly marks as not comparable to Loghub-2.0 annotations;
+its earlier 3.4.0 figures (93.16 / 95.84) were a 20% holdout window with a custom metric — the same
+code on full data with the official evaluator read 73.18 / 94.91 (`docs/3.6_RECONCILE.md`). Any
+comparison with this engine therefore needs a full-corpus run of this engine on the same inputs,
+which is a separate evaluation from the 2k numbers above.
+
 ### Per-corpus head-to-head: where the macro hides the wins and losses
 
 The `+5.0pp` macro above compresses sixteen different outcomes into one number. The

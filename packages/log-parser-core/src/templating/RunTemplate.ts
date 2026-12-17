@@ -52,13 +52,10 @@
 
 import type { PlaceholderLexicon } from './PlaceholderLexicon.js';
 import { DEFAULT_PLACEHOLDER_LEXICON } from './PlaceholderLexicon.js';
-import { escapeRegExp } from './escape.js';
+import { TokenPatternMatcher } from './TokenTemplate.js';
 
 /** The run placeholder. A contiguous run of tokens, possibly empty. */
 export const RUN_TOKEN = '<+>';
-
-/** An angle-bracketed run with no whitespace, wherever it sits in a token. */
-const PLACEHOLDER_SPLIT = /(<[^<>\s]+>)/;
 
 /** A run token, with whatever literal text sits on either side of it. */
 const RUN_FRAME = /^([\s\S]*)<\+>([\s\S]*)$/;
@@ -106,31 +103,6 @@ export function countRunTokens(template: string): number {
 }
 
 /**
- * Compile one template token into an anchored pattern.
- *
- * A token may carry placeholders inside it — `<*>:<*>`, `uid=<NUM>`, `bytes<*>sent` — and
- * comparing those as literal text is how a template stops matching the line that built
- * it. Each placeholder span becomes its type pattern, everything else is escaped text.
- */
-function compileToken(token: string, lexicon: PlaceholderLexicon): RegExp {
-  const segments = token.split(PLACEHOLDER_SPLIT);
-  const parts: string[] = [];
-  for (let index = 0; index < segments.length; index += 1) {
-    const segment = segments[index]!;
-    if (segment.length === 0) continue;
-    if (index % 2 === 1) {
-      const name = segment.slice(1, -1);
-      if (name === '*' || lexicon.has(name)) {
-        parts.push(`(?:${lexicon.patternFor(name)})`);
-        continue;
-      }
-    }
-    parts.push(escapeRegExp(segment));
-  }
-  return new RegExp(`^(?:${parts.join('')})$`);
-}
-
-/**
  * A template whose wildcards may cover spans.
  *
  * Immutable: the token list and its compiled patterns are fixed at construction, because
@@ -142,19 +114,23 @@ export class RunTemplate {
   readonly template: string;
   /** Template tokens. */
   readonly tokens: readonly string[];
-  /** Per-token matcher: a `RegExp` for a literal or placeholder, the frame for a run. */
-  private readonly patterns: ReadonlyArray<RegExp | RunFrame>;
+  /** Per-token matcher: a token tester for a literal or placeholder, the frame for a run. */
+  private readonly patterns: ReadonlyArray<
+    { readonly test: (token: string) => boolean } | RunFrame
+  >;
 
   constructor(template: string, options: { readonly lexicon?: PlaceholderLexicon } = {}) {
     const lexicon = options.lexicon ?? DEFAULT_PLACEHOLDER_LEXICON;
     this.template = template.trim().replace(/\s+/g, ' ');
     this.tokens = this.template.length === 0 ? [] : this.template.split(' ');
-    this.patterns = this.tokens.map((token) => runFrameOf(token) ?? compileToken(token, lexicon));
+    this.patterns = this.tokens.map(
+      (token) => runFrameOf(token) ?? new TokenPatternMatcher(token, lexicon, true),
+    );
   }
 
   /** Number of run placeholders. */
   get runs(): number {
-    return this.patterns.filter((pattern) => !(pattern instanceof RegExp)).length;
+    return this.patterns.filter((pattern) => !('test' in pattern)).length;
   }
 
   /**
@@ -175,7 +151,7 @@ export class RunTemplate {
       if (failed.has(key)) return false;
 
       const pattern = this.patterns[t]!;
-      if (!(pattern instanceof RegExp)) {
+      if (!('test' in pattern)) {
         // Zero or more. Empty is the reference width — see the file header: the cluster
         // that named the event is exactly the one whose rendering the run must cover.
         // A framed run additionally requires the span it absorbs to carry the frame, so
