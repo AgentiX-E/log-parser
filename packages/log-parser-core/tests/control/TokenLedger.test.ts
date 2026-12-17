@@ -257,6 +257,53 @@ describe('TokenLedger — eviction and restore', () => {
     expect(ledger.estimatedCostUsd()).toBeCloseTo(0.0006, 12);
   });
 
+  it('drops stale detailed records when restoring into a live ledger', () => {
+    const ledger = new TokenLedger(1000, { 'test/model': PRICE });
+    ledger.record({
+      modelId: 'test/model',
+      tier: 'batch',
+      promptTokens: 1000,
+      completionTokens: 500,
+    });
+    expect(ledger.entries).toHaveLength(1);
+
+    // A snapshot imported from another run replaces the aggregates; the detailed
+    // records that priced the old run must not survive and outvote the restored
+    // totals (they described a ledger that no longer exists).
+    ledger.restore({
+      calls: 1,
+      promptTokens: 10,
+      completionTokens: 5,
+      byModel: { 'test/model': { calls: 1, tokens: 15 } },
+      byTier: { batch: { calls: 1, tokens: 15 } },
+    });
+
+    expect(ledger.entries).toHaveLength(0);
+    expect(ledger.totals.totalTokens).toBe(15);
+    expect(ledger.estimatedCostUsd()).toBeCloseTo(0.00002, 12);
+  });
+
+  it('ignores malformed per-model and per-tier aggregates when restoring', () => {
+    const ledger = new TokenLedger(1000, { 'test/model': PRICE });
+    ledger.restore({
+      calls: 2,
+      promptTokens: 30,
+      completionTokens: 15,
+      byModel: {
+        'test/model': { calls: 1, tokens: 'not a number' },
+        good: { calls: 1, tokens: 5 },
+      },
+      byTier: { batch: null },
+    });
+
+    expect(ledger.totals.totalTokens).toBe(45);
+    expect(ledger.totals.byModel.get('test/model')).toBeUndefined();
+    expect(ledger.totals.byModel.get('good')).toEqual({ calls: 1, tokens: 5 });
+    expect(ledger.totals.byTier.size).toBe(0);
+    // `good` is unpriced, so the estimate is unknown rather than NaN.
+    expect(ledger.estimatedCostUsd()).toBeNull();
+  });
+
   it('reports null cost when a used model has no price', () => {
     const ledger = new TokenLedger();
     ledger.record({

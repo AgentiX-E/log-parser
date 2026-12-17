@@ -224,16 +224,36 @@ export class TokenLedger {
 
   /** Restore aggregates previously produced by {@link toJSON}. */
   restore(state: Record<string, unknown>): void {
-    if (typeof state.calls === 'number') this.sequence = state.calls;
-    if (typeof state.promptTokens === 'number') this.prompts = state.promptTokens;
-    if (typeof state.completionTokens === 'number') this.completions = state.completionTokens;
+    const countOr = (value: unknown, fallback: number): number =>
+      typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback;
+    this.sequence = countOr(state.calls, this.sequence);
+    this.prompts = countOr(state.promptTokens, this.prompts);
+    this.completions = countOr(state.completionTokens, this.completions);
+    // Detailed records belong to the ledger this snapshot replaces. Keeping them
+    // let stale per-model detail outvote the restored aggregates when pricing
+    // (`aggregateForModel` trusts a record whose total already meets the restored
+    // one), and left `entries` describing a run that no longer exists.
+    this.records.length = 0;
     this.byModel.clear();
     this.byTier.clear();
-    const byModel = state.byModel as Record<string, { calls: number; tokens: number }> | undefined;
-    if (byModel) for (const [k, v] of Object.entries(byModel)) this.byModel.set(k, { ...v });
-    const byTier = state.byTier as Record<string, { calls: number; tokens: number }> | undefined;
-    if (byTier)
-      for (const [k, v] of Object.entries(byTier)) this.byTier.set(k as LlmCallTier, { ...v });
+    const readAggregates = (value: unknown): Array<[string, { calls: number; tokens: number }]> => {
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) return [];
+      const rows: Array<[string, { calls: number; tokens: number }]> = [];
+      for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+        if (typeof raw !== 'object' || raw === null) continue;
+        const row = raw as Record<string, unknown>;
+        const calls = row['calls'];
+        const tokens = row['tokens'];
+        if (typeof calls !== 'number' || !Number.isFinite(calls) || calls < 0) continue;
+        if (typeof tokens !== 'number' || !Number.isFinite(tokens) || tokens < 0) continue;
+        rows.push([key, { calls, tokens }]);
+      }
+      return rows;
+    };
+    for (const [key, row] of readAggregates(state.byModel)) this.byModel.set(key, row);
+    for (const [key, row] of readAggregates(state.byTier)) {
+      this.byTier.set(key as LlmCallTier, row);
+    }
   }
 }
 

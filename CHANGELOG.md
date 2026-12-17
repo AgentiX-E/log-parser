@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Fixed — restoring a token ledger drops stale detail and rejects malformed aggregates
+
+- **`TokenLedger.restore()` kept the detailed records of the ledger it replaced.** Importing a
+  snapshot into a live pipeline restored the aggregates but left the old ring buffer in place, so
+  `entries` still described the replaced run and `estimatedCostUsd()` priced the restored totals
+  from the stale per-model records whenever a record's token count met or exceeded the restored
+  aggregate — over-reporting cost after a snapshot import. `restore()` now clears the record
+  buffer, and validates per-model / per-tier aggregates (finite non-negative `calls` and `tokens`)
+  so a malformed snapshot entry is skipped instead of producing a `NaN` cost. Two regression tests
+  cover both (`tests/control/TokenLedger.test.ts`, 14 → 16 tests).
+
 ### Fixed — replacing a cached template drops its old token path
 
 - **`AdaptiveTemplateCache.put()` with an existing id left the previous token sequence
