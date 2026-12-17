@@ -133,6 +133,13 @@ jobs:
       - name: Paired bootstrap intervals for the head-to-head margins
         run: pnpm paired-bootstrap
 
+      # The same unchanged per-line predictions scored under VarParser's published
+      # template canonicalisation (process_template applied to both oracle and parsed
+      # columns) as well as the canonical evaluator. Writes the artefact the numbers
+      # gate below reads back.
+      - name: Evaluation-protocol parity with VarParser
+        run: pnpm varparser-protocol
+
       # Every published figure, read back out of the artefact that produced it. The
       # documents cannot disagree with the run that ran, because this compares them.
       - name: Published figures match the run

@@ -299,6 +299,15 @@ export interface PairedBootstrapReport {
 
 const signedPp = (value: number): string => `${value >= 0 ? '+' : ''}${(value * 100).toFixed(2)}pp`;
 
+/** Collapse whitespace around pipe-separated cells so padded and compact tables compare equal. */
+function normalizeTableRow(line: string): string {
+  return line
+    .trim()
+    .split('|')
+    .map((cell) => cell.trim())
+    .join('|');
+}
+
 /**
  * Check the statistical evidence table against the bootstrap artefact.
  *
@@ -326,14 +335,16 @@ export function pairedBootstrapMismatches(
       `[${signedPp(interval.ciLow)}, ${signedPp(interval.ciHigh)}] | ` +
       `${interval.pValue.toFixed(4)} |`;
     const prefix = `| ${name} | ${corpora} | ${metric} |`;
-    const line = markdown.split('\n').find((candidate) => candidate.startsWith(prefix));
+    const line = markdown
+      .split('\n')
+      .find((candidate) => normalizeTableRow(candidate).startsWith(normalizeTableRow(prefix)));
     if (line === undefined) {
       mismatches.push({
         where: `${where}: ${name} ${metric}`,
         claim: expected,
         measured: 'row missing',
       });
-    } else if (!line.startsWith(expected)) {
+    } else if (normalizeTableRow(line) !== normalizeTableRow(expected)) {
       mismatches.push({ where: `${where}: ${name} ${metric}`, claim: expected, measured: line });
     }
   }
@@ -699,7 +710,101 @@ async function main(): Promise<void> {
 
   console.log('all published figures match the run');
   await verifyPairedBootstrap(jsonPath, evaluationPath, evaluation);
+  await verifyVarParserProtocol(jsonPath, evaluationPath, evaluation);
   await verifyChart(jsonPath, argv);
+}
+
+/** The five published rows of the evaluation-protocol parity table. */
+export interface VarParserProtocolArtefact {
+  readonly canonical14: Metrics;
+  readonly canonical16: Metrics;
+  readonly protocol14: Metrics;
+  readonly protocol16: Metrics;
+  readonly varparserPublished: Metrics;
+}
+
+const protocolPct = (value: number): string => `${(value * 100).toFixed(2)}%`;
+
+/**
+ * Reconstruct the protocol-parity table from its artefact.
+ *
+ * Two rows share the canonical label and two share the protocol label, so the
+ * corpus count is part of what makes a row unique; a duplicated row would make a
+ * line match the wrong expectation, which is why both label and count are
+ * required in the prefix.
+ */
+export function varParserProtocolMismatches(
+  markdown: string,
+  where: string,
+  report: VarParserProtocolArtefact,
+): Mismatch[] {
+  const lines = markdown.split('\n');
+  const rows: Array<[string, number, Metrics]> = [
+    ['Canonical TA-Eval-Rep (exact template strings)', 14, report.canonical14],
+    ['Canonical TA-Eval-Rep (exact template strings)', 16, report.canonical16],
+    [
+      'VarParser-protocol canonicalisation (`process_template`, both columns)',
+      14,
+      report.protocol14,
+    ],
+    [
+      'VarParser-protocol canonicalisation (`process_template`, both columns)',
+      16,
+      report.protocol16,
+    ],
+    ['VarParser Table 1 (published, 14 corpora)', 14, report.varparserPublished],
+  ];
+  const mismatches: Mismatch[] = [];
+  for (const [name, corpora, metrics] of rows) {
+    const expected =
+      `| ${name} | ${corpora} | ${protocolPct(metrics.ga)} | ${protocolPct(metrics.pa)} | ` +
+      `${protocolPct(metrics.fta)} |`;
+    const prefix = `| ${name} | ${corpora} |`;
+    const line = lines.find((candidate) =>
+      normalizeTableRow(candidate).startsWith(normalizeTableRow(prefix)),
+    );
+    if (line === undefined) {
+      mismatches.push({
+        where: `${where}: protocol ${name} (${corpora})`,
+        claim: expected,
+        measured: 'row missing',
+      });
+    } else if (normalizeTableRow(line) !== normalizeTableRow(expected)) {
+      mismatches.push({
+        where: `${where}: protocol ${name} (${corpora})`,
+        claim: expected,
+        measured: line,
+      });
+    }
+  }
+  return mismatches;
+}
+
+/** Compare the evaluation-protocol parity table with the artefact beside the run. */
+async function verifyVarParserProtocol(
+  jsonPath: string,
+  evaluationPath: string,
+  evaluation: string,
+): Promise<void> {
+  const protocolPath = join(dirname(jsonPath), 'varparser-protocol.json');
+  let report: VarParserProtocolArtefact;
+  try {
+    report = JSON.parse(await readFile(protocolPath, 'utf8')) as VarParserProtocolArtefact;
+  } catch {
+    console.log(`protocol parity table not compared (${protocolPath} is missing)`);
+    return;
+  }
+  const mismatches = varParserProtocolMismatches(evaluation, evaluationPath, report);
+  for (const mismatch of mismatches) {
+    console.error(
+      `::error::${mismatch.where}: document says ${mismatch.claim}, run says ${mismatch.measured}`,
+    );
+  }
+  if (mismatches.length > 0) {
+    process.exitCode = 1;
+    return;
+  }
+  console.log('evaluation-protocol parity table in the evaluation doc matches the run');
 }
 
 /** Compare the paired-bootstrap interval table with the artefact beside the run. */

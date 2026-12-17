@@ -15,6 +15,7 @@ import {
   sectionOf,
   sharedDenominatorClaims,
   tableRowClaims,
+  varParserProtocolMismatches,
 } from './verify-numbers.js';
 import { VARPARSER_PER_CORPUS_2K } from './varparser-ledger.js';
 
@@ -417,6 +418,43 @@ describe('paired bootstrap interval table', () => {
       .join('\n');
     const mismatches = pairedBootstrapMismatches(missing, 'evaluation', report);
     expect(mismatches.map((m) => m.where)).toEqual(['evaluation: SCOPE PA']);
+    expect(mismatches[0]!.measured).toBe('row missing');
+  });
+});
+
+describe('evaluation-protocol parity table', () => {
+  const report = {
+    canonical14: { ga: 0.9698, pa: 0.9041, fta: 0.8294 },
+    canonical16: { ga: 0.9673, pa: 0.9059, fta: 0.8176 },
+    protocol14: { ga: 0.9736, pa: 0.9488, fta: 0.8811 },
+    protocol16: { ga: 0.9632, pa: 0.9493, fta: 0.8747 },
+    varparserPublished: { ga: 0.922, pa: 0.927, fta: 0.826 },
+  };
+  const table = [
+    '| Protocol | Corpora | GA | PA | FTA |',
+    '| --- | ---: | ---: | ---: | ---: |',
+    '| Canonical TA-Eval-Rep (exact template strings) | 14 | 96.98% | 90.41% | 82.94% |',
+    '| Canonical TA-Eval-Rep (exact template strings) | 16 | 96.73% | 90.59% | 81.76% |',
+    '| VarParser-protocol canonicalisation (`process_template`, both columns) | 14 | 97.36% | 94.88% | 88.11% |',
+    '| VarParser-protocol canonicalisation (`process_template`, both columns) | 16 | 96.32% | 94.93% | 87.47% |',
+    '| VarParser Table 1 (published, 14 corpora) | 14 | 92.20% | 92.70% | 82.60% |',
+  ].join('\n');
+
+  it('accepts a table reconstructed from the protocol artefact', () => {
+    expect(varParserProtocolMismatches(table, 'evaluation', report)).toEqual([]);
+  });
+
+  it('catches a stale protocol value and a missing corpus row', () => {
+    const stale = table.replace('97.36%', '96.36%');
+    expect(varParserProtocolMismatches(stale, 'evaluation', report)[0]!.where).toBe(
+      'evaluation: protocol VarParser-protocol canonicalisation (`process_template`, both columns) (14)',
+    );
+    const missing = table
+      .split('\n')
+      .filter((line) => !line.includes('| Canonical TA-Eval-Rep (exact template strings) | 16 |'))
+      .join('\n');
+    const mismatches = varParserProtocolMismatches(missing, 'evaluation', report);
+    expect(mismatches).toHaveLength(1);
     expect(mismatches[0]!.measured).toBe('row missing');
   });
 });

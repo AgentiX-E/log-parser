@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Added — evaluation-protocol parity with VarParser
+
+- **The PA gap is partly a protocol difference, measured on unchanged predictions.**
+  VarParser's official evaluator applies `process_template` (`varparser/utils.py` at pinned commit
+  `8ef743b`) to both oracle and parsed columns before scoring (placeholders collapse to `<*>`,
+  consecutive wildcards collapse, punctuation-only tokens drop). `benchmark/varparser-protocol.ts`
+  scores the same per-line prediction export under both protocols with the same
+  `computeTemplateMetrics`: canonical 14-corpus GA 96.98% / PA 90.41% / FTA 82.94%, VarParser
+  protocol 14-corpus **GA 97.36% / PA 94.88% / FTA 88.11%** (vs published 92.2 / 92.7 / 82.6);
+  the engine wins 11 of 14 corpora on FTA under that protocol. `pnpm varparser-protocol` writes
+  JSON + Markdown, runs in `pnpm ci` and the SOTA deterministic job, and `verify:numbers` rebuilds
+  all five table rows from the artefact (tests in `varparser-protocol.test.ts` and
+  `verify-numbers.test.ts`). No shipped behaviour changes; engine outputs are bit-identical.
+
 ### Added — audit trail for semantic adjudication edits
 
 `benchmark/semantic-judge.ts` now records every family the adjudicator changed
