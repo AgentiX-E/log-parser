@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Fixed — the release workflow published unresolvable workspace dependencies to a mirror
+
+- **`npm publish` in `release.yml` did not rewrite `workspace:` protocols.** The workflow changed
+  into each package directory and called `npm publish`; unlike `pnpm pack` / `pnpm publish`, npm
+  packs `package.json` verbatim, so the published tarballs carried
+  `"@agentix-e/log-parser-core": "workspace:*"` and could not be installed by any consumer. The
+  publish job now runs `pnpm pack` (which rewrites workspace specs to the concrete version),
+  refuses to publish a tarball whose manifest still contains `workspace:`, and passes the packed
+  tarball to `npm publish`; the quality job also runs `pnpm pack:verify`.
+- **The release job inherited the repository's Tencent npm mirror.** `.npmrc` pins
+  `registry=https://mirrors.tencent.com/npm/` for local installs, which project-level config
+  outranks the user-level config `setup-node` writes; both `npm view` and `npm publish` would
+  therefore have targeted the mirror rather than `registry.npmjs.org` (and OIDC trusted publishing
+  only accepts the public registry). The publish job now sets
+  `NPM_CONFIG_REGISTRY=https://registry.npmjs.org`.
+
 ### Fixed — code-scanning findings in the identifier classifier and Markdown escaping
 
 - **`RareGroupAugmenter`'s identifier pattern backtracked quadratically.** The pattern

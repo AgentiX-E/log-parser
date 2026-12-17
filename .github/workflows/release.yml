@@ -31,6 +31,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm format:check
+      - run: pnpm pack:verify
       - run: pnpm test:coverage
 
   publish-npm:
@@ -38,6 +39,11 @@ jobs:
     if: ${{ !cancelled() && needs.quality.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # The repository .npmrc points at a read-through mirror for local installs.
+      # Publishing and the skip check must target the public registry, and OIDC
+      # trusted publishing only accepts registry.npmjs.org.
+      NPM_CONFIG_REGISTRY: https://registry.npmjs.org
     permissions:
       contents: read
       id-token: write
@@ -58,6 +64,8 @@ jobs:
 
       - name: Publish to npm (OIDC)
         run: |
+          PACK_DIR="${RUNNER_TEMP}/npm-packs"
+          mkdir -p "${PACK_DIR}"
           for pkg in log-parser-core log-parser-node log-parser-browser log-parser-llm log-parser-webllm log-parser-cli log-parser-server; do
             cd "packages/${pkg}"
             PKG_NAME=$(node -p "require('./package.json').name")
@@ -67,7 +75,19 @@ jobs:
               cd ../..
               continue
             fi
-            npm publish --access public --provenance
+            # Pack with pnpm, which rewrites `workspace:` dependency specs to real
+            # versions. `npm publish` packs the directory itself and ships
+            # `workspace:*` verbatim, producing a tarball no consumer can install.
+            TARBALL=$(pnpm pack --pack-destination "${PACK_DIR}" --json | node -e "
+              let input = '';
+              process.stdin.on('data', (chunk) => { input += chunk; });
+              process.stdin.on('end', () => { process.stdout.write(JSON.parse(input).filename); });
+            ")
+            if tar -xOf "${TARBALL}" package/package.json | grep -q 'workspace:'; then
+              echo "✗ ${PKG_NAME}@${PKG_VER} tarball still contains a workspace: dependency" >&2
+              exit 1
+            fi
+            npm publish "${TARBALL}" --access public --provenance
             cd ../..
           done
 
