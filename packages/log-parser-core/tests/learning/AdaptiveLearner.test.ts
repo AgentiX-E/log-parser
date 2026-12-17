@@ -7,7 +7,10 @@ describe('AdaptiveLearner', () => {
   let learner: AdaptiveLearner;
 
   beforeEach(() => {
-    drain = new DrainDataPlane();
+    // The Drain3 defaults the learner documents are also this drain's configuration;
+    // a drain with other settings starts the learner from its own values (see the
+    // configured-drain suite below).
+    drain = new DrainDataPlane({ simTh: 0.4, depth: 4 });
     learner = new AdaptiveLearner(drain);
   });
 
@@ -251,5 +254,35 @@ describe('AdaptiveLearner — under-splitting', () => {
 
     expect(learner.recommendedSimTh).toBeGreaterThan(before);
     expect(learner.underSplittingTotal).toBe(1);
+  });
+});
+
+describe('AdaptiveLearner — configured data plane', () => {
+  it('starts from the configuration the drain actually runs with', () => {
+    const drain = new DrainDataPlane({ simTh: 0.7, depth: 5 });
+    const learner = new AdaptiveLearner(drain);
+
+    expect(learner.recommendedSimTh).toBe(0.7);
+    expect(learner.recommendedDepth).toBe(5);
+  });
+
+  it('does not rewrite the drain configuration before a correction arrives', () => {
+    const drain = new DrainDataPlane({ simTh: 0.7, depth: 5 });
+    const learner = new AdaptiveLearner(drain);
+
+    learner.apply();
+    expect(drain.effectiveSimTh).toBe(0.7);
+    expect(drain.effectiveDepth).toBe(5);
+  });
+
+  it('resets to the configured values rather than to Drain3 defaults', () => {
+    const drain = new DrainDataPlane({ simTh: 0.7, depth: 5 });
+    const learner = new AdaptiveLearner(drain);
+    learner.learnFromCorrection('a', 'User <*>', 'User alice');
+    expect(learner.recommendedSimTh).not.toBe(0.7);
+
+    learner.reset();
+    expect(learner.recommendedSimTh).toBe(0.7);
+    expect(learner.recommendedDepth).toBe(5);
   });
 });

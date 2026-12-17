@@ -220,6 +220,16 @@ export class DrainDataPlane {
     return this._miner;
   }
 
+  /** Similarity threshold currently in force, including the default when unset. */
+  get effectiveSimTh(): number {
+    return this.dataPlaneConfig.simTh ?? 0.7;
+  }
+
+  /** Parse-tree depth currently in force, including the default when unset. */
+  get effectiveDepth(): number {
+    return this.dataPlaneConfig.depth ?? 4;
+  }
+
   /**
    * Update the active Drain configuration.
    *

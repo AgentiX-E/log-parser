@@ -73,16 +73,12 @@ export class GranularityCalibrator {
       }
     }
     const learned = state.learnedConfig;
-    if (
-      learned === null ||
-      (typeof learned === 'object' &&
-        learned !== null &&
-        ((learned as { preference?: unknown }).preference === 'fine' ||
-          (learned as { preference?: unknown }).preference === 'coarse' ||
-          (learned as { preference?: unknown }).preference === 'balanced'))
-    ) {
-      this.learnedConfig = learned as GranularityConfig | null;
+    if (learned === null) {
+      this.learnedConfig = null;
+      return;
     }
+    const parsed = readLearnedConfig(learned);
+    if (parsed !== undefined) this.learnedConfig = parsed;
   }
 
   private calibrate(): void {
@@ -103,4 +99,32 @@ export class GranularityCalibrator {
 
     this.learnedConfig = { preference };
   }
+}
+
+/**
+ * Read a persisted learned config, or `undefined` when the value is malformed.
+ *
+ * A config that carries `customPenalties` feeds straight back into
+ * {@link GranularityDistance}; a map with a non-numeric or out-of-range entry is
+ * refused as a whole rather than half-accepted, because a partially restored map
+ * would silently change distances it did not describe.
+ */
+function readLearnedConfig(value: unknown): GranularityConfig | undefined | null {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const candidate = value as { preference?: unknown; customPenalties?: unknown };
+  const preference = candidate.preference;
+  if (preference !== 'fine' && preference !== 'coarse' && preference !== 'balanced') {
+    return undefined;
+  }
+  if (candidate.customPenalties === undefined) return { preference };
+  const raw = candidate.customPenalties;
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+  const penalties: Record<string, number> = {};
+  for (const [key, entry] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof entry !== 'number' || !Number.isFinite(entry) || entry < 0 || entry > 1) {
+      return undefined;
+    }
+    penalties[key] = entry;
+  }
+  return { preference, customPenalties: penalties };
 }

@@ -15,7 +15,9 @@ export class SyslogAdapter implements LogInputAdapter {
 
   extractContent(rawLine: string): string {
     const match = SyslogAdapter.SYSLOG_REGEX.exec(rawLine);
-    if (match?.[5]) return match[5].trim();
+    // A syslog line whose message body is empty still has a body: returning the
+    // whole envelope as content would feed the header back into the miner.
+    if (match) return (match[5] ?? '').trim();
     return rawLine.trim();
   }
 

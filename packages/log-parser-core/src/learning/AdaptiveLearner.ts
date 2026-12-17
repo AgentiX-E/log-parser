@@ -33,6 +33,7 @@ const DEPTH_STEP = 1;
  * an auto-tuning log parser — this is a unique innovation.
  *
  * Learning algorithm:
+ * - Starts from the drain's current configuration; `reset()` returns to it.
  * - Over-splitting (too many clusters for same semantic template) → lower simTh
  *   to merge semantically identical templates.
  * - Under-splitting (different templates merged into one) → raise simTh
@@ -51,6 +52,8 @@ const DEPTH_STEP = 1;
  * ```
  */
 export class AdaptiveLearner {
+  private readonly initialSimTh: number;
+  private readonly initialDepth: number;
   private currentSimTh: number;
   private currentDepth: number;
   private corrections: number = 0;
@@ -58,8 +61,14 @@ export class AdaptiveLearner {
   private underSplittingCount: number = 0;
 
   constructor(private readonly drain: DrainDataPlane) {
-    this.currentSimTh = 0.4; // Drain3 default
-    this.currentDepth = 4; // Drain3 default
+    // Start from what the data plane actually runs with. Seeding the learner with
+    // Drain3's defaults (0.4 / 4) and calling `apply()` silently rewrote a data
+    // plane configured with any other threshold, even when no correction had been
+    // recorded yet.
+    this.initialSimTh = drain.effectiveSimTh;
+    this.initialDepth = drain.effectiveDepth;
+    this.currentSimTh = this.initialSimTh;
+    this.currentDepth = this.initialDepth;
   }
 
   /**
@@ -132,10 +141,10 @@ export class AdaptiveLearner {
     return this.underSplittingCount;
   }
 
-  /** Reset all learning state to defaults. */
+  /** Reset all learning state to the configuration the drain started with. */
   reset(): void {
-    this.currentSimTh = 0.4;
-    this.currentDepth = 4;
+    this.currentSimTh = this.initialSimTh;
+    this.currentDepth = this.initialDepth;
     this.corrections = 0;
     this.overSplittingCount = 0;
     this.underSplittingCount = 0;

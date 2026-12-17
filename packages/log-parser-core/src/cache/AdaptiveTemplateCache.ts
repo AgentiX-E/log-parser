@@ -37,7 +37,18 @@ export class AdaptiveTemplateCache {
   constructor(
     private readonly maxEntries: number = 10000,
     private readonly timeDecayFactor: number = 0.95,
-  ) {}
+  ) {
+    // `NaN` passes every comparison, so an unvalidated capacity never satisfied
+    // `size > maxEntries` and an unvalidated decay factor made every effective
+    // frequency `NaN`, so `evict()` found no lowest candidate and the cache grew
+    // without bound. Both are rejected at construction instead.
+    if (!Number.isInteger(maxEntries) || maxEntries < 1) {
+      throw new RangeError('AdaptiveTemplateCache maxEntries must be a positive integer');
+    }
+    if (!Number.isFinite(timeDecayFactor) || timeDecayFactor <= 0 || timeDecayFactor > 1) {
+      throw new RangeError('AdaptiveTemplateCache timeDecayFactor must be in (0, 1]');
+    }
+  }
 
   /**
    * Look up a template by its token sequence.

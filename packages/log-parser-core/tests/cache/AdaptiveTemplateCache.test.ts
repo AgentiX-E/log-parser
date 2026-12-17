@@ -133,3 +133,19 @@ describe('AdaptiveTemplateCache — eviction', () => {
     expect(cache.size).toBeLessThanOrEqual(2);
   });
 });
+
+describe('AdaptiveTemplateCache — configuration bounds', () => {
+  it('rejects a capacity that cannot bound the cache', () => {
+    for (const capacity of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => new AdaptiveTemplateCache(capacity)).toThrow(RangeError);
+    }
+  });
+
+  it('rejects a decay factor that is not a finite fraction in (0, 1]', () => {
+    for (const factor of [0, -0.5, 1.05, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => new AdaptiveTemplateCache(10, factor)).toThrow(RangeError);
+    }
+    expect(() => new AdaptiveTemplateCache(10, 1)).not.toThrow();
+    expect(() => new AdaptiveTemplateCache(10, 0.95)).not.toThrow();
+  });
+});

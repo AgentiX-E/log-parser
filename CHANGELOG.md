@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+### Fixed — four public options that were accepted and then ignored
+
+- **`GranularityDistance` ignored `GranularityConfig.customPenalties`.** The field was part of
+  the exported configuration type but `variablePenalty()` only switched on `preference`, so a
+  caller who supplied a custom penalty silently measured with the built-in one. A finite penalty in
+  `[0, 1]` under the active preference is now used; anything outside that range is ignored so a
+  malformed override cannot push the distance outside `[0, 1]`. `GranularityCalibrator.importState`
+  now validates the persisted `customPenalties` map the same way (and clones it) rather than
+  restoring a map that would poison every later distance (`tests/granularity/`, +4 tests).
+- **`AdaptiveLearner` ignored the data plane's configuration.** It started from Drain3's defaults
+  (0.4 / 4) regardless of how the drain was configured, so `apply()` with no corrections recorded
+  rewrote a drain configured with e.g. `simTh: 0.7` to 0.4, and `reset()` returned to those
+  hard-coded values. It now reads `DrainDataPlane.effectiveSimTh` / `effectiveDepth` (new getters
+  that expose the defaults in force) at construction and resets to them (`tests/learning/`, +3
+  tests).
+- **`AdaptiveTemplateCache` accepted a capacity or decay factor that disabled eviction.** `NaN`
+  passes the `size > maxEntries` comparison so the cache grew without bound, and a `NaN` decay
+  factor made every effective frequency `NaN` so `evict()` never found a victim. The constructor
+  now requires a positive integer `maxEntries` and a finite `timeDecayFactor` in `(0, 1]`
+  (`tests/cache/`, +2 tests).
+- **`SyslogAdapter.extractContent()` returned the whole envelope for an empty message body.** The
+  regex captured an empty string, the `match?.[5]` truthiness check treated it as a non-match, and
+  the raw `<PRI>timestamp host app:` header was fed downstream as the log content; a match now
+  returns its (possibly empty) body (`tests/preprocessing/adapters/SyslogAdapter.test.ts`, +1 test).
+
 ### Fixed — license metadata and two README drifts
 
 - **The repository linked to a `LICENSE` file that did not exist and every published

@@ -110,6 +110,23 @@ describe('GranularityCalibrator', () => {
     expect(copy.config).toBeNull();
   });
 
+  it('accepts finite custom penalties and refuses a malformed map', () => {
+    calibrator.importState({
+      learnedConfig: { preference: 'fine', customPenalties: { fine: 0.8 } },
+    });
+    expect(calibrator.config).toEqual({ preference: 'fine', customPenalties: { fine: 0.8 } });
+
+    calibrator.importState({ learnedConfig: null });
+    calibrator.importState({
+      learnedConfig: { preference: 'fine', customPenalties: { fine: 'high' } },
+    });
+    expect(calibrator.config).toBeNull();
+    calibrator.importState({
+      learnedConfig: { preference: 'fine', customPenalties: { fine: Number.NaN } },
+    });
+    expect(calibrator.config).toBeNull();
+  });
+
   it('ignores malformed persisted state', () => {
     calibrator.addSample('keep', 'a');
     calibrator.importState(null);

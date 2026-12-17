@@ -3,6 +3,14 @@ export type GranularityPreference = 'coarse' | 'balanced' | 'fine';
 
 export interface GranularityConfig {
   readonly preference: GranularityPreference;
+  /**
+   * Per-preference override of the variable penalty, in [0, 1].
+   *
+   * The key is the preference it applies to (`fine`, `coarse`, `balanced`). A
+   * non-finite, negative or greater-than-one value is ignored and the built-in
+   * penalty for the preference is used, so a malformed override can never push a
+   * distance outside [0, 1].
+   */
   readonly customPenalties?: Partial<Record<string, number>>;
 }
 
@@ -55,6 +63,10 @@ export class GranularityDistance {
   }
 
   private variablePenalty(config: GranularityConfig): number {
+    const custom = config.customPenalties?.[config.preference];
+    if (typeof custom === 'number' && Number.isFinite(custom) && custom >= 0 && custom <= 1) {
+      return custom;
+    }
     switch (config.preference) {
       case 'fine':
         return 0.8;

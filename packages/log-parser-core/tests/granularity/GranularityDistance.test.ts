@@ -126,4 +126,33 @@ describe('GranularityDistance', () => {
       expect(gd.compute([], [])).toBe(0);
     });
   });
+
+  describe('custom penalties', () => {
+    it('uses a custom penalty for the active preference', () => {
+      const custom = gd.compute(['<*>'], ['User'], {
+        preference: 'balanced',
+        customPenalties: { balanced: 0.9 },
+      });
+      expect(custom).toBeCloseTo(0.9, 6);
+    });
+
+    it('falls back when the custom penalty is out of range or not a number', () => {
+      const base = gd.compute(['<*>'], ['User'], { preference: 'balanced' });
+      for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -1, 1.5]) {
+        const value = gd.compute(['<*>'], ['User'], {
+          preference: 'balanced',
+          customPenalties: { balanced: bad },
+        });
+        expect(value).toBe(base);
+      }
+    });
+
+    it('ignores entries that target another preference', () => {
+      const value = gd.compute(['<*>'], ['User'], {
+        preference: 'balanced',
+        customPenalties: { fine: 0.95, coarse: 0.1 },
+      });
+      expect(value).toBeCloseTo(0.5, 6);
+    });
+  });
 });

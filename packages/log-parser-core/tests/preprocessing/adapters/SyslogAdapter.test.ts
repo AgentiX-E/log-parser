@@ -23,6 +23,11 @@ describe('SyslogAdapter', () => {
     expect(meta.pid).toBe('1234');
   });
 
+  it('returns the empty content of a syslog line that carries no message', () => {
+    const line = '<134>Jan 15 10:30:00 myhost app[1]: ';
+    expect(adapter.extractContent(line)).toBe('');
+  });
+
   it('returns raw line for non-syslog', () => {
     expect(adapter.extractContent('plain text')).toBe('plain text');
   });
