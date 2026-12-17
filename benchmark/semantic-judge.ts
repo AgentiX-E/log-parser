@@ -460,7 +460,7 @@ export function summarizeRun(
 
 /** Escape a template so a literal `|` cannot split a Markdown table cell. */
 function tableCell(text: string): string {
-  return text.replace(/\|/g, '\\|');
+  return text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 }
 
 const pct = (value: number): string => `${(value * 100).toFixed(2)}%`;

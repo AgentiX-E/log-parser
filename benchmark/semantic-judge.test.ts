@@ -396,6 +396,30 @@ describe('summarizeRun and renderSemanticReport', () => {
     const markdown = renderSemanticReport('deepseek/deepseek-chat', [report]);
     expect(markdown).toContain('## Edited families (first run)');
     expect(markdown).toContain('| HDFS | 1 | 2 | a \\| b <*> | a \\| b <*> |');
+
+    const withBackslash = [
+      {
+        ...scores[0]!,
+        edits: [
+          {
+            template: 'path C:\\logs | tail',
+            variables: [2],
+            changedLines: 1,
+            after: ['path C:\\logs | tail'],
+          },
+        ],
+      },
+    ];
+    const escaped = renderSemanticReport('deepseek/deepseek-chat', [
+      summarizeRun('deepseek/deepseek-chat', 1, withBackslash, {
+        promptTokens: 1,
+        completionTokens: 1,
+        calls: 1,
+      }),
+    ]);
+    expect(escaped).toContain(
+      '| HDFS | 1 | 2 | path C:\\\\logs \\| tail | path C:\\\\logs \\| tail |',
+    );
     const plain = summarizeRun('deepseek/deepseek-chat', 1, scores, {
       promptTokens: 100,
       completionTokens: 20,

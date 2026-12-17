@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Fixed — code-scanning findings in the identifier classifier and Markdown escaping
+
+- **`RareGroupAugmenter`'s identifier pattern backtracked quadratically.** The pattern
+  `^[A-Za-z][A-Za-z0-9._:-]*\d[A-Za-z0-9._:-]*$` split one character class around `\d`, so a
+  long token that fails the final anchor (e.g. `A` followed by 40,000 zeros and `!`) explored
+  every split point before rejecting it (~0.84 s measured; `js/polynomial-redos`). The pattern
+  now matches the character class once and checks for a digit with a linear scan, preserving the
+  exact accepted language (letter-led, at least one digit). A regression test rejects the long
+  token under 250 ms (`tests/evaluation/RareGroupAugmenter.test.ts`, +1 test).
+- **The semantic-judge Markdown table escaped `|` but not `\`.** A template ending in a literal
+  backslash before a pipe produced `\|`, which Markdown reads as an escaped pipe and lets the
+  cell split; `tableCell()` now escapes backslashes before pipes (`js/incomplete-sanitization`).
+  The report test asserts both separators survive
+  (`benchmark/semantic-judge.test.ts`, +1 assertion).
+
 ### Fixed — user-guide examples and links now match the shipped API
 
 - **The core README documented constructors and results that do not exist.** `GranularityDistance`

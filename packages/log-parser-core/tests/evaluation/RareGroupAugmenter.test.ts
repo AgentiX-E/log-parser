@@ -30,6 +30,13 @@ describe('semanticCategoryOf', () => {
     expect(semanticCategoryOf('clusterAddMember')).toBeNull();
     expect(semanticCategoryOf('failed')).toBeNull();
   });
+
+  it('rejects a long non-identifier in linear time', () => {
+    const token = 'A' + '0'.repeat(40_000) + '!';
+    const start = performance.now();
+    expect(semanticCategoryOf(token)).toBeNull();
+    expect(performance.now() - start).toBeLessThan(250);
+  });
 });
 
 describe('deriveValueVariants', () => {

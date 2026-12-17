@@ -26,14 +26,15 @@ export type SemanticCategory = 'number' | 'ip' | 'hex' | 'identifier';
 const NUMBER = /^\d+$/;
 const IP = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 const HEX = /^(0x)([0-9a-fA-F]+)$/;
-const IDENTIFIER = /^[A-Za-z][A-Za-z0-9._:-]*\d[A-Za-z0-9._:-]*$/;
+const IDENTIFIER = /^[A-Za-z][A-Za-z0-9._:-]*$/;
+const DIGIT = /\d/;
 
 /** The category of a token a rule could safely treat as a value, or null if none. */
 export function semanticCategoryOf(token: string): SemanticCategory | null {
   if (NUMBER.test(token)) return 'number';
   if (IP.test(token)) return 'ip';
   if (HEX.test(token)) return 'hex';
-  if (IDENTIFIER.test(token)) return 'identifier';
+  if (IDENTIFIER.test(token) && DIGIT.test(token)) return 'identifier';
   return null;
 }
 
