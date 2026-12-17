@@ -709,6 +709,18 @@ to paper writing**. The contract and the probe remain in the repository as an op
 provider capability and reproducible measurement; the shipped default is unchanged and the
 sixteen deterministic corpora are bit-identical.
 
+**A stronger selector model over-edits rather than selects.** The blind selector was re-run on
+four corpora (`HPC,OpenSSH,Mac,Android`) with `deepseek-reasoner` (run `49948050135`, batch 6,
+43 calls, 108,436 tokens, $0.1921). It fixed the same small families the chat model fixed (HPC
++2.08pp, OpenSSH +3.85pp) and rewrote broad correct families (Mac −7.64pp, Android −7.27pp). The
+artefact now records every changed family (`edits`: original template, validated variable
+positions, changed lines, rebuilt templates). Of the **67** edited families, **5** improved a
+family, **20** were neutral and **42** turned an exact template into a semantically plausible but
+different one; every one of the **8** edits that turned a `\<*>` back into a literal was neutral or
+harmful. Selection is therefore not a model-strength problem: the oracle-free signal that an
+already-exact template is wrong is absent from the template and its member lines, and a
+reasoning model produces more editorial changes without producing better ones.
+
 ### When the ceiling lost on parsing accuracy, the gate was too narrow
 
 The ceiling is a bound, so it may only equal or exceed the engine. On FTA it did, on all
