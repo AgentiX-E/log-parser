@@ -99,7 +99,8 @@ as indented JSON.
 | `-a, --adapter <type>` | `parse`, `stats` | `auto`, `syslog`, `apache`, `json`   | `auto`  |
 
 `auto` inspects each line and picks an adapter; naming one skips that decision and is the faster
-path for a file you already know.
+path for a file you already know. An unrecognized name fails with a non-zero exit instead of
+falling back to `auto`, so a typo in a script does not silently change how the file is parsed.
 
 There is no `--format` flag: output is JSON, always, because a table is a rendering decision and a
 shell can make it (`| jq -r '.template'`). Piping to `jq` keeps the parser responsible for parsing.

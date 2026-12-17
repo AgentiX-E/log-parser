@@ -175,6 +175,20 @@ describe('CLI', () => {
     expect(logCalls.length).toBeGreaterThanOrEqual(1);
   });
 
+  it('rejects an unknown adapter name instead of silently auto-detecting', async () => {
+    const program = createCLI();
+    program.exitOverride();
+    await expect(
+      program.parseAsync(parseArgs('parse', '-i', testFile, '--adapter', 'syslg'), {
+        from: 'node',
+      }),
+    ).rejects.toThrow(/unknown adapter "syslg"/i);
+    const logCalls = consoleLogSpy.mock.calls.filter(
+      (c: readonly unknown[]) => typeof c[0] === 'string' && (c[0] as string).startsWith('{'),
+    );
+    expect(logCalls).toHaveLength(0);
+  });
+
   // parse command with apache adapter
   it('parse command should accept --adapter apache', async () => {
     const program = createCLI();

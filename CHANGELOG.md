@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed — a CLI adapter typo fails instead of silently auto-detecting
+
+- **`log-parser parse -a syslg` silently fell back to `auto`** and parsed the file with a different
+  adapter than the script named. Unknown adapter names now throw
+  `Unknown adapter "syslg". Expected one of: auto, syslog, apache, json.` (the bin entry prints
+  the message and sets exit code 1). Regression test in `packages/log-parser-cli/tests/cli.test.ts`
+  (16 tests in the file).
+
 ### Fixed — the server validates JSON types instead of coercing them
 
 - **`POST /api/v1/parse` answered `200` for `{"log": 123}` and `{"logs": "x"}`, and

@@ -29,8 +29,10 @@ function resolveAdapter(type: string): LogInputAdapter {
       return new ApacheAdapter();
     case 'json':
       return new JsonLogAdapter();
-    default:
+    case 'auto':
       return new AutoDetectAdapter();
+    default:
+      throw new Error(`Unknown adapter "${type}". Expected one of: auto, syslog, apache, json.`);
   }
 }
 
