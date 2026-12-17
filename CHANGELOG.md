@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Fixed — parseAsync returns the same template as parse and survives a failed line
+
+- **`parseAsync()` skipped event specialisation and a thrown parse poisoned its queue.** It called
+  `parseSync()` directly, so after a batch rewrote a cluster (e.g. a literal-variance claim), the
+  async path returned the wildcard template while `parse()` and `match()` returned the specialised
+  one. It also wrapped the call in a `Promise` without a reject path: a line the adapter threw on
+  left that call unsettled and turned `parseQueue` into a rejected chain, so every later
+  `parseAsync()` skipped its handler and hung forever. `parseAsync()` now queues `parse()` itself
+  and settles the queue on both outcomes, rejecting only the caller whose line failed. Regression
+  tests cover specialisation parity and queue recovery (`tests/pipeline/LogParserPipeline.test.ts`,
+  44 → 46 tests).
+
 ### Fixed — a CLI adapter typo fails instead of silently auto-detecting
 
 - **`log-parser parse -a syslg` silently fell back to `auto`** and parsed the file with a different

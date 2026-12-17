@@ -620,11 +620,17 @@ export class LogParserPipeline {
 
   /** Concurrency-safe parse via internal serialization promise chain. */
   async parseAsync(logMessage: string): Promise<LogParseResult> {
-    return new Promise((resolve) => {
-      this.parseQueue = this.parseQueue.then(() => {
-        resolve(this.parseSync(logMessage));
-      });
-    });
+    // `parse`, not `parseSync`: the async path is a transport for the synchronous one
+    // and must return the same specialised template. The queue swallows the settled
+    // outcome so a failed line rejects its own caller without poisoning every later
+    // call (a rejected chain skips all subsequent handlers and the promise never
+    // settles).
+    const next = this.parseQueue.then(() => this.parse(logMessage));
+    this.parseQueue = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
   }
 
   /**

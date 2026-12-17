@@ -405,6 +405,58 @@ describe('LogParserPipeline', () => {
       expect(asyncResult.templateId).toBe(syncResult.templateId);
     });
 
+    it('parseAsync applies the same event specialisation as parse', async () => {
+      const lines = [
+        "17/03/14 21:40:24 INFO util.Utils: Successfully started service 'sparkExecutorActorSystem' on port 40424.",
+        "17/03/14 21:40:24 INFO util.Utils: Successfully started service 'org.apache.spark.network.netty.NettyBlockTransferService' on port 48869.",
+      ];
+      const prepare = (): LogParserPipeline => {
+        const pipeline = new LogParserPipeline({
+          layers: { dataPlane: { literalVariance: { enabled: true } } },
+        });
+        pipeline.parseBatch(lines);
+        return pipeline;
+      };
+      const syncPipeline = prepare();
+      const asyncPipeline = prepare();
+
+      const syncResult = syncPipeline.parse(lines[0]!);
+      const asyncResult = await asyncPipeline.parseAsync(lines[0]!);
+
+      expect(syncResult.template).toContain("'sparkExecutorActorSystem'");
+      expect(asyncResult.template).toBe(syncResult.template);
+    });
+
+    it('parseAsync rejects on a failed parse and keeps the queue usable', async () => {
+      const adapter: import('../../src/preprocessing/adapters/LogInputAdapter.js').LogInputAdapter =
+        {
+          extractContent(raw: string): string {
+            if (raw === 'boom') throw new Error('adapter failed');
+            return raw;
+          },
+          extractMetadata(): Record<string, string> {
+            return {};
+          },
+        };
+      const pipeline = new LogParserPipeline({ adapter });
+
+      const settled = await Promise.race([
+        pipeline.parseAsync('boom').then(
+          () => 'resolved',
+          (error: unknown) => `rejected:${(error as Error).message}`,
+        ),
+        new Promise<string>((resolve) => setTimeout(() => resolve('hung'), 200)),
+      ]);
+      expect(settled).toBe('rejected:adapter failed');
+
+      const next = await Promise.race([
+        pipeline.parseAsync('User alice logged in from 192.168.1.1'),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 200)),
+      ]);
+      expect(next).not.toBeNull();
+      expect((next as { templateId: number }).templateId).toBeGreaterThan(0);
+    });
+
     // ── parseBatch ──
 
     it('parseBatch returns results for all logs', () => {
