@@ -193,7 +193,7 @@ export const URI_MASK = new UriMaskingInstruction();
  * wording, and its commas are literal text the annotation keeps.
  */
 export const IP_MASK = new MaskingInstruction(
-  String.raw`((?<=[^A-Za-z0-9.])|^)((?:\d{1,3}\.){3}\d{1,3}(?:,(?:\d{1,3}\.){3}\d{1,3})*)((?=[^A-Za-z0-9.])|$)`,
+  String.raw`((?<=[^A-Za-z0-9.])|^)((?:\d{1,3}\.){3}\d{1,3}(?:,(?:\d{1,3}\.){3}\d{1,3})*)((?=[^A-Za-z0-9.]|[.](?![0-9]))|$)`,
   'IP',
 );
 

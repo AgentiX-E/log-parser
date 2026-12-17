@@ -192,21 +192,21 @@ row is the like-for-like one.
 
 ### The shared 14-corpus denominator: VarParser, and a printed average that does not reconstruct
 
-On the shared 14-corpus denominator the engine reads **GA 96.98% / PA 90.41% / FTA 82.94%**
-(the 16-corpus macro is GA 96.73% / PA 90.59% / FTA 81.76%). Against VarParser's printed averages
-(GA 92.2% / PA 92.7% / FTA 82.6%) that is +4.8pp GA, −2.3pp PA and +0.34pp FTA. VarParser is the
+On the shared 14-corpus denominator the engine reads **GA 96.98% / PA 90.45% / FTA 82.99%**
+(the 16-corpus macro is GA 96.73% / PA 90.62% / FTA 81.80%). Against VarParser's printed averages
+(GA 92.2% / PA 92.7% / FTA 82.6%) that is +4.8pp GA, −2.3pp PA and +0.39pp FTA. VarParser is the
 strongest training-free LLM parser on this denominator (arXiv 2601.22676, WWW'26).
 
 The per-corpus ledger — regenerated from the deterministic artefact by `pnpm varparser-ledger` in
 CI — pairs the same fourteen corpora and records the verdicts per corpus: the engine wins **9**,
 VarParser wins **5**, with **0** ties, and a median per-corpus FTA margin of **+2.20pp**.
 
-- The engine's largest leads are Apache **+10.30pp**, Thunderbird **+8.55pp**, Mac **+6.97pp**,
+- The engine's largest leads are Apache **+10.30pp**, Thunderbird **+9.21pp**, Mac **+6.97pp**,
   BGL **+6.83pp** and Linux **+6.69pp**.
 - VarParser leads on **Proxifier (−22.22pp FTA, −47.45pp PA)**, Zookeeper **(−8.20pp)**, Spark
   **(−3.64pp)**, OpenSSH **(−3.44pp)** and OpenStack **(−0.45pp)**. Proxifier is the same 947-line
   shape family the SCOPE ledger exposes; its −22.22pp corpus delta alone swings the 14-corpus macro
-  by 1.59pp — larger than the +0.43pp net margin the paired rows carry.
+  by 1.59pp — larger than the +0.48pp net margin the paired rows carry.
 - The asymmetry inside a win repeats: on **Linux** the engine leads VarParser by **+6.69pp FTA**
   yet trails by **−28.90pp PA**, which is why FTA, not PA, is this project's primary target.
 
@@ -214,7 +214,7 @@ VarParser wins **5**, with **0** ties, and a median per-corpus FTA margin of **+
 **82.6% FTA**, but its own fourteen per-corpus FTA cells average **82.51%** — a 0.09pp gap that
 one-decimal rounding (±0.05pp) cannot explain; its PA average reconstructs exactly (92.7%) and GA
 rounds to the printed 92.2% (recomputed 92.15%). The ledger therefore reports both margins:
-**+0.43pp against the paired per-corpus rows** and **+0.34pp against the printed average**. The
+**+0.48pp against the paired per-corpus rows** and **+0.39pp against the printed average**. The
 transcription guard in `benchmark/varparser-ledger.ts` pins the per-corpus mean and the gap, so a
 shifted column or a quiet "fix" of the rows fails CI.
 
@@ -234,8 +234,8 @@ per-line prediction export under both protocols with the same metric implementat
 
 | Protocol | Corpora | GA | PA | FTA |
 | --- | ---: | ---: | ---: | ---: |
-| Canonical TA-Eval-Rep (exact template strings) | 14 | 96.98% | 90.41% | 82.94% |
-| Canonical TA-Eval-Rep (exact template strings) | 16 | 96.73% | 90.59% | 81.76% |
+| Canonical TA-Eval-Rep (exact template strings) | 14 | 96.98% | 90.45% | 82.99% |
+| Canonical TA-Eval-Rep (exact template strings) | 16 | 96.73% | 90.62% | 81.80% |
 | VarParser-protocol canonicalisation (`process_template`, both columns) | 14 | 97.36% | 94.88% | 88.11% |
 | VarParser-protocol canonicalisation (`process_template`, both columns) | 16 | 96.32% | 94.93% | 87.47% |
 | VarParser Table 1 (published, 14 corpora) | 14 | 92.20% | 92.70% | 82.60% |
@@ -272,18 +272,18 @@ corpus are not independent draws.
 
 | Comparison | Corpora | Metric | Observed | 95% CI | p (exact sign-flip) |
 | --- | ---: | --- | ---: | --- | ---: |
-| VarParser | 14 | FTA | +0.43pp | [-4.14pp, +4.27pp] | 0.8600 |
-| VarParser | 14 | PA | -2.29pp | [-11.81pp, +5.83pp] | 0.6992 |
-| SCOPE | 16 | FTA | +4.94pp | [+0.10pp, +9.18pp] | 0.0623 |
-| SCOPE | 16 | PA | -1.15pp | [-10.94pp, +6.43pp] | 0.7805 |
+| VarParser | 14 | FTA | +0.48pp | [-4.09pp, +4.36pp] | 0.8467 |
+| VarParser | 14 | PA | -2.25pp | [-11.81pp, +5.91pp] | 0.7065 |
+| SCOPE | 16 | FTA | +4.98pp | [+0.13pp, +9.24pp] | 0.0615 |
+| SCOPE | 16 | PA | -1.12pp | [-10.92pp, +6.48pp] | 0.7864 |
 
 Two readings follow, and both are reported rather than one chosen. The **VarParser FTA margin
-(+0.43pp) is directional, not statistically separable at the corpus level**: the interval spans
-−4.14 to +4.27pp and the exact sign-flip p-value is 0.86 — consistent with a single corpus
-(Proxifier, −22.22pp) swinging the 14-corpus macro by 1.59pp. The **SCOPE FTA edge (+4.94pp) is
+(+0.48pp) is directional, not statistically separable at the corpus level**: the interval spans
+−4.09 to +4.36pp and the exact sign-flip p-value is 0.85 — consistent with a single corpus
+(Proxifier, −22.22pp) swinging the 14-corpus macro by 1.59pp. The **SCOPE FTA edge (+4.98pp) is
 borderline**: its percentile interval just excludes zero while the exact sign-flip p-value is
 0.062, so the document calls it directional evidence rather than a significance claim. PA is
-negative against both competitors (−2.29pp and −1.15pp), which is the FTA/PA trade-off the
+negative against both competitors (−2.25pp and −1.12pp), which is the FTA/PA trade-off the
 head-to-head tables already show. `benchmark/paired-bootstrap.ts` is covered by unit tests for the
 degenerate interval, seed reproducibility, exact p-value enumeration and invalid options.
 
@@ -292,8 +292,8 @@ exports one template per input line (`benchmark/export-predictions.ts`) and runs
 Loghub-2.0 TA-Eval-Rep code at the pinned commit `ac4aad2` (`benchmark/validation/official_recompute.py`),
 downloaded at run time and never vendored (upstream is GPL-3.0). All sixteen corpora agree with
 the TypeScript implementation to a **maximum absolute difference of 2.22e-16** across GA, PA and
-FTA; the macro averages are identical: 16-corpus **GA 96.73% / PA 90.59% / FTA 81.76%** and shared
-14-corpus **GA 96.98% / PA 90.41% / FTA 82.94%**. Two independent implementations therefore stand
+FTA; the macro averages are identical: 16-corpus **GA 96.73% / PA 90.62% / FTA 81.80%** and shared
+14-corpus **GA 96.98% / PA 90.45% / FTA 82.99%**. Two independent implementations therefore stand
 behind every metric a reviewer will re-check.
 
 **The reference baseline is re-run, not transcribed.** The published `Drain` row above
@@ -729,9 +729,9 @@ bottleneck is **selection**, not adjudication: a template that looks plausible c
 signal that says it is wrong, and at 35–56k tokens per pass both selectors also cost 3.5–5.5×
 the probe.
 
-The decision rule recorded in doc 78 therefore triggers the frozen path: **82.94% stays the
-published zero-token claim, no semantic stage enters the shipped pipeline, and the work moves
-to paper writing**. The contract and the probe remain in the repository as an optional
+The decision rule recorded in doc 78 therefore triggers the frozen path: **the zero-token
+engine stays the shipped default (82.99% after the trailing-period IP fix, doc 85), no semantic
+stage enters the shipped pipeline, and the work moves to paper writing**. The contract and the probe remain in the repository as an optional
 provider capability and reproducible measurement; the shipped default is unchanged and the
 sixteen deterministic corpora are bit-identical.
 
@@ -1119,7 +1119,7 @@ Measured on the 16 corpora (`benchmark/token-ceiling.ts`, zero tokens, this rele
 | Linux       |     52.3% |           54.5% |         69.2% |            **16.9pp** |
 | Android     |     85.1% |           98.4% |        100.0% |            **14.9pp** |
 | Hadoop      |     88.5% |          100.0% |        100.0% |            **11.5pp** |
-| Thunderbird |     93.7% |           97.6% |        100.0% |                 6.3pp |
+| Thunderbird |     94.2% |           97.6% |        100.0% |                 5.8pp |
 | HPC         |     94.5% |           99.7% |        100.0% |                 5.5pp |
 | BGL         |     96.7% |           99.7% |        100.0% |                 3.3pp |
 | OpenStack   |     98.2% |           49.1% |        100.0% |                 1.8pp |
@@ -1163,7 +1163,7 @@ work splits:
 _which of these could another reading win_, and _which of these no reading can win_.
 
 A wrong line is **reachable** when its oracle template can be laid over the line's own tokens with one
-wildcard per token. On this release that is **1,030 of 3,011 wrong lines (34.2%)** — an upper bound on
+wildcard per token. On this release that is **1,021 of 3,002 wrong lines (34.0%)** — an upper bound on
 what one more masking rule could recover. The other 1,981 are outside the class (1,978 `shape` plus
 three literal annotation-invented exceptions), and the reason is not
 one thing:
@@ -1749,7 +1749,7 @@ with one wildcard per token, and the rest need an annotation that no member line
 | Proxifier    |       949 |         2 |  52.5% |  77.8% |
 | Mac          |       428 |       376 |  78.6% |  67.7% |
 | Android      |       298 |       266 |  85.1% |  68.2% |
-| Thunderbird  |       126 |       111 |  93.7% |  66.4% |
+| Thunderbird  |       117 |       102 |  94.2% |  67.1% |
 | Hadoop       |        62 |        62 |  96.9% |  76.9% |
 | OpenStack    |        37 |        37 |  98.2% |  95.3% |
 | HealthApp    |        35 |        35 |  98.3% |  80.0% |
@@ -1760,9 +1760,9 @@ with one wildcard per token, and the rest need an annotation that no member line
 | Spark        |        13 |        13 |  99.4% |  75.8% |
 | OpenSSH      |         5 |         3 |  99.8% |  88.5% |
 | HDFS, Apache |         0 |         0 | 100.0% | 100.0% |
-| **All**      | **3,011** | **1,030** |        |        |
+| **All**      | **3,002** | **1,021** |        |        |
 
-**1,030 of 3,011 wrong lines (34.2%) are reachable**, and the split between the two error taxonomies
+**1,021 of 3,002 wrong lines (34.0%) are reachable**, and the split between the two error taxonomies
 is exact rather than approximate — the cross-tab is printed by the tool itself
 (`benchmark/results/reachability.md`), so it cannot drift from the score:
 
@@ -1771,7 +1771,7 @@ is exact rather than approximate — the cross-tab is printed by the tool itself
 | `shape`      | 1,978 |     **0** | the annotation drops text no member line has, or writes a field narrower than the line |
 | `over-mask`  |   329 |   **329** | a name the annotation keeps that masking replaced                                      |
 | `under-mask` |   146 |   **146** | a literal masking kept that the annotation replaced                                    |
-| `literal`    |   558 |   **555** | the same number of tokens, a different literal frame                                   |
+| `literal`    |   549 |   **546** | the same number of tokens, a different literal frame                                   |
 
 The second table is the same tool at the current commit; the first is history. At `8d45a6e` the same
 ledger read 1,590 of 3,571, and the 173 lines the closer fixed are exactly the drop in `literal`

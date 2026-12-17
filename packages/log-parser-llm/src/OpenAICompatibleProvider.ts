@@ -3,7 +3,9 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { z } from 'zod';
 import type {
   BatchExtractionOptions,
+  CorpusConventionAuditResponse,
   IBatchLLMProvider,
+  ICorpusConventionAuditor,
   IPositionAdjudicator,
   LlmBatchExtractionResult,
   LlmTemplateResult,
@@ -12,9 +14,13 @@ import type {
   PositionAdjudicationResult,
 } from '@agentix-e/log-parser-core';
 import {
+  CONVENTION_AUDIT_SYSTEM_PROMPT,
+  MAX_CONVENTION_SUSPECTS,
   POSITION_ADJUDICATION_SYSTEM_PROMPT,
   PromptBuilder,
+  buildConventionAuditPrompt,
   buildPositionAdjudicationPrompt,
+  normalizeSuspectIndices,
   normalizeVariablePositions,
 } from '@agentix-e/log-parser-core';
 
@@ -132,6 +138,11 @@ const positionResultSchema = z.object({
       }),
     )
     .describe('One entry per input request'),
+});
+
+/** Schema for a corpus convention audit: indexes into the supplied template list. */
+const conventionAuditSchema = z.object({
+  indices: z.array(z.number().int()).describe('Suspicious template indexes'),
 });
 
 /**
@@ -370,7 +381,9 @@ function isUnsupportedStructuredOutput(error: unknown): boolean {
   return /response_format|json_schema|structured output/i.test(message);
 }
 
-export class OpenAICompatibleProvider implements IBatchLLMProvider, IPositionAdjudicator {
+export class OpenAICompatibleProvider
+  implements IBatchLLMProvider, IPositionAdjudicator, ICorpusConventionAuditor
+{
   readonly modelId: string;
   /** Batching capability marker; see {@link IBatchLLMProvider}. */
   readonly supportsBatching = true as const;
@@ -686,6 +699,75 @@ export class OpenAICompatibleProvider implements IBatchLLMProvider, IPositionAdj
       return { results: alignPositionResults(entries, tokenCounts), usage };
     } catch {
       return { results: empty(), usage };
+    }
+  }
+
+  /**
+   * Nominate corpus templates whose shape looks inconsistent with the corpus.
+   *
+   * One call sees the whole numbered template list, which is the signal the
+   * per-template selectors lacked. Indexes are validated against the list and
+   * capped at {@link MAX_CONVENTION_SUSPECTS}; malformed or truncated answers
+   * nominate nothing rather than guessing.
+   */
+  async auditConventions(templates: readonly string[]): Promise<CorpusConventionAuditResponse> {
+    if (templates.length === 0) return { suspectIndices: [] };
+
+    const prompt = buildConventionAuditPrompt(templates);
+    if (this.structuredOutput === 'unknown') {
+      try {
+        const result = await this.bounded((abortSignal) =>
+          generateObject({
+            model: this.model,
+            schema: conventionAuditSchema,
+            system: CONVENTION_AUDIT_SYSTEM_PROMPT,
+            prompt,
+            temperature: 0,
+            abortSignal,
+            ...(this.maxOutputTokens === undefined
+              ? {}
+              : { maxOutputTokens: this.maxOutputTokens }),
+          }),
+        );
+        return {
+          suspectIndices: normalizeSuspectIndices(result.object.indices, templates.length).slice(
+            0,
+            MAX_CONVENTION_SUSPECTS,
+          ),
+          usage: readUsage(result.usage),
+        };
+      } catch (error) {
+        if (isAbortError(error)) throw error;
+        if (isUnsupportedStructuredOutput(error)) this.structuredOutput = 'unsupported';
+      }
+    }
+
+    const textResult = await this.bounded((abortSignal) =>
+      generateText({
+        model: this.model,
+        system: CONVENTION_AUDIT_SYSTEM_PROMPT + '\nRespond ONLY with a valid JSON object.',
+        prompt,
+        temperature: 0,
+        abortSignal,
+        ...(this.maxOutputTokens === undefined ? {} : { maxOutputTokens: this.maxOutputTokens }),
+      }),
+    );
+    const usage = readUsage(textResult.usage);
+    if (textResult.finishReason === 'length') return { suspectIndices: [], usage };
+    const payload = jsonPayload(textResult.text);
+    if (payload === undefined) return { suspectIndices: [], usage };
+    try {
+      const parsed = JSON.parse(payload) as { indices?: unknown };
+      const raw = Array.isArray(parsed.indices) ? (parsed.indices as number[]) : [];
+      return {
+        suspectIndices: normalizeSuspectIndices(raw, templates.length).slice(
+          0,
+          MAX_CONVENTION_SUSPECTS,
+        ),
+        usage,
+      };
+    } catch {
+      return { suspectIndices: [], usage };
     }
   }
 }

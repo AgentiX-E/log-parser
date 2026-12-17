@@ -1078,3 +1078,70 @@ describe('OpenAICompatibleProvider.adjudicatePositions', () => {
     expect(result.results).toEqual([{ variablePositions: [] }]);
   });
 });
+
+describe('OpenAICompatibleProvider.auditConventions', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns no suspects for an empty list without calling the model', async () => {
+    const result = await new OpenAICompatibleProvider({
+      provider: 'ollama',
+      model: 'q',
+    }).auditConventions([]);
+    expect(result.suspectIndices).toEqual([]);
+    expect(gObj).not.toHaveBeenCalled();
+  });
+
+  it('validates indexes, caps suspects and carries usage', async () => {
+    const many = Array.from({ length: 15 }, (_, index) => index);
+    gObj.mockResolvedValueOnce(
+      mockObj({
+        object: { indices: [999, -1, 1.5, 2, ...many] },
+        usage: { promptTokens: 80, completionTokens: 10 },
+      }) as never,
+    );
+    const result = await new OpenAICompatibleProvider({
+      provider: 'ollama',
+      model: 'q',
+    }).auditConventions(['a <*>', 'b <*>', 'c <*>', 'd <*>']);
+    expect(result.suspectIndices).toEqual([0, 1, 2, 3]);
+    expect(result.usage).toEqual({ promptTokens: 80, completionTokens: 10 });
+    expect(gObj).toHaveBeenCalledWith(
+      expect.objectContaining({ system: expect.stringContaining('audit'), temperature: 0 }),
+    );
+  });
+
+  it('rethrows an aborted call instead of falling back to text', async () => {
+    gObj.mockRejectedValueOnce(
+      Object.assign(new Error('request timed out'), { name: 'AbortError' }),
+    );
+    const model = new OpenAICompatibleProvider({ provider: 'ollama', model: 'q' });
+    await expect(model.auditConventions(['a <*>'])).rejects.toThrow('request timed out');
+    expect(gTxt).not.toHaveBeenCalled();
+  });
+
+  it('falls back to text and keeps empty suspects on truncated or malformed replies', async () => {
+    gObj.mockRejectedValue(new Error('unsupported'));
+    const model = new OpenAICompatibleProvider({ provider: 'ollama', model: 'q' });
+
+    gTxt.mockResolvedValueOnce({
+      text: '{"indices":[1]}',
+      finishReason: 'stop',
+      usage: { promptTokens: 20, completionTokens: 3 },
+    } as never);
+    expect((await model.auditConventions(['a', 'b'])).suspectIndices).toEqual([1]);
+
+    gTxt.mockResolvedValueOnce({ text: '{"indices":[0', finishReason: 'length' } as never);
+    expect((await model.auditConventions(['a', 'b'])).suspectIndices).toEqual([]);
+
+    gTxt.mockResolvedValueOnce({ text: 'no json', finishReason: 'stop' } as never);
+    expect((await model.auditConventions(['a', 'b'])).suspectIndices).toEqual([]);
+
+    gTxt.mockResolvedValueOnce({ text: '{broken}', finishReason: 'stop' } as never);
+    expect((await model.auditConventions(['a', 'b'])).suspectIndices).toEqual([]);
+
+    gTxt.mockResolvedValueOnce({ text: '{"indices":"x"}', finishReason: 'stop' } as never);
+    expect((await model.auditConventions(['a', 'b'])).suspectIndices).toEqual([]);
+  });
+});

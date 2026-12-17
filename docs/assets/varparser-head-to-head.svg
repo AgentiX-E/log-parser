@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 606" width="960" height="606" role="img" aria-label="Per-corpus template F1: engine versus VarParser">
 <rect width="960" height="606" fill="#ffffff"/>
 <text x="150" y="30" font-family="system-ui, sans-serif" font-size="17" font-weight="600" fill="#212529">Per-corpus template F1 — engine vs VarParser (14 corpora, 2k)</text>
-<text x="150" y="52" font-family="system-ui, sans-serif" font-size="12" fill="#495057">Dark bar = engine · light bar = VarParser. Engine 82.94% vs VarParser 82.51% paired macro (+0.43pp).</text>
+<text x="150" y="52" font-family="system-ui, sans-serif" font-size="12" fill="#495057">Dark bar = engine · light bar = VarParser. Engine 82.99% vs VarParser 82.51% paired macro (+0.48pp).</text>
 <rect x="848" y="18" width="14" height="10" fill="#343a40"/>
 <text x="866" y="27" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">engine</text>
 <rect x="848" y="34" width="14" height="10" fill="#adb5bd"/>
@@ -21,9 +21,9 @@
 <rect x="150" y="84" width="618.9" height="11" fill="#adb5bd"/>
 <text x="848" y="85" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#d62728">+10.30pp</text>
 <text x="142" y="117" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">Thunderbird</text>
-<rect x="150" y="104" width="458.5" height="11" fill="#343a40"/>
+<rect x="150" y="104" width="463.1" height="11" fill="#343a40"/>
 <rect x="150" y="118" width="399.5" height="11" fill="#adb5bd"/>
-<text x="848" y="119" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#d62728">+8.55pp</text>
+<text x="848" y="119" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#d62728">+9.21pp</text>
 <text x="142" y="151" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">Mac</text>
 <rect x="150" y="138" width="466.9" height="11" fill="#343a40"/>
 <rect x="150" y="152" width="418.8" height="11" fill="#adb5bd"/>

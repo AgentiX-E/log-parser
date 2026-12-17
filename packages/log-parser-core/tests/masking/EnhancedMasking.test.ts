@@ -492,6 +492,20 @@ describe('IP and HOST_PORT', () => {
   it('can bind host and port into one token when a caller opts in', () => {
     expect(HOST_PORT_MASK.mask('db-01.eu-west.internal:5432', '<', '>')).toBe('<HOST_PORT>');
   });
+
+  it('masks an address that ends a sentence instead of splitting its octets', () => {
+    // Thunderbird's DHCP lease warning ends with the address followed by a period.
+    // The old boundary refused to fire before a dot, so `10.100.4.251.` fell through
+    // to NUM and produced <NUM>.<NUM>.<NUM>.<NUM>. against an oracle of <*>.
+    expect(
+      mask('DHCPREQUEST for 10.100.4.251 (10.100.0.250) via eth1: unknown lease 10.100.4.251.'),
+    ).toBe('DHCPREQUEST for <IP> (<IP>) via eth1: unknown lease <IP>.');
+  });
+
+  it('still refuses a dotted quad followed by another numeric segment', () => {
+    // A period followed by a digit is a different shape, not sentence punctuation.
+    expect(IP_MASK.mask('1.2.3.4.5', '<', '>')).toBe('1.2.3.4.5');
+  });
 });
 
 describe('HEX and UUID', () => {

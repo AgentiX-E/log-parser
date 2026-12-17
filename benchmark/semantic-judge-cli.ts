@@ -12,7 +12,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-import { isPositionAdjudicator } from '@agentix-e/log-parser-core';
+import { isCorpusConventionAuditor, isPositionAdjudicator } from '@agentix-e/log-parser-core';
 import { loadCorpora, selectSpecs } from './corpora.js';
 import { resolveProvider } from './provider.js';
 import {
@@ -21,6 +21,7 @@ import {
   judgeFamilies,
   renderSemanticReport,
   scoreCorpora,
+  selectAuditedFamilies,
   selectBlindFamilies,
   selectRareFamilies,
   selectWrongFamilies,
@@ -43,8 +44,13 @@ async function main(): Promise<void> {
   const runs = Math.max(1, Number(flag(argv, '--runs', '1')));
   const batchSize = Math.max(1, Number(flag(argv, '--batch', '25')));
   const selectorArg = flag(argv, '--selector', 'probe');
-  if (selectorArg !== 'probe' && selectorArg !== 'blind' && selectorArg !== 'rare') {
-    throw new Error(`--selector must be probe, blind or rare, got "${selectorArg}"`);
+  if (
+    selectorArg !== 'probe' &&
+    selectorArg !== 'blind' &&
+    selectorArg !== 'rare' &&
+    selectorArg !== 'convention'
+  ) {
+    throw new Error(`--selector must be probe, blind, rare or convention, got "${selectorArg}"`);
   }
   const selector: SelectorMode = selectorArg;
   const out = flag(argv, '--out', 'benchmark/results/semantic-judge.json');
@@ -57,6 +63,11 @@ async function main(): Promise<void> {
     process.exit(2);
   }
   const adjudicator = resolved.provider;
+  const auditor = isCorpusConventionAuditor(resolved.provider) ? resolved.provider : null;
+  if (selector === 'convention' && auditor === null) {
+    console.error('semantic-judge --selector convention needs a provider with auditConventions');
+    process.exit(2);
+  }
 
   const [system] = buildSystems(['engine']);
   if (system === undefined) throw new Error('engine system is unavailable');
@@ -81,7 +92,23 @@ async function main(): Promise<void> {
       : selector === 'rare'
         ? selectRareFamilies
         : selectBlindFamilies;
-  const selections = inputs.map((corpus) => select(corpus));
+  let selections = inputs.map((corpus) => select(corpus));
+  let auditPromptTokens = 0;
+  let auditCompletionTokens = 0;
+  let auditCalls = 0;
+  if (selector === 'convention' && auditor !== null) {
+    const audited = [];
+    for (const selection of selections) {
+      const audit = await auditor.auditConventions(
+        selection.families.map((family) => family.template),
+      );
+      auditCalls += 1;
+      auditPromptTokens += audit.usage?.promptTokens ?? 0;
+      auditCompletionTokens += audit.usage?.completionTokens ?? 0;
+      audited.push(selectAuditedFamilies(selection, audit.suspectIndices));
+    }
+    selections = audited;
+  }
   const families = selections.flatMap((selection) => selection.families);
   console.error(
     `${inputs.length} corpora, selector=${selector}, ${families.length} answerable families ` +
@@ -94,9 +121,9 @@ async function main(): Promise<void> {
     const scores = scoreCorpora(inputs, selections, judged.decisions);
     reports.push(
       summarizeRun(resolved.label, run, scores, {
-        promptTokens: judged.promptTokens,
-        completionTokens: judged.completionTokens,
-        calls: judged.calls,
+        promptTokens: judged.promptTokens + auditPromptTokens,
+        completionTokens: judged.completionTokens + auditCompletionTokens,
+        calls: judged.calls + auditCalls,
       }),
     );
   }

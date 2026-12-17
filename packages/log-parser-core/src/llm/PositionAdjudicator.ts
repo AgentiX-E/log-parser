@@ -137,3 +137,72 @@ export function normalizeVariablePositions(
   }
   return [...kept].sort((left, right) => left - right);
 }
+
+/**
+ * Optional provider capability: audit whole-corpus template lists for conventions.
+ *
+ * The blind and rare selectors failed because a template alone cannot say whether
+ * it agrees with its corpus's own annotation convention. This contract lets one
+ * model call see every produced template of one corpus and name a small set of
+ * suspicious indexes for position adjudication.
+ */
+export interface ICorpusConventionAuditor {
+  /** Model identifier used in cost reports. */
+  readonly modelId: string;
+  /** Return indexes of templates that look inconsistent with the corpus conventions. */
+  auditConventions(templates: readonly string[]): Promise<CorpusConventionAuditResponse>;
+}
+
+/** Answers aligned with the input template list, plus usage. */
+export interface CorpusConventionAuditResponse {
+  readonly suspectIndices: readonly number[];
+  readonly usage?: PositionAdjudicationUsage;
+}
+
+/** Narrow a value to {@link ICorpusConventionAuditor} without instanceof checks. */
+export function isCorpusConventionAuditor(value: unknown): value is ICorpusConventionAuditor {
+  if (typeof value !== 'object' || value === null) return false;
+  return (
+    typeof (value as Partial<ICorpusConventionAuditor>).auditConventions === 'function' &&
+    typeof (value as Partial<ICorpusConventionAuditor>).modelId === 'string'
+  );
+}
+
+/** Maximum templates one audit call may nominate. */
+export const MAX_CONVENTION_SUSPECTS = 12;
+
+/** System prompt for the corpus-level convention audit. */
+export const CONVENTION_AUDIT_SYSTEM_PROMPT = `You audit a corpus of log templates produced by a deterministic parser.
+
+Return only the indexes of templates that are unlikely to match the corpus's own annotation convention: a value kept literal where sibling events mask values, a constant word collapsed into <*>, or an event split where the corpus writes one template.
+
+Rules:
+1. Compare templates with each other, not with an invented ideal.
+2. Do not rewrite templates; only name indexes.
+3. Return at most ${MAX_CONVENTION_SUSPECTS} indexes, most suspicious first; return [] when nothing is clearly inconsistent.
+
+Respond ONLY with JSON matching: {"indices":[0,3]}`;
+
+/** Build one numbered listing of the corpus templates. */
+export function buildConventionAuditPrompt(templates: readonly string[]): string {
+  const listing = templates.map((template, index) => `[${index}] ${template}`).join('\n');
+  return (
+    `The corpus has ${templates.length} template${templates.length === 1 ? '' : 's'}.\n` +
+    'Respond with JSON: {"indices":[0,3]}\n\n' +
+    listing
+  );
+}
+
+/** Keep only valid, unique template indexes, bounded by the list length. */
+export function normalizeSuspectIndices(
+  indices: readonly number[],
+  templateCount: number,
+): number[] {
+  const kept = new Set<number>();
+  for (const index of indices) {
+    if (!Number.isInteger(index)) continue;
+    if (index < 0 || index >= templateCount) continue;
+    kept.add(index);
+  }
+  return [...kept].sort((left, right) => left - right);
+}

@@ -49,9 +49,9 @@ on:
         default: 'hybrid'
         required: false
       selector:
-        description: 'Semantic family selector: probe (uses oracle), blind (all templates), rare (low-evidence templates)'
+        description: 'Semantic family selector: probe (uses oracle), blind (all templates), rare (low-evidence templates), convention (whole-corpus audit)'
         type: choice
-        options: ['probe', 'blind', 'rare']
+        options: ['probe', 'blind', 'rare', 'convention']
         default: 'probe'
         required: false
       batch:

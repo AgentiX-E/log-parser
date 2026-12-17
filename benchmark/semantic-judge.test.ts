@@ -11,6 +11,7 @@ import {
   macroOver,
   renderSemanticReport,
   scoreCorpora,
+  selectAuditedFamilies,
   selectBlindFamilies,
   selectFamilies,
   selectRareFamilies,
@@ -123,6 +124,27 @@ describe('selectRareFamilies', () => {
     expect(rare.families).toHaveLength(1);
     expect(rare.families[0]!.template).toBe('x <*> y');
     expect(rare.wrongFamilies).toBe(0);
+  });
+});
+
+describe('selectAuditedFamilies', () => {
+  it('keeps only the audited family indexes and preserves totals', () => {
+    const input = corpus({
+      lines: ['a one b', 'a two b', 'c three d'],
+      oracle: ['a <*> b', 'a <*> b', 'c <*> d'],
+      parsed: ['a one b', 'a two b', 'c <*> d'],
+    });
+    const blind = selectBlindFamilies(input);
+    expect(blind.families.map((family) => family.template)).toEqual([
+      'a one b',
+      'a two b',
+      'c <*> d',
+    ]);
+    const audited = selectAuditedFamilies(blind, [0, 99, -1, 0]);
+    expect(audited.families.map((family) => family.template)).toEqual(['a one b']);
+    expect(audited.totalFamilies).toBe(blind.totalFamilies);
+    expect(audited.wrongFamilies).toBe(blind.wrongFamilies);
+    expect(audited.ineligibleFamilies).toBe(blind.ineligibleFamilies);
   });
 });
 
@@ -347,6 +369,9 @@ describe('summarizeRun and renderSemanticReport', () => {
     expect(renderSemanticReport('x', [])).toContain('No runs recorded');
     expect(renderSemanticReport('x', [report], 'blind')).toContain('without the oracle');
     expect(renderSemanticReport('x', [report], 'rare')).toContain('at most 3 times');
+    expect(renderSemanticReport('x', [report], 'convention')).toContain(
+      'whole-corpus template audit',
+    );
   });
 
   it('renders an edited-families section only when edits exist', () => {

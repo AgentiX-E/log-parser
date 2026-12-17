@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### Fixed — an IP address that ends a sentence is one value
+
+- **`10.100.4.251.` was split into four numbers.** Thunderbird's DHCP lease warning ends with the
+  address followed by a sentence period; the IP boundary refused a dot after the last octet, so
+  NUM took over and the template read `<*>.<*>.<*>.<*>`.` against an oracle of `<*>`. The boundary
+  now accepts a trailing period when the next character is not a digit (a version-like chain is
+  still refused). Macro PA 90.5906% → **90.6187%**, FTA 81.7589% → **81.8004%**, shared 14-corpus
+  PA 90.41% → 90.45% / FTA 82.94% → 82.99%; Thunderbird PA 93.7% → 94.2%, FTA 66.4% → 67.1%,
+  all other fifteen corpora bit-identical. Regression tests in `EnhancedMasking.test.ts`.
+
+### Added — whole-corpus convention audit selector for semantic adjudication
+
+- **`ICorpusConventionAuditor`** in core (optional provider capability, `isCorpusConventionAuditor`,
+  `buildConventionAuditPrompt`, `normalizeSuspectIndices`, `MAX_CONVENTION_SUSPECTS`) and
+  `OpenAICompatibleProvider.auditConventions` let one call see every produced template of a corpus
+  and nominate at most twelve whose shape looks inconsistent with the corpus convention. The
+  benchmark CLI gained `--selector convention` (workflow input `selector=convention`) and
+  `selectAuditedFamilies`; the audit's token usage is priced into the run. No shipped default
+  changes; this is the pre-registered selector experiment from doc 83.
+
 ### Added — evaluation-protocol parity with VarParser
 
 - **The PA gap is partly a protocol difference, measured on unchanged predictions.**

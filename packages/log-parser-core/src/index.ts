@@ -17,11 +17,18 @@ export type {
   PositionAdjudicationResult,
   PositionAdjudicationUsage,
   PositionAdjudicationResponse,
+  ICorpusConventionAuditor,
+  CorpusConventionAuditResponse,
 } from './llm/PositionAdjudicator.js';
 export {
   POSITION_ADJUDICATION_SYSTEM_PROMPT,
+  CONVENTION_AUDIT_SYSTEM_PROMPT,
+  MAX_CONVENTION_SUSPECTS,
+  buildConventionAuditPrompt,
   buildPositionAdjudicationPrompt,
+  isCorpusConventionAuditor,
   isPositionAdjudicator,
+  normalizeSuspectIndices,
   normalizeVariablePositions,
 } from './llm/PositionAdjudicator.js';
 

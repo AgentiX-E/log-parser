@@ -21,6 +21,7 @@
 import {
   computeTemplateMetrics,
   estimateCost,
+  normalizeSuspectIndices,
   normalizeVariablePositions,
   tokensOf,
   type IPositionAdjudicator,
@@ -51,7 +52,7 @@ export interface SemanticCorpus {
 }
 
 /** Which candidate families a selector hands to the model. */
-export type SelectorMode = 'probe' | 'blind' | 'rare';
+export type SelectorMode = 'probe' | 'blind' | 'rare' | 'convention';
 
 /**
  * Maximum member lines for the `rare` selector.
@@ -156,6 +157,27 @@ export function selectBlindFamilies(corpus: SemanticCorpus): FamilySelection {
 /** Eligible families seen at most {@link RARE_FAMILY_LIMIT} times (a low-evidence selector). */
 export function selectRareFamilies(corpus: SemanticCorpus): FamilySelection {
   return selectFamilies(corpus, 'rare');
+}
+
+/**
+ * Narrow a blind selection to the families a corpus-level convention audit named.
+ *
+ * The auditor returns indexes into the blind family list; invalid or duplicate
+ * indexes are dropped, and the selection's own totals are preserved so a report
+ * still shows how many families the corpus held.
+ */
+export function selectAuditedFamilies(
+  selection: FamilySelection,
+  suspectIndices: readonly number[],
+): FamilySelection {
+  const keep = new Set(normalizeSuspectIndices(suspectIndices, selection.families.length));
+  const families = selection.families.filter((_, index) => keep.has(index));
+  return {
+    families,
+    totalFamilies: selection.totalFamilies,
+    wrongFamilies: selection.wrongFamilies,
+    ineligibleFamilies: selection.ineligibleFamilies,
+  };
 }
 
 /** Requests for one batch of families. */
@@ -462,6 +484,10 @@ export function renderSemanticReport(
   } else if (selector === 'rare') {
     lines.push(
       `Families are selected without the oracle: every aligned, reconstructable template seen at most ${RARE_FAMILY_LIMIT} times is adjudicated.`,
+    );
+  } else if (selector === 'convention') {
+    lines.push(
+      'Families are selected without the oracle: one whole-corpus template audit nominates suspicious families, then their positions are adjudicated.',
     );
   } else {
     lines.push(
