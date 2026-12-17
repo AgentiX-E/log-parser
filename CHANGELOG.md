@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Tests — the stalled-endpoint timeout contract warms its connection
+
+- **`tests/contract/requestTimeout.test.ts` failed on a loaded CI runner with `expected 0 to be
+  1`.** The test asserted that one request reached the stalled server, but with a cold HTTP pool
+  the 150 ms budget could expire during connection setup before any request was counted — a
+  timing race that said nothing about retries. The endpoint now answers `/warm` with 204 and the
+  test opens one kept-alive connection before starting the timed call (timeout 150 → 500 ms), so
+  the assertion observes a request the provider actually abandoned rather than one that never
+  left. No product code changed.
+
 ### Fixed — restoring a token ledger drops stale detail and rejects malformed aggregates
 
 - **`TokenLedger.restore()` kept the detailed records of the ledger it replaced.** Importing a
