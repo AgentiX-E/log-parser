@@ -342,6 +342,16 @@ function bracketFrame(values: readonly string[]): string | null {
  * never keeps a delimiter that closes a placeholder, because the `>` that ends `<IP>`
  * and `<HOSTNAME>` belongs to the marker rather than to the event.
  */
+/** Does a prefix carry a literal letter outside any placeholder marker? */
+function hasLiteralLetter(prefix: string): boolean {
+  let cursor = 0;
+  for (const match of prefix.matchAll(PLACEHOLDER_SPAN)) {
+    if (/[A-Za-z]/.test(prefix.slice(cursor, match.index))) return true;
+    cursor = match.index + match[0].length;
+  }
+  return /[A-Za-z]/.test(prefix.slice(cursor));
+}
+
 function punctuationFrame(values: readonly string[]): string | null {
   // One observation is not evidence that a delimiter is shared. A wildcard means at
   // least two values by construction, so this only guards the degenerate call.
@@ -363,7 +373,7 @@ function punctuationFrame(values: readonly string[]): string | null {
     // `<*>` while `******<NUM>.` keeps its dot.
     if (char === '.') {
       const cut = values[0]!.length - length - 1;
-      if (/[A-Za-z]/.test(values[0]!.slice(0, cut).replace(/<[^>]*>/g, ''))) break;
+      if (hasLiteralLetter(values[0]!.slice(0, cut))) break;
     }
     length++;
   }

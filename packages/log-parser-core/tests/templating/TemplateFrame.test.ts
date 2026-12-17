@@ -224,6 +224,11 @@ describe('enrichWildcard — trailing delimiters', () => {
     expect(enrichWildcard(['a<IP>,', 'b<IP>'])).toBe('<*>');
   });
 
+  it('keeps a trailing period after a placeholder but not after a literal word', () => {
+    expect(enrichWildcard(['<IP>.', '<HOSTNAME>.'])).toBe('<*>.');
+    expect(enrichWildcard(['secs.', 'mins.'])).toBe('<*>');
+  });
+
   it('refuses a token that is nothing but delimiters', () => {
     // A value must keep at least one character of its own, or there is nothing left
     // for the wildcard to stand for.
