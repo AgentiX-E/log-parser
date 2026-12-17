@@ -180,6 +180,12 @@ jobs:
       - name: Official Python Drain baseline
         run: pnpm verify:drain
 
+      # The same-input recheck of the offline non-LLM competitor is a fixed
+      # baseline, not a per-commit competitor run; this reads its recorded
+      # artefact back into docs/evaluation.md so the published table cannot drift.
+      - name: Published offline-competitor numbers match the artefact
+        run: pnpm verify:competitor
+
       # The experiment's best-scoring deliverable combination must be the default
       # the product ships. Oracle ceilings and failed runs are excluded by score,
       # and accuracy is priced against tokens, so a free engine beats a paid hybrid

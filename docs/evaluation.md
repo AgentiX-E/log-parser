@@ -135,19 +135,40 @@ leader on several Loghub-2.0 datasets but is a third-party aggregate, not a prim
 Its printed Average row reads GA 92.2% / PA 92.7% / FTA 82.6%; the fourteen printed per-corpus FTA
 cells recompute to 82.51%, a 0.09pp gap the ledger below records rather than smooths over.
 
-### An offline non-LLM reference at full scale
+### An offline non-LLM competitor, measured on the same corpora
 
 `log-ai-compressor` v3.7.3 (Gitee, MIT, offline / non-LLM) reports on its README **14-corpus full
-corpora** (50,416,623 lines) with the official `evaluator_main` and `Content` inputs: **PA 97.53% /
-GA 97.11% / FGA 90.56%** (general profile 97.50 / 97.11), with a non-author reproduction receipt
-(#IL2GLN). It is tracked here but not placed in the 2k table or the cost chart, because the scale
-and label source differ: this harness scores the 2,000-line Loghub-2.0 corrected-annotation slices.
-The competitor's own Loghub-2k probe (`docs/3.7_LOGHUB2K_PROBE.md`) read older Loghub labels and
-reported PA 41.33 / GA 83.12, which it explicitly marks as not comparable to Loghub-2.0 annotations;
-its earlier 3.4.0 figures (93.16 / 95.84) were a 20% holdout window with a custom metric — the same
-code on full data with the official evaluator read 73.18 / 94.91 (`docs/3.6_RECONCILE.md`). Any
-comparison with this engine therefore needs a full-corpus run of this engine on the same inputs,
-which is a separate evaluation from the 2k numbers above.
+corpora** (50,416,623 lines) **PA 97.53% / GA 97.11% / FGA 90.56%** (general profile 97.50 /
+97.11). Two differences keep that headline from being the same measurement as the tables above.
+Its PA is not the official TA-Eval-Rep PA: its script `scripts/eval_logparser_pa_ga.py` applies a
+shared `clean_content()` that drops every whitespace token containing `<*>` and strips `,` and `.`
+from both sides before comparing them, a divergence its own `docs/BENCHMARK.md` records; official
+`calculate_parsing_accuracy` compares the template strings exactly. And full-corpus annotations
+are a different scale from the 2,000-line corrected slices.
+
+To measure it at the same scale, the published package (PyPI 3.7.3) was run on the same sixteen
+corpora with the same construction its own evaluation script uses — `LogParser(load_ruleset("generic"))`
+plus `ErrorClusterer()`, final cluster `message_template` folded to `<*>` — and scored against the
+same oracle:
+
+| System | Corpora | GA | PA | FTA | PA (`clean_content`) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| log-ai-compressor 3.7.3 | 16 | 85.55% | 56.53% | 59.88% | 82.82% |
+| **log-parser** | 16 | **96.73%** | **90.62%** | **81.80%** | **94.91%** |
+| log-ai-compressor 3.7.3 | 14 | 85.40% | 56.83% | 60.53% | 82.38% |
+| **log-parser** | 14 | **96.98%** | **90.45%** | **82.99%** | **94.85%** |
+
+On the shared fourteen corpora the engine leads by **+11.58pp GA, +33.62pp PA and +22.46pp FTA**,
+and by **+12.47pp** under the competitor's own relaxed PA. The competitor's GA edges the engine
+on Mac only (85.15% against 84.40%) and ties on Apache and OpenStack; on FTA the engine is at or
+above it on every corpus. Its multi-line entry aggregation leaves 247 HealthApp lines and 4
+Android lines without a template of their own (counted wrong, as its protocol does). The exact-PA
+gap is mostly annotation convention: on HDFS the engine scores 100.00% PA against 68.75% because
+the annotation writes `<*>:<*>`, while the competitor folds that address-and-port token into one
+`<*>`. As in the full-scale note above, the full annotations were not downloaded, so a same-input
+full-corpus comparison remains open; the numbers in this section are recorded in
+`benchmark/baselines/offline-competitor.json` and `pnpm verify:competitor` compares this table with
+that artefact.
 
 ### Per-corpus head-to-head: where the macro hides the wins and losses
 

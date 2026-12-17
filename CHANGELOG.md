@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Fixed — an offline competitor's numbers are now measured on the same scale
+
+- **`log-ai-compressor` 3.7.3 was re-run on the same sixteen Loghub-2k corrected corpora** with
+  its own construction (`LogParser(load_ruleset("generic"))` + `ErrorClusterer()`, folded cluster
+  templates) and scored with both the official TA-Eval-Rep metric and its script's shared
+  `clean_content()` metric. Under the official metric it reads **GA 85.55% / PA 56.53% / FTA
+  59.88%** (16 corpora) against the engine's **96.73% / 90.62% / 81.80%**; under its own relaxed
+  PA it reads **82.82%** against **94.91%**; on the shared fourteen corpora the engine leads
+  **+11.58pp GA / +33.62pp PA / +22.46pp FTA**. Its published 97.53% PA is computed with
+  `clean_content()` (wildcard-bearing whitespace tokens dropped and punctuation stripped before
+  equality), a documented divergence from official `calculate_parsing_accuracy`, and uses
+  full-corpus annotations rather than the 2k slices.
+- **New `benchmark/baselines/offline-competitor.json` artefact and `pnpm verify:competitor` gate**
+  (`benchmark/verify-offline-competitor.ts`) read the published table and sentences in
+  `docs/evaluation.md` back out of the recorded run, so the competitor baseline cannot drift;
+  the gate is part of `pnpm run ci` and the SOTA workflow. `docs/evaluation.md` replaces the
+  earlier transcription-only note with the measured same-input table.
+
 ### Fixed — oversized lines are parsed, not thrown
 
 - **A line that exceeded V8's regex limits crashed `parse()`.** A 50,000-character token made
