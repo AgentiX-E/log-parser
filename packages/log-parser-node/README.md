@@ -3,7 +3,7 @@
 > Node.js I/O adapters for the log-parser framework -- filesystem streaming, stdin, and persistence providers.
 
 [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-node?color=blue)](https://www.npmjs.com/package/@agentix-e/log-parser-node)
-[![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/AgentiX-E/log-parser/blob/main/LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/AgentiX-E/log-parser/blob/master/LICENSE)
 
 ## Overview
 
@@ -104,7 +104,7 @@ await processFiles(['/var/log/app1.log', '/var/log/app2.log', '/var/log/app3.log
 **Key characteristics:**
 - **Streaming** -- uses Node.js `createReadStream` and `readline` under the hood, never buffers the entire file
 - **Line filtering** -- automatically skips blank lines
-- **Encoding** -- defaults to UTF-8, configurable via the underlying stream options
+- **Encoding** -- decoded as UTF-8
 - **Memory** -- constant memory usage regardless of file size
 
 ### Persistence Providers

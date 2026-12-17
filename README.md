@@ -109,11 +109,11 @@ import { LogParserPipeline } from '@agentix-e/log-parser-core';
 
 const pipeline = new LogParserPipeline();
 
-pipeline.parse('User alice logged in from 192.168.1.1');
-// { template: "User <*> logged in from <IP>", source: "drain-strict" }
+pipeline.parse('ERROR Connection refused on port 5432');
+// { template: "ERROR Connection refused on port <NUM>", source: "drain-loose" }
 
-pipeline.parse('User bob logged in from 10.0.0.1');
-// { template: "User <*> logged in from <IP>", source: "drain-strict" }
+pipeline.parse('ERROR Connection refused on port 8080');
+// { template: "ERROR Connection refused on port <NUM>", source: "drain-strict" }
 ```
 
 ### Option 2 — LLM-enhanced (local or cloud)
@@ -156,8 +156,9 @@ npm install @agentix-e/log-parser-core @agentix-e/log-parser-server @agentix-e/l
 ```typescript
 import { createServer } from '@agentix-e/log-parser-server';
 
-const server = await createServer({ llmProvider: /* optional */ });
-await server.listen({ port: 3000 });
+const server = await createServer({ port: 3000 });
+await server.start();
+// later: await server.stop();
 ```
 
 Endpoints: `POST /api/v1/parse`, `GET /api/v1/templates`, `POST /api/v1/calibrate`, `GET /api/v1/stats`, `GET /api/v1/health`

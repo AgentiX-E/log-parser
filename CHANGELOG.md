@@ -2,6 +2,46 @@
 
 ## [Unreleased]
 
+### Fixed — user-guide examples and links now match the shipped API
+
+- **The core README documented constructors and results that do not exist.** `GranularityDistance`
+  was shown with a `{ preference }` constructor argument and string arguments to `compute()`
+  although the constructor takes none and `compute()` takes two token arrays; `ConfigAutoTuner` was
+  shown with `{ dataset, groundTruth, maxEvals }` / `result.bestPTA` although it takes `{ logs,
+  groundTruth }` and `tune()` accepts `maxIterations` and returns `bestPta`; `WeeklyReplay` was
+  shown with `{ pipeline, dataset, threshold }` / `result.pta` / `needsRetuning` although it takes
+  `(previousConfig?, options?)` and `run(logs, groundTruth?)` returns `ptaDelta` / `changed`. The
+  quick-start comments also named a nonexistent `missCount` statistic, source `"drain"` (the real
+  sources are `drain-strict` / `drain-loose`), and `"llm"` (now `llm-extracted`); the classifier
+  types list omitted `HEX` and `URL`; the TF-IDF similarity comment said `~0.92` where the example
+  yields `0.82`; `Evaluator` was described as a 1:1 LogPAI port rather than the TA-Eval-Rep scoring
+  suite; and the install line required a transitive `drain-ts` install.
+- **The CLI README showed output from an older envelope-preserving template.** The parse example
+  now shows the JSON the CLI actually prints (`logId` as a string, the adapter-extracted
+  `GET <PATH> HTTP/<NUM> <NUM> <NUM>` template, and `drain-loose` / `drain-strict` sources), the
+  stats example lists real `PipelineStats` fields, the help block includes the matching usage and
+  commands, and the global install no longer asks for packages the CLI already depends on.
+- **The root README, quickstart and classification guide contained stale snippets.**
+  `createServer()` was followed by a nonexistent `server.listen()` (the instance exposes
+  `start()` / `stop()`); the quickstart printed `snapshot.groups` where the snapshot carries
+  `buckets` and its first-line template omitted the timestamp placeholders; the classification
+  example reported `source: 'field'` for a JSON level field where the classifier reports
+  `'token'`, and a category confidence of `0.8` where the example scores `0.5`. The root
+  quick-start parse example used the first line's retained literal with `drain-strict` instead of
+  the actual `drain-loose` output.
+- **Server, LLM and Node READMEs were corrected.** The server example response now carries the
+  timestamp placeholders and a 32-hex trace id, its install line limits itself to the actual
+  peer dependencies (`fastify`, `pino`); the LLM result table documents `usage` instead of a
+  nonexistent `tokens` field; the Node README no longer claims the stream adapter accepts
+  encoding options. Every package README's license badge now links the `master` branch that holds
+  `LICENSE` instead of a nonexistent `main` path.
+- **Regression tests pin the examples to the engine output.**
+  `tests/documentation/readme-examples.test.ts` (+5 tests) asserts the license target, executes
+  the documented `GranularityDistance` / `ConfigAutoTuner` / `WeeklyReplay` calls, compares the
+  quickstart/classification comments against live classifier and aggregator output, and
+  `packages/log-parser-cli/tests/readme.test.ts` (+2 tests) pins the CLI output sample and stats
+  fields.
+
 ### Fixed — four public options that were accepted and then ignored
 
 - **`GranularityDistance` ignored `GranularityConfig.customPenalties`.** The field was part of

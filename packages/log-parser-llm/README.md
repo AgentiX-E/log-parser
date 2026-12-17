@@ -3,7 +3,7 @@
 > Convenient OpenAI-compatible LLM provider for the log-parser framework -- implements `ILLMProvider` using the Vercel AI SDK with structured output.
 
 [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-llm?color=blue)](https://www.npmjs.com/package/@agentix-e/log-parser-llm)
-[![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/AgentiX-E/log-parser/blob/main/LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/AgentiX-E/log-parser/blob/master/LICENSE)
 
 ## Overview
 
@@ -171,7 +171,7 @@ The control plane flow: `MissAccumulator` buffers drain-ts misses → `Partition
 | `template` | `string` | Extracted template with typed placeholders (e.g., `<IP>`, `<NUM>`) |
 | `variables` | `VariableAnnotation[]` | NER-style annotations with position, value, and category |
 | `confidence` | `number` | Confidence score (0-1) |
-| `tokens` | `{ input: number; output: number }` | Token usage for cost tracking |
+| `usage` | `{ promptTokens: number; completionTokens: number }` | Token usage for cost tracking (optional) |
 
 ## Related Packages
 

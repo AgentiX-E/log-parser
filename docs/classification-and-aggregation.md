@@ -16,7 +16,7 @@ classifier.classify('<34>1 2026-12-12T08:31:02Z host app 1 - - connection refuse
 // { severity: 'critical', source: 'syslog-pri', confidence: 1 }
 
 classifier.classify('{"level":"warn","msg":"retry"}');
-// { severity: 'warning', source: 'field', confidence: 1 }
+// { severity: 'warning', source: 'token', confidence: 0.95 }
 ```
 
 The order is fixed, most reliable evidence first:
@@ -60,7 +60,7 @@ import { CategoryClassifier } from '@agentix-e/log-parser-core';
 const categories = new CategoryClassifier();
 
 categories.classify('authentication failed for user root from 10.0.0.7');
-// { category: 'security', confidence: 0.8, evidence: [...], alternatives: [...] }
+// { category: 'security', confidence: 0.5, evidence: [...], scores: Map, alternatives: [] }
 ```
 
 The verdict carries more than a label: `evidence` lists which pattern sources fired, and

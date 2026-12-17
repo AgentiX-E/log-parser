@@ -3,7 +3,7 @@
 > Core interfaces, pipeline engine, and built-in TF-IDF fallback for the log-parser framework -- platform-agnostic, runs on Node.js, Browser, Deno, and Bun.
 
 [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-core?color=blue)](https://www.npmjs.com/package/@agentix-e/log-parser-core)
-[![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/AgentiX-E/log-parser/blob/main/LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/AgentiX-E/log-parser/blob/master/LICENSE)
 
 ## Overview
 
@@ -13,10 +13,10 @@ The package is **platform-agnostic** -- it has zero Node.js or browser-specific 
 
 **Key capabilities:**
 
-- **DrainDataPlane** -- wraps `@agentix-e/drain-ts` (323/323 tests, 98.86% coverage) for statistical log parsing at 50K+ logs/sec
+- **DrainDataPlane** -- wraps `@agentix-e/drain-ts` for statistical log parsing at 50K+ logs/sec
 - **DI-driven architecture** -- inject an `ILLMProvider` for LLM-enhanced parsing, or leave it undefined for pure Drain mode
 - **Multi-language tokenizer** -- auto-detects the language with `franc-min` and routes to a per-language tokenizer; Chinese segmentation uses `nodejieba` when the host provides a working binding and degrades to a whitespace split otherwise (`getBackend()` reports which one is active)
-- **Variable type classifier** -- regex-based recognition of 9 variable categories (IP, NUM, PATH, UUID, TIMESTAMP, etc.) with zero LLM calls
+- **Variable type classifier** -- regex-based recognition of 10 variable categories (IP, NUM, HEX, UUID, EMAIL, TIMESTAMP, PATH, URL, HOSTNAME, GENERIC) with zero LLM calls
 - **Control plane** -- MissAccumulator, DBSCAN partitioning, DPP sampling, SelfReflectionLoop, and ModelRouter for cost-optimized LLM workflows
 - **Granularity Distance + HITL** -- Needleman-Wunsch alignment with 32-sample human-in-the-loop calibration
 - **ConfigAutoTuner + WeeklyReplay** -- staged grid search over 69 config variants and weekly concept-drift detection
@@ -25,7 +25,7 @@ The package is **platform-agnostic** -- it has zero Node.js or browser-specific 
 ## Installation
 
 ```bash
-npm install @agentix-e/log-parser-core @agentix-e/drain-ts
+npm install @agentix-e/log-parser-core
 ```
 
 `franc-min` is installed automatically. Chinese word segmentation can be upgraded
@@ -51,18 +51,19 @@ import { LogParserPipeline } from '@agentix-e/log-parser-core';
 const pipeline = new LogParserPipeline();
 
 // Parse individual log lines
-const result1 = pipeline.parse('2025-01-15 08:32:11 ERROR Connection refused on port 5432');
-const result2 = pipeline.parse('2025-01-15 08:32:15 ERROR Connection refused on port 8080');
+const result1 = pipeline.parse('ERROR Connection refused on port 5432');
+const result2 = pipeline.parse('ERROR Connection refused on port 8080');
 
-console.log(result1.template); // "ERROR Connection refused on port <*>"
-console.log(result1.source); // "drain"
+console.log(result1.template); // "ERROR Connection refused on port <NUM>"
+console.log(result1.source); // "drain-loose" (the first line creates the event)
+console.log(result2.source); // "drain-strict" (later lines join it)
 
 // Parse a batch
 const batch = ['User alice logged in from 192.168.1.100', 'User bob logged in from 10.0.0.5'];
 const batchResults = pipeline.parseBatch(batch);
 
 console.log(pipeline.stats);
-// { totalProcessed: 4, templateCount: 2, missCount: 0, ... }
+// { totalProcessed: 4, templateCount: 2, drainMisses: 2, ... }
 ```
 
 ### With LLM Enhancement (DI injection)
@@ -81,7 +82,7 @@ const pipeline = new LogParserPipeline({ llmProvider: llm });
 // When drain-ts misses, the control plane kicks in with LLM refinement
 const result = pipeline.parse('Unusual event: user_7a3f triggered alert threshold_42');
 console.log(result.template); // "Unusual event: <*> triggered alert threshold_<*>"
-console.log(result.source); // "llm" (when drain missed)
+console.log(result.source); // "llm-extracted" (when the model resolved a miss)
 ```
 
 ### Built-in TF-IDF Embedding
@@ -102,7 +103,7 @@ const vectors = vectorizer.fitTransform([
 
 import { cosineSimilarity } from '@agentix-e/log-parser-core';
 const sim = cosineSimilarity(vectors[0], vectors[1]);
-console.log(sim); // ~0.92 -- very similar (same template, different port)
+console.log(sim); // ~0.82 -- very similar (same template, different port)
 ```
 
 ## API Reference
@@ -157,20 +158,25 @@ const result2 = classifier.classify('/var/log/nginx/access.log');
 console.log(result2.type); // "PATH"
 ```
 
-Recognized types: `IP`, `NUM`, `PATH`, `UUID`, `EMAIL`, `TIMESTAMP`, `HOSTNAME`, `GENERIC`.
+Recognized types: `IP`, `NUM`, `HEX`, `UUID`, `EMAIL`, `TIMESTAMP`, `PATH`, `URL`, `HOSTNAME`, `GENERIC`.
 
 ### `GranularityDistance`
 
 ```typescript
 import { GranularityDistance } from '@agentix-e/log-parser-core';
 
-const gd = new GranularityDistance({ preference: 'balanced' });
-const distance = gd.compute('Connection refused on port <*>', 'Connection refused on port 5432');
+const gd = new GranularityDistance();
+const distance = gd.compute(
+  ['Connection', 'refused', 'on', 'port', '<*>'],
+  ['Connection', 'refused', 'on', 'port', '5432'],
+  { preference: 'balanced' },
+);
+console.log(distance); // 0.1 -- one variable penalty (0.5) over five positions
 ```
 
 ### `Evaluator`
 
-1:1 port of the LogPAI evaluation framework. Computes GA, FGA, PA, PTA, RTA, FTA, and NED metrics.
+Faithful port of the TA-Eval-Rep scoring suite used by Loghub-2.0. Computes GA, FGA, PA, PTA, RTA, FTA, and an informational NED metric.
 
 ### `ConfigAutoTuner`
 
@@ -178,14 +184,13 @@ const distance = gd.compute('Connection refused on port <*>', 'Connection refuse
 import { ConfigAutoTuner, LogParserPipeline } from '@agentix-e/log-parser-core';
 
 const tuner = new ConfigAutoTuner({
-  dataset: myLogLines,
+  logs: myLogLines,
   groundTruth: myTemplates,
-  maxEvals: 69,
 });
 
-const result = await tuner.tune();
+const result = await tuner.tune({ maxIterations: 69 });
 console.log(result.bestConfig); // optimal DrainDataPlaneConfig
-console.log(result.bestPTA); // e.g., 0.902
+console.log(result.bestPta); // e.g., 0.902
 ```
 
 ### `WeeklyReplay`
@@ -193,10 +198,11 @@ console.log(result.bestPTA); // e.g., 0.902
 ```typescript
 import { WeeklyReplay } from '@agentix-e/log-parser-core';
 
-const replay = new WeeklyReplay({ pipeline, dataset, threshold: 0.05 });
-const result = await replay.run();
-console.log(result.pta); // current PTA
-console.log(result.needsRetuning); // true if PTA dropped >5%
+const replay = new WeeklyReplay(previousConfig, { maxIterations: 80 });
+const result = await replay.run(myLogLines, myTemplates);
+console.log(result.ptaDelta); // PTA improvement over the previous config
+console.log(result.changed); // true if PTA or GA improved by more than 0.1pp
+console.log(result.configJSON); // deployable configuration
 ```
 
 ## Related Packages

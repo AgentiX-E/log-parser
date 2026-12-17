@@ -3,7 +3,7 @@
 > Command-line interface for the log-parser framework -- parse logs from files or stdin with Commander.
 
 [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-cli?color=blue)](https://www.npmjs.com/package/@agentix-e/log-parser-cli)
-[![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/AgentiX-E/log-parser/blob/main/LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/AgentiX-E/log-parser/blob/master/LICENSE)
 
 ## Overview
 
@@ -15,7 +15,7 @@ Supports multiple log format adapters: Syslog (RFC 5424/3164), Apache Common/Com
 
 ```bash
 # Global install
-npm install -g @agentix-e/log-parser-cli @agentix-e/log-parser-core @agentix-e/log-parser-node commander
+npm install -g @agentix-e/log-parser-cli
 
 # Or run directly with npx
 npx @agentix-e/log-parser-cli parse -i /var/log/syslog
@@ -32,8 +32,8 @@ npm install @agentix-e/log-parser-cli
 log-parser parse -i /var/log/nginx/access.log
 
 # Output (one JSON per line):
-# {"logId":1,"template":"<IP> - - [<TIMESTAMP>] \"<*> /<PATH> HTTP/1.1\" <NUM> <NUM>","source":"drain"}
-# {"logId":2,"template":"<IP> - - [<TIMESTAMP>] \"<*> /<PATH> HTTP/1.1\" <NUM> <NUM>","source":"drain"}
+# {"logId":"0","template":"GET <PATH> HTTP/<NUM> <NUM> <NUM>","source":"drain-loose"}
+# {"logId":"1","template":"GET <PATH> HTTP/<NUM> <NUM> <NUM>","source":"drain-strict"}
 ```
 
 ### Parse with a Specific Adapter
@@ -66,15 +66,16 @@ log-parser parse -i - < app.log
 ```bash
 log-parser stats -i /var/log/nginx/access.log -a apache
 
-# Output (the full PipelineStats object, indented):
+# Output (the PipelineStats object, indented; zero-valued counters omitted here):
 # {
-#   "totalProcessed": 1250000,
-#   "drainHits": 1249970,
-#   "drainMisses": 30,
+#   "totalProcessed": 2,
+#   "drainHits": 1,
+#   "drainMisses": 1,
 #   "cacheHits": 0,
+#   "looseMatches": 0,
 #   "llmCalls": 0,
 #   "llmTokensConsumed": 0,
-#   "templateCount": 47,
+#   "templateCount": 1,
 #   "cacheHitRate": 0,
 #   ...
 # }
@@ -85,10 +86,14 @@ log-parser stats -i /var/log/nginx/access.log -a apache
 ```bash
 log-parser --help
 
+# Usage: log-parser [options] [command]
+#
+# Intelligent log parsing engine
+#
 # Commands:
-#   parse     Parse log messages
-#   stats     Show parsing statistics
-#   help      Display help for command
+#   parse [options]  Parse log messages
+#   stats [options]  Show parsing statistics
+#   help [command]   display help for command
 
 log-parser parse --help
 

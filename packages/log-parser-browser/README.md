@@ -3,7 +3,7 @@
 > Browser I/O adapters for the log-parser framework -- FileReader, Drag & Drop, IndexedDB persistence, Web Workers, and ReadableStream.
 
 [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-browser?color=blue)](https://www.npmjs.com/package/@agentix-e/log-parser-browser)
-[![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/AgentiX-E/log-parser/blob/main/LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/AgentiX-E/log-parser/blob/master/LICENSE)
 
 ## Overview
 

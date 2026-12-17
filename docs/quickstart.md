@@ -19,8 +19,8 @@ const pipeline = new LogParserPipeline();
 const first = pipeline.parse('2026-12-12 08:31:02 ERROR connection refused on port 5432');
 const second = pipeline.parse('2026-12-12 08:31:07 ERROR connection refused on port 8080');
 
-console.log(first.template); // ERROR connection refused on port <NUM>
-console.log(second.template); // ERROR connection refused on port <NUM>
+console.log(first.template); // <NUM>-<NUM>-<NUM> <NUM>:<NUM>:<NUM> ERROR connection refused on port <NUM>
+console.log(second.template); // <NUM>-<NUM>-<NUM> <NUM>:<NUM>:<NUM> ERROR connection refused on port <NUM>
 console.log(first.templateId === second.templateId); // true: one event type
 ```
 
@@ -120,7 +120,7 @@ const engine = new LogAggregationEngine({
 for (const line of lines) engine.push({ line, source: 'api-1' });
 
 for (const snapshot of engine.flush()) {
-  console.log(snapshot.windowStart, snapshot.groups.length);
+  console.log(snapshot.windowStart, snapshot.buckets.length);
 }
 ```
 

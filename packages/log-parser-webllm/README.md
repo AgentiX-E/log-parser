@@ -3,7 +3,7 @@
 > Browser-local LLM provider for the log-parser framework -- implements `ILLMProvider` using `@mlc-ai/web-llm` with WebGPU acceleration, zero server dependency, zero API key.
 
 [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-webllm?color=blue)](https://www.npmjs.com/package/@agentix-e/log-parser-webllm)
-[![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/AgentiX-E/log-parser/blob/main/LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/AgentiX-E/log-parser/blob/master/LICENSE)
 
 ## Overview
 

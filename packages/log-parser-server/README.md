@@ -3,7 +3,7 @@
 > REST API server for the log-parser framework -- built on Fastify with OpenTelemetry instrumentation, graceful shutdown, and Docker-ready deployment.
 
 [![npm](https://img.shields.io/npm/v/@agentix-e/log-parser-server?color=blue)](https://www.npmjs.com/package/@agentix-e/log-parser-server)
-[![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/AgentiX-E/log-parser/blob/main/LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/AgentiX-E/log-parser/blob/master/LICENSE)
 
 ## Overview
 
@@ -12,7 +12,7 @@
 ## Installation
 
 ```bash
-npm install @agentix-e/log-parser-server @agentix-e/log-parser-core @agentix-e/log-parser-node fastify pino
+npm install @agentix-e/log-parser-server fastify pino
 ```
 
 ## Quick Start
@@ -96,12 +96,12 @@ Parse a single log line or a batch of log lines.
   "results": [
     {
       "logId": "0",
-      "template": "ERROR Connection refused on port <NUM>",
-      "abstractTemplate": "ERROR Connection refused on port <*>",
+      "template": "<NUM>-<NUM>-<NUM> <NUM>:<NUM>:<NUM> ERROR Connection refused on port <NUM>",
+      "abstractTemplate": "<*>-<*>-<*> <*>:<*>:<*> ERROR Connection refused on port <*>",
       "templateId": 1,
       "parameters": [{ "value": "5432", "maskName": "NUM" }],
       "source": "drain-loose",
-      "traceId": "6f1c2a4e8b3d9a10",
+      "traceId": "6f1c2a4e8b3d9a10c5e7f2b4d6a8c0e1",
       "parseDurationMs": 0.12
     }
   ]
