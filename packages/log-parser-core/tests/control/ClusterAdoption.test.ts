@@ -128,6 +128,21 @@ describe('widening-only adoption', () => {
     expect(isWidening('a <IP> c', 'a <*> c', undefined, isValue)).toBe(true);
   });
 
+  it('refuses a wildcard that swallows literal separators between placeholders', () => {
+    // The erased-literal test used substring containment, so the hyphens of
+    // `network-vif-plugged:<*>-<*>-<*>-<*>-<*>` were "present" in the proposal's
+    // `network-vif-plugged:` prefix and the collapsed `<*>` passed as a widening.
+    // The separators are literal text and no value licence covers them.
+    expect(
+      isWidening(
+        'network-vif-plugged:<*> for instance <*>',
+        'network-vif-plugged:<*>-<*>-<*>-<*>-<*> for instance <*>',
+        undefined,
+        (literal) => /\d/.test(literal),
+      ),
+    ).toBe(false);
+  });
+
   it('keeps a literal angle run and an unbalanced bracket as text', () => {
     // `<init>` is not a placeholder: widening the value inside it must compare the
     // remaining text literally, and an unclosed `<` stays part of the token.

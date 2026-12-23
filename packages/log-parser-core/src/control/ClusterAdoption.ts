@@ -78,6 +78,43 @@ function tokenPattern(token: string, lexicon: PlaceholderLexicon): RegExp {
 }
 
 /**
+ * The same pattern, with every placeholder captured and match indices exposed.
+ *
+ * `erasedLiterals` needs to know which characters of a concrete witness were
+ * matched by the proposal's wildcards rather than by its literal text: substring
+ * containment could not tell the hyphens of `network-vif-plugged:` from the
+ * separators between five wildcard groups.
+ */
+function tokenPatternWithGroups(
+  token: string,
+  lexicon: PlaceholderLexicon,
+): { regex: RegExp; groups: readonly number[] } {
+  let source = '';
+  const groups: number[] = [];
+  let count = 0;
+  let index = 0;
+  while (index < token.length) {
+    const open = token.indexOf('<', index);
+    const close = open < 0 ? -1 : token.indexOf('>', open);
+    if (open < 0 || close < 0) {
+      source += escapeRegExp(token.slice(index));
+      break;
+    }
+    const candidate = token.slice(open, close + 1);
+    if (!lexicon.isPlaceholderToken(candidate)) {
+      source += escapeRegExp(token.slice(index, open + 1));
+      index = open + 1;
+      continue;
+    }
+    source += `${escapeRegExp(token.slice(index, open))}(\\S+)`;
+    count += 1;
+    groups.push(count);
+    index = close + 1;
+  }
+  return { regex: new RegExp(`^${source}$`, 'd'), groups };
+}
+
+/**
  * Is one token at least as general as another?
  *
  * Generality is a partial order: a token is at least as general as another when
@@ -161,6 +198,21 @@ function concreteWitness(token: string, lexicon: PlaceholderLexicon): string {
  *   pipeline supplies a predicate built from its masking chain, so a model answer
  *   cannot trade an event word for a wildcard without evidence.
  */
+/** Recorded member lines of the cluster whose template is being rewritten. */
+export interface LiteralEvidenceContext {
+  readonly members: readonly string[];
+}
+
+/**
+ * A literal licence, optionally aware of the lines the proposal was written for.
+ *
+ * A token masked alone can read as a value while the data plane leaves that same
+ * token literal in its line: `com.huawei.health` masks to a hostname out of
+ * context, and `eth1:` does too. The context lets a gate answer for the line it
+ * actually came from instead of a one-token world.
+ */
+export type ValueLiteralGate = (literal: string, context?: LiteralEvidenceContext) => boolean;
+
 /** True when the proposal never trades a literal segment of `current` for a placeholder. */
 function erasesLiteralText(
   proposed: string,
@@ -180,7 +232,8 @@ export function isWidening(
   proposed: string,
   current: string,
   lexicon: PlaceholderLexicon = DEFAULT_PLACEHOLDER_LEXICON,
-  isValueLiteral?: (literal: string) => boolean,
+  isValueLiteral?: ValueLiteralGate,
+  context?: LiteralEvidenceContext,
 ): boolean {
   const next = proposed.trim().split(/\s+/).filter(Boolean);
   const before = current.trim().split(/\s+/).filter(Boolean);
@@ -191,7 +244,7 @@ export function isWidening(
     if (!isAtLeastAsGeneralToken(token, previous, lexicon)) return false;
     if (token === previous || isValueLiteral === undefined) continue;
     for (const literal of erasedLiterals(previous, token, lexicon)) {
-      if (!isValueLiteral(literal)) return false;
+      if (!isValueLiteral(literal, context)) return false;
     }
   }
   return true;
@@ -200,32 +253,63 @@ export function isWidening(
 /**
  * Literal text a widening proposal erases from one token.
  *
- * A token is a mix of literal segments and placeholders. Splitting the token in
- * force at its placeholders yields the segments that carry text; any segment the
- * proposed token no longer writes literally is being traded for a placeholder, and
- * the replacement is only as good as the evidence that the segment is a value.
+ * A token is a mix of literal segments and placeholders. The proposal's wildcard
+ * captures are read against the concrete witness of the token in force: any
+ * literal character of that witness matched by a proposal wildcard is being
+ * traded for a placeholder, and the replacement is only as good as the evidence
+ * that the segment is a value. Matching captures instead of testing substring
+ * containment stops `network-vif-plugged:<*>` from passing as a widening of
+ * `network-vif-plugged:<*>-<*>-<*>-<*>-<*>` merely because hyphens also occur in
+ * its prefix.
  */
 function erasedLiterals(token: string, proposed: string, lexicon: PlaceholderLexicon): string[] {
-  const literals: string[] = [];
-  let start = 0;
+  const witness = concreteWitness(token, lexicon);
+  const { regex, groups } = tokenPatternWithGroups(proposed, lexicon);
+  const match = regex.exec(witness) as
+    (RegExpExecArray & { indices?: (readonly [number, number] | undefined)[] }) | null;
+  if (match === null || match.indices === undefined) return [];
+
+  // Which witness positions are literal characters of the token in force.
+  const isLiteral = new Array<boolean>(witness.length).fill(true);
+  let position = 0;
   let index = 0;
   while (index < token.length) {
     const open = token.indexOf('<', index);
-    if (open < 0) break;
-    const close = token.indexOf('>', open);
-    if (close < 0) break;
+    const close = open < 0 ? -1 : token.indexOf('>', open);
+    if (open < 0 || close < 0) break;
     const candidate = token.slice(open, close + 1);
     if (!lexicon.isPlaceholderToken(candidate)) {
-      // A literal angle run is text, not a placeholder; keep scanning past its `<`.
+      position += open + 1 - index;
       index = open + 1;
       continue;
     }
-    if (open > start) literals.push(token.slice(start, open));
-    start = close + 1;
+    position += open - index;
+    isLiteral[position] = false;
+    position += 1;
     index = close + 1;
   }
-  if (start < token.length) literals.push(token.slice(start));
-  return literals.filter((literal) => literal.length > 0 && !proposed.includes(literal));
+
+  const erased = new Array<boolean>(witness.length).fill(false);
+  for (const group of groups) {
+    const span = match.indices[group];
+    if (span === undefined) continue;
+    for (let positionIndex = span[0]; positionIndex < span[1]; positionIndex += 1) {
+      erased[positionIndex] = true;
+    }
+  }
+
+  const literals: string[] = [];
+  let run = '';
+  for (let positionIndex = 0; positionIndex < witness.length; positionIndex += 1) {
+    if (erased[positionIndex] === true && isLiteral[positionIndex] === true) {
+      run += witness[positionIndex]!;
+    } else if (run.length > 0) {
+      literals.push(run);
+      run = '';
+    }
+  }
+  if (run.length > 0) literals.push(run);
+  return literals;
 }
 
 /**
@@ -298,7 +382,7 @@ export function selectAdoptionTargets(
   evidence: readonly ClusterEvidence[],
   lexicon?: PlaceholderLexicon,
   askedClusters?: readonly number[],
-  isValueLiteral?: (literal: string) => boolean,
+  isValueLiteral?: ValueLiteralGate,
 ): number[] {
   const trimmed = template.trim();
   if (trimmed.length === 0) return [];
@@ -320,7 +404,9 @@ export function selectAdoptionTargets(
       // the words of a sibling it was never asked about — Thunderbird's
       // `<*> <*> <*> <*>` collapsed every four-token event in its partition.
       const sampled = asked === undefined || asked.has(cluster.clusterId);
-      const widens = isWidening(trimmed, cluster.currentTemplate, lexicon, isValueLiteral);
+      const widens = isWidening(trimmed, cluster.currentTemplate, lexicon, isValueLiteral, {
+        members: cluster.members,
+      });
       // Complete evidence can license the one direction a sample cannot: when every
       // line the cluster holds is in the evidence and all of them match the proposal,
       // "this literal is constant" is verified rather than induced. The literal gate

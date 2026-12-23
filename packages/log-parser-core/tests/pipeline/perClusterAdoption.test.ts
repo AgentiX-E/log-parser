@@ -231,6 +231,74 @@ describe('LogParserPipeline — per-cluster adoption', () => {
     expect(pipeline.match(lines[0]!)?.abstractTemplate).toBe('devices: sda1 sda2 sda3 sda4');
   });
 
+  it('keeps a package name literal the masker would only mask outside its line', async () => {
+    // HealthApp: the model answered `<*>` for `packageName = com.huawei.health`.
+    // Masked alone the token reads as a hostname (`<HOSTNAME>`), which licensed the
+    // erasure; masked in its line the data plane leaves it literal and the
+    // annotation keeps it. A license minted out of context does not carry into one.
+    const line = 'getBinderPackageName packageName = com.huawei.health';
+    const lines = Array.from({ length: 6 }, () => line);
+    const pipeline = buildPipeline('getBinderPackageName packageName = <*>', 0.9);
+    pipeline.parseBatch(lines);
+    await pipeline.flush();
+
+    expect(pipeline.stats.adoptedClusters).toBe(0);
+    expect(pipeline.match(line)?.abstractTemplate).toBe(line);
+  });
+
+  it('keeps a numbered interface token with its trailing colon literal', async () => {
+    // Thunderbird DHCP: `via eth1:` is the interface name plus sentence punctuation,
+    // and the annotation keeps both. The earlier numbered-name rule only saw the
+    // bare `eth1` token and missed the colon form the corpus actually writes.
+    const line =
+      'DHCPREQUEST for 10.100.4.251 (10.100.0.250) from 00:11:43:e3:ba:c3 via eth1: unknown lease 10.100.4.251.';
+    const answer = 'DHCPREQUEST for <*> (<*>) from <*> via <*>: unknown lease <*>.';
+    const lines = Array.from({ length: 6 }, () => line);
+    const pipeline = buildPipeline(answer, 0.9);
+    pipeline.parseBatch(lines);
+    await pipeline.flush();
+
+    expect(pipeline.stats.adoptedClusters).toBe(0);
+    expect(pipeline.match(line)?.abstractTemplate).toBe(
+      'DHCPREQUEST for <*> (<*>) from <*> via eth1: unknown lease <*>.',
+    );
+  });
+
+  it('keeps a qualified class name literal even though it contains a digit', async () => {
+    // Hadoop: `org.apache.hadoop.mapreduce.v2.api.MRClientProtocolPB` carries one
+    // digit inside a dotted name, and the annotation keeps the whole identifier.
+    // The digit licence is for numeric spellings the masker declines, not for a
+    // qualified name.
+    const line =
+      'Adding protocol org.apache.hadoop.mapreduce.v2.api.MRClientProtocolPB to the server';
+    const lines = Array.from({ length: 6 }, () => line);
+    const pipeline = buildPipeline('Adding protocol <*> to the server', 0.9);
+    pipeline.parseBatch(lines);
+    await pipeline.flush();
+
+    expect(pipeline.stats.adoptedClusters).toBe(0);
+    expect(pipeline.match(line)?.abstractTemplate).toBe(line);
+  });
+
+  it('refuses to collapse hyphen-grouped placeholders into one wildcard', async () => {
+    // OpenStack: the engine's UUID-groups rule writes `network-vif-plugged:<*>-<*>-<*>-<*>-<*>`
+    // to keep the five hyphen groups the annotation carries. The model answered
+    // `network-vif-plugged:<*>`. The erasure check tested whether each literal
+    // segment occurs *anywhere* in the proposal, and the hyphens already occur in
+    // `network-vif-plugged`, so the stricter shape passed as a widening.
+    const line =
+      'Creating event network-vif-plugged:e3871ffd-5cd5-4287-bddd-3529f7b59515 for instance b9000564-fe1a-409b-b8cc-1e88b294cd1d';
+    const lines = Array.from({ length: 6 }, () => line);
+    const pipeline = buildPipeline('Creating event network-vif-plugged:<*> for instance <*>', 0.9);
+    pipeline.parseBatch(lines);
+    await pipeline.flush();
+
+    expect(pipeline.stats.adoptedClusters).toBe(0);
+    expect(pipeline.match(line)?.abstractTemplate).toBe(
+      'Creating event network-vif-plugged:<*>-<*>-<*>-<*>-<*> for instance <*>',
+    );
+  });
+
   it('keeps a numbered framebuffer name literal', async () => {
     // Thunderbird's `probe of vesafb0` became `probe of <*>`.
     const lines = Array.from({ length: 6 }, () => 'probe of vesafb0');

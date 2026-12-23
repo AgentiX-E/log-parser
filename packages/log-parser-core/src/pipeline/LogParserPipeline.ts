@@ -18,6 +18,7 @@ import {
   opensSymbolicToken,
   type ClusterEvidence,
   type EventShape,
+  type ValueLiteralGate,
 } from '../control/ClusterAdoption.js';
 import { ModelRouter } from '../control/ModelRouter.js';
 import {
@@ -87,7 +88,16 @@ const DIGIT_NAME = /^[A-Za-z][\w.-]*\d[\w.-]*$/;
  * stem (`storage1231`, which HPC's annotation masks as `<*>`) is a value, not a
  * numbered instance, so the rule stays at one trailing digit.
  */
-const NUMBERED_NAME = /^[a-z]+\d$/;
+const NUMBERED_NAME = /^[a-z]{2,}\d(?:[.:;,)\]}]+)?$/;
+
+/**
+ * A dotted name such as `org.apache.hadoop.mapreduce.v2.api.MRClientProtocolPB`.
+ *
+ * It can carry a digit inside one segment (`v2`) and still be a name the annotation
+ * keeps whole. The masker does not type it; the digit licence would otherwise
+ * erase it into `<*>` on Hadoop's protocol registration line.
+ */
+const QUALIFIED_NAME = /^[A-Za-z][\w$-]*(?:\.[\w$-]+)*\.[A-Za-z][\w$-]*$/;
 
 /**
  * A word with a bracketed frame around its variant: `WWEN[disable]`, `WWEN[enable]`.
@@ -1293,7 +1303,7 @@ export class LogParserPipeline {
     candidate: string,
     evidence: readonly ClusterEvidence[],
     asked: readonly number[] = [],
-    isValueLiteral?: (literal: string) => boolean,
+    isValueLiteral?: ValueLiteralGate,
   ): { template: string; targets: number[] } | undefined {
     const targetTokens = this.drain.tokenize(target.typedTemplate);
     const candidateTokens = this.drain.tokenize(candidate);
@@ -1355,9 +1365,16 @@ export class LogParserPipeline {
     // one event; merging the neighbour's answer here erased `****` and cost 79 lines.
     // The literal gate governs this rewrite as well: a merge may not trade an event
     // word for a wildcard merely because the answer came from a sibling cluster.
+    const targetEvidence = evidence.find((entry) => entry.clusterId === target.clusterId);
+    const literalContext = {
+      members: targetEvidence?.members ?? [
+        ...(this.clusterLogs.get(target.clusterId) ?? []),
+        ...evidence.flatMap((entry) => entry.members),
+      ],
+    };
     if (
       isValueLiteral !== undefined &&
-      !isWidening(template, target.typedTemplate, this.lexicon, isValueLiteral)
+      !isWidening(template, target.typedTemplate, this.lexicon, isValueLiteral, literalContext)
     ) {
       return undefined;
     }
@@ -1398,12 +1415,51 @@ export class LogParserPipeline {
    * erased `via eth1` to `via <*>` on Thunderbird's DHCP rows, while the masking
    * chain and the annotation keep the name.
    */
-  private readonly maskerTreatsAsValue = (literal: string): boolean => {
+  private readonly maskerTreatsAsValue: ValueLiteralGate = (literal, context) => {
     const masked = this.drain.maskedTokens(literal);
-    if (masked.length > 0 && masked.join(' ') !== literal) return true;
+    if (masked.length > 0 && masked.join(' ') !== literal) {
+      if (
+        context === undefined ||
+        this.literalUnmaskedInContext(literal, context.members) !== true
+      ) {
+        return true;
+      }
+    }
     if (!/\d/.test(literal)) return false;
-    return !(this.config.controlPlane.numberedNamesAreLiterals && NUMBERED_NAME.test(literal));
+    if (this.config.controlPlane.numberedNamesAreLiterals && NUMBERED_NAME.test(literal)) {
+      return false;
+    }
+    return !QUALIFIED_NAME.test(literal);
   };
+
+  /**
+   * Does any recorded member leave this literal unmasked in its own line?
+   *
+   * Masking is contextual: `com.huawei.health` reads as a hostname alone and as a
+   * package name after `packageName =`; `eth1:` reads as a hostname alone and as an
+   * interface name after `via`. A licence to erase must come from the line the
+   * literal was actually observed in, not from a one-token world.
+   *
+   * @returns `true` when a member leaves the literal standing, `false` when every
+   *   member that carries it masks it, `undefined` when no member carries it.
+   */
+  private literalUnmaskedInContext(
+    literal: string,
+    members: readonly string[],
+  ): boolean | undefined {
+    let observed = false;
+    for (const line of members) {
+      const raw = this.drain.tokenize(line);
+      const masked = this.drain.maskedTokens(line);
+      const count = Math.min(raw.length, masked.length);
+      for (let index = 0; index < count; index += 1) {
+        if (!raw[index]!.includes(literal)) continue;
+        observed = true;
+        if (masked[index]!.includes(literal)) return true;
+      }
+    }
+    return observed ? false : undefined;
+  }
 
   /**
    * Recorded members per cluster in a partition.
