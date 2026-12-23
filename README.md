@@ -192,7 +192,7 @@ published Loghub-2.0 oracle. 16 corpora, 32,000 lines.
 | **log-parser** (tuned data plane) | **98.1%** | **99.6%** | **96.1%** |         0 |   $0 |
 | drain-ts (library defaults)       |     56.3% |     41.2% |     42.9% |         0 |   $0 |
 
-16 of 16 corpora improve on the library defaults at equal cost, by **+53.2pp of macro FTA**.
+16 of 16 corpora improve on the library defaults at equal cost, by **+53.3pp of macro FTA**.
 The gains are concentrated where the defaults fail outright — HDFS 0.0% → 100.0%, OpenStack
 4.3% → 100.0%, Proxifier 0.0% → 100.0%, Hadoop 35.1% → 91.2%.
 
@@ -384,10 +384,10 @@ last full readback on all sixteen corpora (`deepseek/deepseek-chat`, 32,000 line
 
 | System                   |     GA |     PA |    PTA |    RTA |        FTA | tok/1k |     $/1k |
 | ------------------------ | -----: | -----: | -----: | -----: | ---------: | -----: | -------: |
-| deterministic data plane | 98.12% | 99.62% | 96.01% | 96.19% | **96.09%** |      0 |       $0 |
+| deterministic data plane | 98.12% | 99.62% | 96.05% | 96.23% | **96.13%** |      0 |       $0 |
 | hybrid (`deepseek-chat`)\* | 96.70% | 90.45% | 81.88% | 82.10% | 81.87% |  9,624 | $0.00460 |
 
-\* The hybrid row is the last full LLM readback, measured before the m26 masking passes raised the deterministic engine to 96.09% FTA; it will be re-measured on the frozen engine. At that readback the hybrid was within the ±0.5pp repeat band of the engine (+0.14pp FTA, −0.06pp PA, +0.06pp GA),
+\* The hybrid row is the last full LLM readback, measured before the m26 masking passes raised the deterministic engine to 96.13% FTA; it will be re-measured on the frozen engine. At that readback the hybrid was within the ±0.5pp repeat band of the engine (+0.14pp FTA, −0.06pp PA, +0.06pp GA),
 ahead of LILAC by +0.9pp FTA, gains on three corpora (Android +1.19, BGL +1.69, HealthApp +1.33),
 ties twelve and gives up 2.00pp on Thunderbird in this run — where the model widens digit-bearing
 identifiers (`eth1`, `sda1 …`, `vesafb0`) to `<*>` and the literal gate's digit rule licenses it

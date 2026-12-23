@@ -172,7 +172,7 @@ that artefact.
 
 ### Per-corpus head-to-head: where the macro hides the wins and losses
 
-The `+19.27pp` macro above compresses sixteen different outcomes into one number. The
+The `+19.31pp` macro above compresses sixteen different outcomes into one number. The
 per-corpus ledger — regenerated from the deterministic artefact by `pnpm head-to-head` in CI —
 resolves it. Against SCOPE on the same 16-corpus,
 2,000-line scale, the engine wins **13**, SCOPE wins **0**, and **3** are ties:
@@ -228,7 +228,7 @@ row is the like-for-like one.
 ### The shared 14-corpus denominator: VarParser, and a printed average that does not reconstruct
 
 On the shared 14-corpus denominator the engine reads **GA 97.87% / PA 99.63% / FTA 96.32%**
-(the 16-corpus macro is GA 98.12% / PA 99.62% / FTA 96.09%). Against VarParser's printed averages
+(the 16-corpus macro is GA 98.12% / PA 99.62% / FTA 96.13%). Against VarParser's printed averages
 (GA 92.2% / PA 92.7% / FTA 82.6%) that is +5.7pp GA, +6.9pp PA and +13.7pp FTA. VarParser is
 the strongest training-free LLM parser on this denominator (arXiv 2601.22676, WWW'26).
 
@@ -270,9 +270,9 @@ per-line prediction export under both protocols with the same metric implementat
 | Protocol | Corpora | GA | PA | FTA |
 | --- | ---: | ---: | ---: | ---: |
 | Canonical TA-Eval-Rep (exact template strings) | 14 | 97.87% | 99.63% | 96.32% |
-| Canonical TA-Eval-Rep (exact template strings) | 16 | 98.12% | 99.62% | 96.09% |
+| Canonical TA-Eval-Rep (exact template strings) | 16 | 98.12% | 99.62% | 96.13% |
 | VarParser-protocol canonicalisation (`process_template`, both columns) | 14 | 98.04% | 99.71% | 97.14% |
-| VarParser-protocol canonicalisation (`process_template`, both columns) | 16 | 98.27% | 99.71% | 97.09% |
+| VarParser-protocol canonicalisation (`process_template`, both columns) | 16 | 98.27% | 99.72% | 97.17% |
 | VarParser Table 1 (published, 14 corpora) | 14 | 92.20% | 92.70% | 82.60% |
 
 Under the protocol that produced the strongest training-free competitor's own table, the engine
@@ -311,8 +311,8 @@ corpus are not independent draws.
 | --- | ---: | --- | ---: | --- | ---: |
 | VarParser | 14 | FTA | +13.82pp | [+8.90pp, +19.01pp] | 0.0002 |
 | VarParser | 14 | PA | +6.93pp | [+1.79pp, +13.07pp] | 0.0078 |
-| SCOPE | 16 | FTA | +19.27pp | [+13.59pp, +24.69pp] | 0.0002 |
-| SCOPE | 16 | PA | +7.87pp | [+3.04pp, +13.53pp] | 0.0002 |
+| SCOPE | 16 | FTA | +19.31pp | [+13.62pp, +24.73pp] | 0.0002 |
+| SCOPE | 16 | PA | +7.88pp | [+3.04pp, +13.54pp] | 0.0002 |
 
 All four margins have percentile intervals that exclude zero and exact sign-flip p-values
 ≤ 0.008, so the engine's lead over both training-free competitors is statistically separable on
@@ -324,7 +324,7 @@ exports one template per input line (`benchmark/export-predictions.ts`) and runs
 Loghub-2.0 TA-Eval-Rep code at the pinned commit `ac4aad2` (`benchmark/validation/official_recompute.py`),
 downloaded at run time and never vendored (upstream is GPL-3.0). All sixteen corpora agree with
 the TypeScript implementation to a **maximum absolute difference of 2.22e-16** across GA, PA and
-FTA; the macro averages are identical: 16-corpus **GA 98.12% / PA 99.62% / FTA 96.09%** and shared
+FTA; the macro averages are identical: 16-corpus **GA 98.12% / PA 99.62% / FTA 96.13%** and shared
 14-corpus **GA 97.87% / PA 99.63% / FTA 96.32%**. Two independent implementations therefore stand
 behind every metric a reviewer will re-check.
 
@@ -358,7 +358,7 @@ the data, and a test asserts they partition the leaders exactly once.
 | --- | --- | --- | --- | --- |
 | LUNAR (FSE'25) | Apache PA 99.9 | [code](https://github.com/Jun-jie-Huang/LUNAR) | No — replication target | Headline figures are 14-corpus **full-dataset** macros (3.6M lines each, avg FTA 81.6 / GA 93.3, 131.7K+13.9K tokens and $0.086 per dataset) — a different scale and token accounting from our 2k run. |
 | LogBatcher (ASE'24) | Thunderbird GA 98.5, OpenStack FTA 95.3 | [paper](https://arxiv.org/abs/2406.06156) | No — replication target | Paper reports GA/MLA/ED, not the strict PA/FTA on our y axis; the "leader" labels come from the third-party SOTA2 aggregate (paper: GA 97.2 / MLA 89.5, 173 tokens/invocation). |
-| SemanticLog (TSE'26) | LogHub-2.0 FTA 84.4 | [paper](https://ieeexplore.ieee.org/document/11216353/) | **Yes — reference only** | Fine-tunes LLaMA2-7B (causal mask removed, parsing as token classification) with closed weights and semantic labels. Its FTA 84.4 sits below this engine's 96.09 on the shared 2k scale, and supervised fine-tuning is outside this project's training-free scope, with SPA a different metric — recorded as a SOTA reference, not a target or a plotted point. |
+| SemanticLog (TSE'26) | LogHub-2.0 FTA 84.4 | [paper](https://ieeexplore.ieee.org/document/11216353/) | **Yes — reference only** | Fine-tunes LLaMA2-7B (causal mask removed, parsing as token classification) with closed weights and semantic labels. Its FTA 84.4 sits below this engine's 96.13 on the shared 2k scale, and supervised fine-tuning is outside this project's training-free scope, with SPA a different metric — recorded as a SOTA reference, not a target or a plotted point. |
 
 Our common anchor stays the 16-corpus / 2,000-line macro (32,000 lines). On the like-for-like
 2k FTA column this engine reads **96.1%**, ahead of LILAC (81.0%), SCOPE (76.8%), SemanticLog
@@ -1202,7 +1202,7 @@ one line at a time, rather than a missing collapse stage.
 _which of these could another reading win_, and _which of these no reading can win_.
 
 A wrong line is **reachable** when its oracle template can be laid over the line's own tokens with one
-wildcard per token. On this release that is **102 of 123 wrong lines (82.9%)** — an upper bound on
+wildcard per token. On this release that is **101 of 122 wrong lines (82.8%)** — an upper bound on
 what one more masking rule could recover. The other 21 are outside the class (18 of the 19 `shape`
 lines plus three literal annotation-invented exceptions), and the reason is not one thing:
 

@@ -286,8 +286,8 @@ export const SOTA_LEADERS: readonly SotaLeader[] = [
     note:
       "TSE'26 semantic parser (Fudan/Alibaba/Tongji). Fine-tunes LLaMA2-7B: removes the causal mask and recasts " +
       'parsing as token classification, with multi-head cross-attention sub-word perception and a prefix-tree cache. ' +
-      'On LogHub-2.0 it reports GA 93.3 / PA 93.6 / FTA 84.4 / SPA 83.2; the current engine reads FTA 96.09 on the ' +
-      '16-corpus 2k macro and 96.32 on the shared 14, about +11.9pp ahead of this reference. It still needs ' +
+      'On LogHub-2.0 it reports GA 93.3 / PA 93.6 / FTA 84.4 / SPA 83.2; the current engine reads FTA 96.13 on the ' +
+      '16-corpus 2k macro and 96.32 on the shared 14, about +11.7pp ahead of this reference. It still needs ' +
       'supervised fine-tuning with closed weights and a different semantic-annotation metric, so it remains a ' +
       'SOTA reference, not a training-free replication target and not a plotted point.',
   },

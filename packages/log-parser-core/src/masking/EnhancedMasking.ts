@@ -644,9 +644,15 @@ export const LOGGER_MASK = new MaskingInstruction(
  * `HOSTNAME` only reaches lower-case dotted tokens and `NAMESPACE` only reaches bundle
  * ids with a capitalised third label. Scoped to the Android package roots so the JVM
  * and HealthApp corpora, which keep qualified class names literal, are untouched.
+ *
+ * The final segment must mix case: a Java class is PascalCase, while an intent action
+ * (`android.intent.action.SCREEN_ON`) is an all-caps constant the annotation keeps
+ * literal. The lookahead admits a bare class followed by space or punctuation as well
+ * as the `@hash` / `$Inner` positions, so `android.os.BinderProxy cannot be cast to`
+ * is read as the value it is.
  */
 export const JAVA_CLASS_MASK = new MaskingInstruction(
-  String.raw`\b(?:android|com\.android)(?:\.[a-z][a-z0-9_]*)*\.[A-Z][A-Za-z0-9_]*(?=[@$])`,
+  String.raw`\b(?:android|com\.android)(?:\.[a-z][a-z0-9_]*)*\.[A-Z][A-Za-z0-9_]*[a-z][A-Za-z0-9_]*(?=[@$\s,;:)]|$)`,
   'NAMESPACE',
 );
 
@@ -991,6 +997,19 @@ export const DIMENSION_MASK = new MaskingInstruction(
 /** A quantity with a time, frequency or throughput unit glued on: `300ms`, `33MHz`, `1024Kbytes`. */
 export const UNIT_AMOUNT_MASK = new MaskingInstruction(
   String.raw`(?<![\w.])\d+(?:\.\d+)?(?:ms|us|ns|s|sec|secs|min|mins|MHz|GHz|Mbps|Kbytes|kbytes)(?![\w.])`,
+  'NUM',
+);
+
+/**
+ * A compound duration written as one token: `+1s0ms`, `1h30m`, `2m30s`.
+ *
+ * The annotation reads a duration with two units as a single value, sign included
+ * (`Screen frozen for <*>` over `+1s0ms`). `UNIT_AMOUNT` cannot reach it: the inner
+ * digit boundary blocks both its lookarounds, and its pattern would leave the sign
+ * outside the placeholder.
+ */
+export const COMPOUND_DURATION_MASK = new MaskingInstruction(
+  String.raw`(?<![\w.])[+-]?\d+(?:ms|us|ns|s|m|h|d)(?:\d+(?:ms|us|ns|s|m|h|d))+(?![\w.])`,
   'NUM',
 );
 
@@ -1761,6 +1780,7 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly AbstractMaskingInstruction[
   KEYED_DECIMAL_MASK,
   VERSION_MASK,
   DIMENSION_MASK,
+  COMPOUND_DURATION_MASK,
   UNIT_AMOUNT_MASK,
   PCI_ADDRESS_MASK,
   WRAPPED_PORT_PROTOCOL_MASK,

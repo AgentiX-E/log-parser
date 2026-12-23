@@ -76,6 +76,7 @@ import {
   VERSION_MASK,
   DIMENSION_MASK,
   UNIT_AMOUNT_MASK,
+  COMPOUND_DURATION_MASK,
   PCI_ADDRESS_MASK,
   WRAPPED_PORT_PROTOCOL_MASK,
   PAREN_ISO_DATE_MASK,
@@ -221,6 +222,7 @@ describe('instruction order', () => {
       'STAR_BITMASK',
       'GSI_RANGE',
       'ALPHA_DATE',
+      'NUM',
       'NUM',
       'NUM',
       'NUM',
@@ -1254,6 +1256,14 @@ describe('corpus-driven rules added for the SOTA pass', () => {
     expect(
       maskOne(JAVA_CLASS_MASK, 'cannot be cast to com.android.server.am.ActivityRecord$Token'),
     ).toBe('cannot be cast to <NAMESPACE>$Token');
+    // A bare qualified class in prose is the same value: the cast line's
+    // `android.os.BinderProxy` sits between spaces, not before `@` or `$`.
+    expect(
+      maskOne(
+        JAVA_CLASS_MASK,
+        'java.lang.ClassCastException: android.os.BinderProxy cannot be cast to com.android.server.am.ActivityRecord$Token',
+      ),
+    ).toBe('java.lang.ClassCastException: <NAMESPACE> cannot be cast to <NAMESPACE>$Token');
     // An intent action name is not a class and stays literal.
     expect(JAVA_CLASS_MASK.mask('action: android.intent.action.SCREEN_ON', '<', '>')).toBe(
       'action: android.intent.action.SCREEN_ON',
@@ -1281,6 +1291,17 @@ describe('corpus-driven rules added for the SOTA pass', () => {
     expect(maskOne(UNIT_AMOUNT_MASK, 'elapsed 300ms since')).toBe('elapsed <NUM> since');
     expect(maskOne(UNIT_AMOUNT_MASK, 'clock 33MHz nominally')).toBe('clock <NUM> nominally');
     expect(maskOne(UNIT_AMOUNT_MASK, 'sent 1024Kbytes total')).toBe('sent <NUM> total');
+    // A compound duration is one value, sign included: `+1s0ms` is `<*>` end to end.
+    expect(maskOne(COMPOUND_DURATION_MASK, 'Screen frozen for +1s0ms')).toBe(
+      'Screen frozen for <NUM>',
+    );
+    expect(maskOne(COMPOUND_DURATION_MASK, 'bounded by 1h30m deadline')).toBe(
+      'bounded by <NUM> deadline',
+    );
+    // A single-unit duration stays UNIT_AMOUNT's: the compound rule needs two units.
+    expect(COMPOUND_DURATION_MASK.mask('elapsed 300ms since', '<', '>')).toBe(
+      'elapsed 300ms since',
+    );
   });
 
   it('masks a PCI address, a wrapped sshd port tail and a parenthesised date', () => {
