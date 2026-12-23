@@ -526,16 +526,16 @@ pnpm verify:ceiling        # fails when a perfect answer scores below no answer
 
 | System                      |   GA |   PA |  PTA |      FTA | tokens |
 | --------------------------- | ---: | ---: | ---: | -------: | -----: |
-| log-parser (Drain only)                 | 96.7 | 90.6 | 81.7 |     81.8 |      0 |
-| log-parser (hybrid, oracle)             | 97.4 | 91.1 | 86.3 | **85.6** |      0 |
-| log-parser (hybrid, oracle, narrowing)* | 97.5 | 91.7 | 87.8 | **87.1** |      0 |
+| log-parser (Drain only)                 | 98.12 | 99.62 | 96.05 |     96.13 |      0 |
+| log-parser (hybrid, oracle)             | 98.64 | 99.66 | 96.46 | **96.53** |      0 |
+| log-parser (hybrid, oracle, narrowing)* | 98.64 | 99.70 | 96.97 | **97.04** |      0 |
 
 \* Opt-in: `controlPlane.narrowOnCompleteEvidence` ships off because it costs a real model
 2.15pp FTA (see "Complete evidence narrows only the oracle" below).
 
 The rows are zero-token, so the measurement runs on every push and costs nothing. What it
-buys is a bound no real run can give you: **85.6% is what this control plane can reach with
-the shipped switches, and 81.8% is what it reaches with no model at all.** A model-driven run that lands between them
+buys is a bound no real run can give you: **96.53% is what this control plane can reach with
+the shipped switches, and 96.13% is what it reaches with no model at all.** A model-driven run that lands between them
 is limited by its model; a run that lands _below_ the engine is limited by the pipeline, and
 that is a defect no prompt can fix.
 
@@ -608,7 +608,7 @@ line the cluster holds was seen and recorded, "every line carries this literal" 
 is complete and every member matches it, provided the proposal erases no literal segment; a later
 streaming line that does not fit the narrowed template withdraws it onto the widened one.
 
-Over 16 corpora the oracle ceiling moves **85.62% → 87.13% FTA / 91.14% → 91.67% PA /
+On the pre-m26 engine, over 16 corpora the oracle ceiling moves **85.62% → 87.13% FTA / 91.14% → 91.67% PA /
 97.39% → 97.55% GA** (PTA 86.27 → 87.81, RTA 85.10 → 86.59), at zero tokens. The same run with
 a real model reverses: `deepseek-chat` reads **81.91% FTA without narrowing and 79.76% with it**
 (−2.15pp, Hadoop −6.0, Spark −6.1, Zookeeper −6.2, Mac −4.8, Linux −4.3), because the model
@@ -622,27 +622,24 @@ experiment stays measurable as opt-in `engine+oracle+narrowing` / `engine+llm+na
 ### The same model on all sixteen, and the noise floor under it
 
 Four corpora can flatter a change. The full set answers the question that matters — whether the
-model-driven path matches the engine — and after the literal gate and the removal of the
-template-review stage it reads:
+model-driven path matches the engine — and on the frozen m26 engine (run `51255572464`, commit
+`ff7304c`, after context-aware literal licences) it reads:
 
 | System                   |   GA |   PA |  PTA |  RTA |  **FTA** | tok/1k |    $/1k |
 | ------------------------ | ---: | ---: | ---: | ---: | -------: | -----: | ------: |
-| Drain only (engine)      | 96.7 | 90.6 | 81.7 | 82.0 | **81.8** |      0 |       0 |
-| hybrid (`deepseek-chat`) | 96.7 | 90.4 | 81.9 | 82.1 | **81.9** |  9,624 | 0.00460 |
-| hybrid (oracle)          | 97.3 | 91.1 | 86.2 | 85.1 | **85.6** |      0 |       0 |
+| Drain only (engine)      | 98.12 | 99.62 | 96.05 | 96.23 | **96.13** |      0 |       0 |
+| hybrid (`deepseek-chat`) | 98.12 | 99.62 | 96.07 | 96.25 | **96.15** |  9,150 | 0.00437 |
+| hybrid (oracle)          | 98.64 | 99.66 | 96.46 | 96.62 | **96.53** |      0 |       0 |
 
-**81.87% is 0.14pp ahead of spending nothing** — inside the ±0.5pp repeat band, so this is parity,
-not a win — and **+0.87pp ahead of LILAC**. It gains on three corpora (BGL +1.69, HealthApp
-+1.33, Android +1.19), ties twelve and gives up 2.00pp on Thunderbird in this run (the previous
-same-model reading lost 0.67pp there, inside provider variance) — the model widens digit-bearing
-identifiers (`eth1`, `sda1 …`, `vesafb0`) to `<*>` and the literal gate's digit rule licenses it.
-No corpus loses grouping beyond rounding. The cost is **9,624 tokens per 1,000 lines**
-(~$0.00460/1k, $0.147 for the 32,000-line pass), against 12,353 tokens/1k for the run before the
-gate — the gate raised FTA from 77.7 to 81.7 (+3.9pp) and PA from 85.2 to 90.2 (+5.0pp), and
-removing the review stage cut another 30% of the tokens. A `deepseek-reasoner` pass over the same
-sixteen corpora reads **81.56% FTA / 90.19% PA / 96.58% GA** at **39,897 tokens/1k** ($1.226 for
-the pass): inside the repeat band of the chat model at 4.2× the tokens (on the engine before this
-round's HPC fix; the same fix moves both models by the same +4.6pp on HPC).
+**96.1465% is 0.0183pp ahead of spending nothing** — inside the ±0.5pp repeat band, so this is
+parity, not a win — and **+15.1pp ahead of LILAC**. Fifteen of sixteen corpora are bit-identical;
+Mac gains one line (38 → 37 wrong, FTA 89.7361% → 90.0293%, +0.2933pp) and no corpus is lower —
+the 40 regression lines the earlier readback had on Hadoop, OpenStack, Thunderbird and HealthApp
+are closed by context-aware literal licences (doc 112 of `log-parser-docs`). The cost is
+**9,149.7 tokens per 1,000 lines** (~$0.00437/1k, $0.1398 for the 32,000-line pass). The earlier
+pre-m26 readback was 81.87% FTA at 9,624 tokens/1k; a `deepseek-reasoner` pass over that older
+engine read **81.56% FTA / 90.19% PA / 96.58% GA** at **39,897 tokens/1k** ($1.226 for the pass):
+inside the repeat band of the chat model at 4.2× the tokens.
 
 ### Spending the strong model only on self-reflection (LibreLog RQ6)
 
@@ -691,13 +688,13 @@ default now costs 30% less and scores the same within noise.
 | Corpus      | engine FTA | hybrid FTA |    Δ | Corpus    | engine FTA | hybrid FTA |    Δ |
 | ----------- | ---------: | ---------: | ---: | --------- | ---------: | ---------: | ---: |
 | HDFS        |      100.0 |      100.0 |  0.0 | Apache    |      100.0 |      100.0 |  0.0 |
-| Hadoop      |       76.9 |       76.9 |  0.0 | OpenSSH   |       88.5 |       88.5 |  0.0 |
-| Spark       |       75.8 |       75.8 |  0.0 | Android   |       68.2 |       69.4 | +1.2 |
-| OpenStack   |       95.3 |       95.3 |  0.0 | HealthApp |       80.0 |       81.3 | +1.3 |
-| Zookeeper   |       86.6 |       86.6 |  0.0 | Proxifier |       77.8 |       77.8 |  0.0 |
-| BGL         |       85.2 |       86.9 | +1.7 | Mac       |       67.2 |       67.2 |  0.0 |
-| HPC         |       78.7 |       78.7 |  0.0 | Windows   |       78.8 |       78.8 |  0.0 |
-| Thunderbird |       66.4 |       65.8 | −0.7 | Linux     |       77.6 |       77.6 |  0.0 |
+| Hadoop      |       91.2 |       91.2 |  0.0 | OpenSSH   |      100.0 |      100.0 |  0.0 |
+| Spark       |       95.8 |       95.8 |  0.0 | Android   |       91.5 |       91.5 |  0.0 |
+| OpenStack   |      100.0 |      100.0 |  0.0 | HealthApp |      100.0 |      100.0 |  0.0 |
+| Zookeeper   |      100.0 |      100.0 |  0.0 | Proxifier |      100.0 |      100.0 |  0.0 |
+| BGL         |       96.7 |       96.7 |  0.0 | Mac       |       89.7 |       90.0 | +0.3 |
+| HPC         |       91.7 |       91.7 |  0.0 | Windows   |       98.0 |       98.0 |  0.0 |
+| Thunderbird |       90.3 |       90.3 |  0.0 | Linux     |       93.2 |       93.2 |  0.0 |
 
 The spread between samples is larger than most of the deltas this repository reports. **The same
 commit (`a31b8f1`, whose only change is this file) run twice gives HDFS 100.0% and 92.9%, and
@@ -1963,8 +1960,8 @@ excludes the oracle ceiling and any row with a failure, prints the ranking to
 `benchmark/results/selection.md`, and **fails CI if the shipped default (`engine`) is
 not the scored winner**. The weights are overridable for sensitivity tables and every
 override is printed with the table, so no ranking can be quoted without the price of
-accuracy that produced it. `benchmark/select-best.test.ts` feeds the published hybrid
-readback (+0.3pp FTA for 9,783 tokens/1k) and requires the free engine to win by that
+accuracy that produced it. `benchmark/select-best.test.ts` feeds a published hybrid readback
+(+0.0183pp FTA for 9,150 tokens/1k on the current run) and requires the free engine to win by that
 price; `benchmark/seam.test.ts` separately asserts that the harness `engine` is the
 behaviour of `new LogParserPipeline()`. Together they make "best measured == shipped"
 a measured fact rather than a prose claim.

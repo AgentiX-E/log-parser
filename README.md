@@ -378,25 +378,26 @@ parser (Drain, FTA 28.2%) this is +53.1pp at zero tokens, and against the best p
 one (LogPPT, 47.8%) +33.5pp. On grouping, on parsing accuracy and on template F1 the deterministic
 engine is now **ahead of every published system, LILAC included**, at zero tokens.
 
-The hybrid stage (LLM on misses) exists for the second row. It is opt-in. After the literal gate
-(fix in `ClusterAdoption`/`LogParserPipeline`) and the removal of the template-review stage, the
-last full readback on all sixteen corpora (`deepseek/deepseek-chat`, 32,000 lines) reads:
+The hybrid stage (LLM on misses) exists for the second row. It is opt-in. On the frozen m26
+engine the full 16-corpus readback (`deepseek/deepseek-chat`, 32,000 lines, workflow run
+`51255572464`, commit `ff7304c`) reads:
 
 | System                   |     GA |     PA |    PTA |    RTA |        FTA | tok/1k |     $/1k |
 | ------------------------ | -----: | -----: | -----: | -----: | ---------: | -----: | -------: |
 | deterministic data plane | 98.12% | 99.62% | 96.05% | 96.23% | **96.13%** |      0 |       $0 |
-| hybrid (`deepseek-chat`)\* | 96.70% | 90.45% | 81.88% | 82.10% | 81.87% |  9,624 | $0.00460 |
+| hybrid (`deepseek-chat`) | 98.12% | 99.62% | 96.07% | 96.25% | **96.15%** |  9,150 | $0.00437 |
 
-\* The hybrid row is the last full LLM readback, measured before the m26 masking passes raised the deterministic engine to 96.13% FTA; it will be re-measured on the frozen engine. At that readback the hybrid was within the ±0.5pp repeat band of the engine (+0.14pp FTA, −0.06pp PA, +0.06pp GA),
-ahead of LILAC by +0.9pp FTA, gains on three corpora (Android +1.19, BGL +1.69, HealthApp +1.33),
-ties twelve and gives up 2.00pp on Thunderbird in this run — where the model widens digit-bearing
-identifiers (`eth1`, `sda1 …`, `vesafb0`) to `<*>` and the literal gate's digit rule licenses it
-(the previous same-model reading lost 0.67pp there, inside provider variance). Its cost is
-9,624 tokens per 1,000 lines ($0.00460/1k, $0.147 for the full pass). A `deepseek-reasoner` pass
-over the same sixteen corpora reads 81.56% FTA / 90.19% PA / 96.58% GA at 39,897 tokens per 1k
-($1.226 total): within noise of the chat model at 4.2× the tokens. The template-review stage was
-removed after a full ablation showed it added 0.12pp FTA inside the noise band while costing
-4,022 tokens per 1k lines (**42.6% of the tokens**); removing it kept the score and cut cost by 30%.
+The hybrid is **+0.0183pp FTA / +0.0031pp PA** over spending nothing — inside the ±0.5pp repeat
+band, so parity, with 15 of 16 corpora bit-identical and **zero** corpus lower: Mac moves 38 → 37
+wrong lines (FTA 89.7361% → 90.0293%, +0.2933pp), and the old Hadoop/OpenStack/Thunderbird/HealthApp
+regressions are gone (context-aware literal licences, doc 112 of `log-parser-docs`). Its cost is
+9,149.7 tokens per 1,000 lines ($0.00437/1k, $0.1398 for the full pass), so the accuracy-cost
+selector still picks the zero-token engine as the shipped default (utility 0.83 vs 0.97).
+The previous pre-m26 readback was 81.87% FTA at 9,624 tokens/1k, and a `deepseek-reasoner` pass
+over that older engine read 81.56% FTA / 90.19% PA / 96.58% GA at 39,897 tokens/1k ($1.226):
+within noise of the chat model at 4.2× the tokens. The template-review stage was removed after a
+full ablation showed it added 0.12pp FTA inside the noise band while costing 4,022 tokens per 1k
+lines (**42.6% of the tokens**); removing it kept the score and cut cost by 30%.
 
 > Provider-agnostic. Any OpenAI-compatible endpoint works via
 > `LOG_PARSER_BENCH_LLM_URL` + `LOG_PARSER_BENCH_LLM_MODEL` + `LOG_PARSER_BENCH_LLM_API_KEY`.
@@ -407,7 +408,7 @@ removed after a full ablation showed it added 0.12pp FTA inside the noise band w
 | ------------- | ----------------------------------------- |
 | Coverage gate | 95% on all four dimensions, every package |
 | 4/7 packages  | 100% coverage all 4 dimensions (browser, cli, node, webllm) |
-| Core tests    | 1,847 passing, 19 skipped                 |
+| Core tests    | 1,858 passing, 19 skipped                 |
 | TypeScript    | strict mode, zero `@ts-nocheck` in core   |
 | Node.js/ESM   | Node ≥22, ESM-only                        |
 
