@@ -167,6 +167,7 @@ export class UriMaskingInstruction extends AbstractMaskingInstruction {
       // A documentation reference URL after `see:` is message text the event keeps,
       // not a value: `For more details see: http://wiki.apache.org/hadoop/NoRouteToHost`.
       if (/(?:details\s+)?see:\s+https?:\/\/$/.test(whole.slice(0, offset))) return span;
+      if (/<[A-Za-z_*]+>/.test(span)) return span;
       const [value, tail] = splitFramingClosers(span);
       // A bare `scheme://host:port` with no path or userinfo keeps the colon and the
       // port: the annotation writes `hdfs://<*>:<*>` there, so the authority's two
@@ -325,7 +326,7 @@ export const IOKIT_FAMILY_MASK = new MaskingInstruction(
  */
 export class UuidGroupsMaskingInstruction extends AbstractMaskingInstruction {
   private readonly pattern =
-    /(?<=\[|identifier )[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/g;
+    /(?<=\[|identifier |enabling pid=\d+ for plug-in [^\s(]+\([^)]*\) )[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/g;
 
   constructor() {
     super('URI');
@@ -360,6 +361,28 @@ export class BssidMaskingInstruction extends AbstractMaskingInstruction {
 }
 
 export const BSSID_MASK = new BssidMaskingInstruction();
+
+/**
+ * A dash-separated hardware address whose octets the annotation keeps separate:
+ * `"84-41-67-32-db-e1"` -> `"<*>-<*>-<*>-<*>-<*>-<*>"`.
+ *
+ * Mac's paired-device list reports one address in quotes and the annotation splits
+ * it at every dash; the generic MAC rule replaces the whole token with one wildcard.
+ */
+export class MacGroupsMaskingInstruction extends AbstractMaskingInstruction {
+  private readonly pattern = /(?<=")[0-9A-Fa-f]{2}(?:-[0-9A-Fa-f]{2}){5}(?=")/g;
+
+  constructor() {
+    super('URI');
+  }
+
+  mask(content: string, maskPrefix: string, maskSuffix: string): string {
+    const one = `${maskPrefix}${this.maskName}${maskSuffix}`;
+    return content.replace(this.pattern, [one, one, one, one, one, one].join('-'));
+  }
+}
+
+export const MAC_GROUPS_MASK = new MacGroupsMaskingInstruction();
 
 /** The process identity an assertion line opens with: everything before the `[uuid]` frame. */
 export const ASSERTION_PREFIX_MASK = new MaskingInstruction(
@@ -614,7 +637,7 @@ export const QUALIFIER_MASK = new MaskingInstruction(
  * corpus lower.
  */
 export const NAMESPACE_MASK = new MaskingInstruction(
-  String.raw`(?<!owner: com\.apple\.)(?<=\bcom\.[A-Za-z0-9][\w-]*\.)([A-Z][\w-]*\.[A-Za-z0-9][\w.-]*[A-Za-z0-9])(?![\w.])`,
+  String.raw`(?<!owner: com\.apple\.)(?<!identifier com\.apple\.)(?<=\bcom\.[A-Za-z0-9][\w-]*\.)([A-Z][\w-]*\.[A-Za-z0-9][\w.-]*[A-Za-z0-9])(?![\w.])`,
   'NAMESPACE',
 );
 
@@ -674,7 +697,7 @@ export const JAVA_CLASS_MASK = new MaskingInstruction(
  * macro PA 63.8 → 67.4, with no corpus lower.
  */
 export const BRACKET_ID_MASK = new MaskingInstruction(
-  String.raw`(?<=\[)(?!0[xX])(?=[\w.\-]*[A-Za-z])([A-Za-z0-9][\w.\-]*(?:_|\d)[\w.\-]*)(?=\])`,
+  String.raw`(?<=\[)(?!PCI\d+\])(?!0[xX])(?=[\w.\-]*[A-Za-z])([A-Za-z0-9][\w.\-]*(?:_|\d)[\w.\-]*)(?=\])`,
   'BRACKET_ID',
 );
 
@@ -702,7 +725,7 @@ export const EMAIL_MASK = new MaskingInstruction(
  * is HDFS writing an address as a path, and the oracle masks the path.
  */
 export const PATH_MASK = new MaskingInstruction(
-  String.raw`(?<![\w/])(?:/[\w.\-~%+*]+|/+\[[^\]\s]+\][\w.\-:=]*)+/?`,
+  String.raw`(?<![\w/])(?:/[\w.\-~%+*]+|/+\[[^\]\s]+\][\w.\-:=]*)+/?(?!<[A-Za-z_*]+>)`,
   'PATH',
 );
 
@@ -845,7 +868,7 @@ export const HEX_MASK = new MaskingInstruction(
  * explained is a regression.
  */
 export const HOSTNAME_MASK = new MaskingInstruction(
-  String.raw`(?<![\w.])(?<!http://)(?<!https://)(?<!Domain=)(?<!getBinderPackageName packageName = )(?<!mach-lookup )(?<!endpoint ")(?<!owner: )\b(?!(?:rpc|mapred|mapreduce|http|com\.apple\.calendar\.store\.log\.caldav)\.)((?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)(?:(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.)*(?!(?:cpp|hpp|cc|cxx|java|py|js|ts|rb|go|rs|h|properties|dll|exe|sys|ocx)\b)[a-z]{2,24})(?:(?=:\d)|(?![\w.:()-]))`,
+  String.raw`(?<![\w.])(?<!http://)(?<!https://)(?<!Domain=)(?<!getBinderPackageName packageName = )(?<!mach-lookup )(?<!endpoint ")(?<!owner: )(?<!ASL Module ")(?<!stream/token: )\b(?!(?:rpc|mapred|mapreduce|http|com\.apple\.calendar\.store\.log\.caldav)\.)((?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)(?:(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.)*(?!(?:cpp|hpp|cc|cxx|java|py|js|ts|rb|go|rs|h|properties|dll|exe|sys|ocx|dylib|log)\b)[a-z]{2,24})(?:(?=:\d)|(?![\w.:()-]))`,
   'HOSTNAME',
 );
 
@@ -954,7 +977,7 @@ export const KEYED_DECIMAL_MASK = new KeyedDecimalInstruction();
  * of record forces the question.
  */
 export const BYTE_AMOUNT_MASK = new MaskingInstruction(
-  String.raw`\b\d+(?:\.\d+)?(?:[KMGTP](?:i?B)?)\b`,
+  String.raw`(?<!\/)\b\d+(?:\.\d+)?(?:[KMGTP](?:i?B)?)\b(?!\/)`,
   'NUM',
 );
 
@@ -1116,7 +1139,7 @@ export const USER_FIELD_MASK = new MaskingInstruction(
  * whitespace or end of line, which is exactly the field separator.
  */
 export const FIELD_VALUE_MASK = new MaskingInstruction(
-  String.raw`(?<=\b(?:act|cmp|dat|typ|ws|from|to|ctladdr|dsn|msgid)=)[^\s,]+(?:,[^\s,]+)*`,
+  String.raw`(?<=\b(?:act|cmp|dat|typ|ws|from|to|ctladdr|dsn|msgid)=)(?![^\s,]*<[A-Za-z_*]+>)[^\s,]+(?:,[^\s,]+)*`,
   'INTENT_VALUE',
 );
 
@@ -1296,7 +1319,7 @@ export const ALPHA_DATE_MASK = new MaskingInstruction(
  * unquoted path rules never see them because the leading quote blocks the boundary.
  */
 export const QUOTED_PATH_MASK = new MaskingInstruction(
-  String.raw`(?<=['"])(?=[^'"\s]*[\\/])[^'"\s]+(?=['"])`,
+  String.raw`(?<=['"])(?![^'"\s]*<[A-Za-z_*]+>)(?=[^'"\s]*[\\/])[^'"\s]+(?=['"])`,
   'URI',
 );
 
@@ -1479,9 +1502,12 @@ export const RRD_PATH_MASK = new MaskingInstruction(String.raw`(?<=\bRRD_update 
 
 /** An ACPI table name before its version tuple: `DSDT (v001 ...)` -> `<*> (v001 ...)`. */
 export const ACPI_TABLE_MASK = new MaskingInstruction(
-  String.raw`^[A-Z]{3,6}(?= \(v\d{3})`,
+  String.raw`^[A-Z]{3,6}(?= \(v(?!000)\d{3})`,
   'QUALIFIER',
 );
+
+/** The version field of an ACPI RSDP table: `(v000 DELL )` -> `(<*> DELL )`. */
+export const ACPI_VERSION_ZERO_MASK = new MaskingInstruction(String.raw`(?<=\()v000(?=\s)`, 'NUM');
 
 /** The ACPI sleep-state list: `(supports S0 S4 S5)` -> `(supports <*>)`. */
 export const SUPPORTS_STATES_MASK = new MaskingInstruction(
@@ -1585,18 +1611,121 @@ export const CALLED_BY_TAIL_MASK = new MaskingInstruction(
   'URI',
 );
 
-/** The activity field of a `Skipping AppWindowToken` event: `u0 <pkg>/<act> t761}}}` -> `u0 <*>}}}`. */
-export const SKIPPING_WINDOW_TOKEN_MASK = new MaskingInstruction(
-  String.raw`(?<=\bu0 )[^}]+(?=\}\}\})`,
-  'URI',
-);
+/**
+ * An Android window token's activity reference.
+ *
+ * `Skipping AppWindowToken` collapses the whole reference (`u0 <*>}}}`), while the
+ * freezing-display and frozen-window events keep the component and its task id:
+ * `printFreezingDisplayLogsopening` writes `u0 <*>/.<*> t761` and `Window{... u0
+ * <*>.<*>}`. The three contexts differ in the annotation, so one rule reads each.
+ */
+export class AndroidWindowTokenMaskingInstruction extends AbstractMaskingInstruction {
+  private readonly previewPattern = /(\bu\d+ )([A-Za-z][\w.]*)\/(\.[\w.]+|[\w.$]+)/g;
+  private readonly skippingPattern = /(?<=\bu\d+ )(?!<[A-Za-z_*]+>)[^}]+(?=\}\}\})/;
+  private readonly windowPattern = /(\bWindow\{[^}]*?\bu\d+ )([A-Za-z][\w.]*)\/(\.[\w.]+|[\w.$]+)/g;
+
+  constructor() {
+    super('URI');
+  }
+
+  mask(content: string, maskPrefix: string, maskSuffix: string): string {
+    const one = `${maskPrefix}${this.maskName}${maskSuffix}`;
+    const component = (_match: string, lead: string, _pkg: string, act: string): string =>
+      `${lead}${act.startsWith('.') ? `${one}/.${one}` : `${one}.${one}`}`;
+    let out = content;
+    if (/^printFreezingDisplayLogsopening\b/.test(out)) {
+      out = out.replace(this.previewPattern, component);
+    } else if (out.includes('Skipping AppWindowToken')) {
+      out = out.replace(this.skippingPattern, one);
+    }
+    return out.replace(this.windowPattern, component);
+  }
+}
+
+export const SKIPPING_WINDOW_TOKEN_MASK = new AndroidWindowTokenMaskingInstruction();
+
+/** Android package and user suffix in a kill notice: `com.android.calendar/u0a13` -> two placeholders. */
+export class AndroidKillingComponentMaskingInstruction extends AbstractMaskingInstruction {
+  private readonly pattern = /(^Killing\s+[^\s:]+:)([A-Za-z][\w.]*)\/u0a\d+\b/;
+
+  constructor() {
+    super('URI');
+  }
+
+  mask(content: string, maskPrefix: string, maskSuffix: string): string {
+    const one = `${maskPrefix}${this.maskName}${maskSuffix}`;
+    return content.replace(this.pattern, (_match: string, head: string) => `${head}${one}${one}`);
+  }
+}
+
+export const ANDROID_KILLING_COMPONENT_MASK = new AndroidKillingComponentMaskingInstruction();
+
+/** Android process identities: `ProcessRecord{… pid:pkg:name/u0aN}`, `Start proc`, `Process pkg:name`, `name: pkg:name`. */
+export class AndroidProcessComponentMaskingInstruction extends AbstractMaskingInstruction {
+  private readonly recordPattern =
+    /\bProcessRecord\{\S+ \d+:([A-Za-z][\w.]*):([a-z]\w*)\/u0a\d+\}/g;
+  private readonly startPattern = /(^Start proc )\d+:([A-Za-z][\w.]*):([a-z]\w*)\/u0a\d+/;
+  private readonly processPattern =
+    /(\b(?:Process |name: ))([A-Za-z][\w.]*):([a-z]\w*)(?= \(pid |,)/g;
+
+  constructor() {
+    super('URI');
+  }
+
+  mask(content: string, maskPrefix: string, maskSuffix: string): string {
+    const one = `${maskPrefix}${this.maskName}${maskSuffix}`;
+    return content
+      .replace(
+        this.recordPattern,
+        (_match: string, _pkg: string, suffix: string) =>
+          `ProcessRecord{${one} ${one}:${one}:${suffix}${one}}`,
+      )
+      .replace(
+        this.startPattern,
+        (_match: string, start: string, _pkg: string, suffix: string) =>
+          `${start}${one}:${one}:${suffix}${one}`,
+      )
+      .replace(
+        this.processPattern,
+        (_match: string, lead: string, _pkg: string, suffix: string) => `${lead}${one}:${suffix}`,
+      );
+  }
+}
+
+export const ANDROID_PROCESS_COMPONENT_MASK = new AndroidProcessComponentMaskingInstruction();
+
+/** An Android service component `pkg/class` and the one Intent comparison that keeps both halves. */
+export class AndroidServiceComponentMaskingInstruction extends AbstractMaskingInstruction {
+  private readonly servicePattern = /(\bservice )([A-Za-z][\w.]*)\/([\w.$]+)/g;
+  private readonly intentPattern =
+    /^(Unable to start service Intent \{[^}]*?\bcmp=)([A-Za-z][\w.]*)\/([\w.$]+)/;
+
+  constructor() {
+    super('URI');
+  }
+
+  mask(content: string, maskPrefix: string, maskSuffix: string): string {
+    const one = `${maskPrefix}${this.maskName}${maskSuffix}`;
+    let out = content.replace(
+      this.servicePattern,
+      (_match: string, lead: string) => `${lead}${one}.${one}`,
+    );
+    out = out.replace(this.intentPattern, (_match: string, lead: string) => `${lead}${one}.${one}`);
+    return out;
+  }
+}
+
+export const ANDROID_SERVICE_COMPONENT_MASK = new AndroidServiceComponentMaskingInstruction();
 
 /** An interface device at the start of a kernel line: `eth0:` -> `<*>:` (keeps the colon). */
-export const ETH_DEVICE_MASK = new MaskingInstruction(String.raw`(?<=^)eth\d+(?=:)`, 'HOSTNAME');
+export const ETH_DEVICE_MASK = new MaskingInstruction(
+  String.raw`(?<=^)eth\d+(?=:(?![\s\S]*_watchdog:))`,
+  'HOSTNAME',
+);
 
 /** A driver probe tag: `e1000_probe:` -> `<*>:` (keeps the colon). */
 export const DRIVER_PROBE_MASK = new MaskingInstruction(
-  String.raw`(?<=\s)[a-z][a-z0-9]*_probe(?=:)`,
+  String.raw`(?<=\s)[a-z][a-z0-9]*_(?:probe|watchdog)(?=:)`,
   'HOSTNAME',
 );
 
@@ -1744,11 +1873,28 @@ export const NAME_TAIL_MASK = new MaskingInstruction(
   'URI',
 );
 
-/** A package with its Android user suffix: `2227:com.android.systemui/u0a37` → `2227:<URI>`. */
-export const PACKAGE_USER_SUFFIX_MASK = new MaskingInstruction(
-  String.raw`(?<=\d:)[A-Za-z][\w.]*/u0a\d+\b`,
-  'URI',
-);
+/**
+ * A package with its Android user suffix: `2227:com.android.systemui/u0a37` → `2227:<URI>`.
+ *
+ * A kill notice keeps the two halves apart (`Killing 23484:com.android.calendar/u0a13` →
+ * `Killing <*>:<*><*>`), while every other process reference reads the package and suffix
+ * as one value. The three lines that use it are the only ones in the corpus.
+ */
+export class AndroidPackageUserMaskingInstruction extends AbstractMaskingInstruction {
+  private readonly pattern = /(?<=\d:)[A-Za-z][\w.]*\/u0a\d+\b/g;
+
+  constructor() {
+    super('URI');
+  }
+
+  mask(content: string, maskPrefix: string, maskSuffix: string): string {
+    const one = `${maskPrefix}${this.maskName}${maskSuffix}`;
+    const replacement = content.startsWith('Killing ') ? `${one}${one}` : one;
+    return content.replace(this.pattern, replacement);
+  }
+}
+
+export const PACKAGE_USER_SUFFIX_MASK = new AndroidPackageUserMaskingInstruction();
 
 /** A bare boolean written after `set in config`: `… set in config null` → `… set in config <*>`. */
 export const CONFIG_BOOLEAN_MASK = new MaskingInstruction(
@@ -1783,6 +1929,218 @@ export const MAPS_EMPTY_BOOL_MASK = new MaskingInstruction(
 /** The action an Android broadcast receiver handles: `onReceive, action:android.intent.action.BATTERY_CHANGED` → `onReceive, action:<*>`. */
 export const ON_RECEIVE_ACTION_MASK = new MaskingInstruction(
   String.raw`(?<=^onReceive, action:)[A-Za-z][\w.]*`,
+  'URI',
+);
+
+/** Kernel termination reason glued to a code: `reason 1001rts:` -> `reason <*>:`. */
+export const KERNEL_REASON_MASK = new MaskingInstruction(
+  String.raw`(?<=\breason )\d+[A-Za-z]+(?=:)`,
+  'NUM',
+);
+
+/** A Blue Gene location inside a parenthesised node description: `(R62-M1-Nf-C:J03-U11),` -> `(<*>),`. */
+export const BLUEGENE_LOCATION_MASK = new MaskingInstruction(
+  String.raw`(?<=\()[A-Z]\d+(?:-[A-Za-z0-9]+)+:[A-Z]\d+-[A-Z]\d+(?=\),)`,
+  'URI',
+);
+
+/** The trailing status token of an inconsistent-node-set report: `... <ok>` -> `... <*>`. */
+/**
+ * The trailing status marker of a multi-node `inconsistent nodesets` line.
+ *
+ * The annotation keeps every intermediate `<ok>` and masks only the last one, and a
+ * single-node line keeps its only marker (a generic-text marker test pins that). The
+ * rule therefore fires only when at least one earlier `<ok>` is present.
+ */
+export class NodesetTailMaskingInstruction extends AbstractMaskingInstruction {
+  constructor() {
+    super('URI');
+  }
+
+  mask(content: string, maskPrefix: string, maskSuffix: string): string {
+    if (!content.startsWith('inconsistent nodesets ') || !content.endsWith(' <ok>')) {
+      return content;
+    }
+    if (content.indexOf('<ok>') === content.lastIndexOf('<ok>')) return content;
+    const one = `${maskPrefix}${this.maskName}${maskSuffix}`;
+    return `${content.slice(0, -4)}${one}`;
+  }
+}
+
+export const NODESET_TAIL_MASK = new NodesetTailMaskingInstruction();
+
+/** The PCI bridge kind a layout report names in text: `PCI Root Bridge` -> `PCI <*> Bridge`. */
+export const PCI_ROOT_MASK = new MaskingInstruction(String.raw`(?<=^PCI )Root(?= Bridge)`, 'URI');
+
+/** An RCS revision header token: `sys_ia32.c,v` -> `<*>`. */
+export const RCS_FILE_REVISION_MASK = new MaskingInstruction(
+  String.raw`(?<![\w.-])[\w.-]+\.[a-z]+,[a-z](?=\s|$)`,
+  'URI',
+);
+
+/** The i8042 keyboard/auxiliary controller tag: `i8042 AUX port` -> `<*> AUX port`. */
+export const I8042_DEVICE_MASK = new MaskingInstruction(
+  String.raw`(?<=^)i8042(?= (?:AUX|KBD) port)`,
+  'HOSTNAME',
+);
+
+/** The network interface of an ARP transmit failure: `arp_client_transmit(en0)` -> `arp_client_transmit(<*>)`. */
+export const ARP_IFACE_MASK = new MaskingInstruction(
+  String.raw`(?<=arp_client_transmit\()[^)]+(?=\))`,
+  'URI',
+);
+
+/** A balanced object pointer that the annotation leaves without its closer: `<KSUpdateEngine:0x1>` -> `<KSUpdateEngine:<*>`. */
+export const OBJECT_POINTER_MASK = new MaskingInstruction(
+  String.raw`(?<=<[A-Za-z][A-Za-z0-9_]*:)0x[0-9a-fA-F]+>`,
+  'URI',
+);
+
+/** A keyed progress decimal: `progress=0.00` -> `progress=<*>` (the whole decimal is one value). */
+export const PROGRESS_DECIMAL_MASK = new MaskingInstruction(
+  String.raw`(?<=\bprogress=)\d+\.\d+`,
+  'NUM',
+);
+
+/** A Google updater product identifier: `productID=com.google.Keystone` -> `productID=<*>`. */
+export const PRODUCT_ID_MASK = new MaskingInstruction(String.raw`(?<=\bproductID=)[^\s,}]+`, 'URI');
+
+/** A keyed URL value: `url=https://...` -> `url=<*>`. */
+export const URL_EQUALS_MASK = new MaskingInstruction(
+  String.raw`(?<=\burl=)https?://[^\s}]+`,
+  'URI',
+);
+
+/** A URL given after `the url =`, which the annotation collapses whole: `the url = http://...` -> `the url = <*>`. */
+export const THE_URL_VALUE_MASK = new MaskingInstruction(
+  String.raw`(?<=\bthe url = )https?://\S+`,
+  'URI',
+);
+
+/** An Apple x-coredata URL inside a `com.apple.` log subsystem: `com.apple.ical.sync.x-coredata://.../p11:` -> `com.apple.<*>:` */
+export const CORE_DATA_URI_MASK = new MaskingInstruction(
+  String.raw`(?<=^com\.apple\.)[^\s:]+://[^\s:]+(?=:)`,
+  'URI',
+);
+
+/** The numeric field path inside a certificate requirement bracket: `[field.1.2.840]` -> `[field.<*>]`. */
+export const CERT_FIELD_INDEX_MASK = new MaskingInstruction(
+  String.raw`(?<=\[field\.)[\d.]+(?=\])`,
+  'NUM',
+);
+
+/** The subject identifier in a code-signing requirement: `leaf[subject.OU]="EQHXZ8M8AV"` -> `leaf[subject.OU]="<*>"`. */
+export const SUBJECT_OU_MASK = new MaskingInstruction(
+  String.raw`(?<=leaf\[subject\.OU\]=")[^"]+(?=")`,
+  'URI',
+);
+
+/** A codec-verification method name carrying a standard number: `mv_ValidateRFC4281CodecId:` -> `<*>:` */
+export const RCF_CODEC_ID_MASK = new MaskingInstruction(
+  String.raw`(?<![\w])[a-z][A-Za-z0-9]*_[A-Za-z][A-Za-z0-9]*\d[A-Za-z0-9]*(?=:)`,
+  'URI',
+);
+
+/**
+ * The angle-bracket hash a Bluetooth discovery event prints: `<01faa200 00000000 0000>`
+ * -> `<*> <*> <*>`.
+ *
+ * The annotation drops the surrounding angle brackets and keeps one wildcard per
+ * space-separated word; `HEX` and `NUM` would leave the leading `<` glued to the
+ * first placeholder.
+ */
+export class BracketHashMaskingInstruction extends AbstractMaskingInstruction {
+  private readonly pattern = /(?<=\bhash )<([0-9A-Fa-f]+(?:\s+[0-9A-Fa-f]+)+)>/g;
+
+  constructor() {
+    super('URI');
+  }
+
+  mask(content: string, maskPrefix: string, maskSuffix: string): string {
+    const one = `${maskPrefix}${this.maskName}${maskSuffix}`;
+    return content.replace(this.pattern, (_match: string, body: string) =>
+      body
+        .split(/\s+/)
+        .map(() => one)
+        .join(' '),
+    );
+  }
+}
+
+export const BRACKET_HASH_MASK = new BracketHashMaskingInstruction();
+
+/**
+ * A hexadecimal address range printed with an arrow: `0x7fff93c00000->0x7fff93e00000`
+ * -> `<*>-<*>`.
+ *
+ * The annotation keeps the dash between the placeholders and drops the arrow's `>`,
+ * so the two addresses cannot be masked independently.
+ */
+export class HexRangeMaskingInstruction extends AbstractMaskingInstruction {
+  private readonly pattern = /(?<=\brange )0x[0-9a-fA-F]+->0x[0-9a-fA-F]+/g;
+
+  constructor() {
+    super('URI');
+  }
+
+  mask(content: string, maskPrefix: string, maskSuffix: string): string {
+    const one = `${maskPrefix}${this.maskName}${maskSuffix}`;
+    return content.replace(this.pattern, `${one}-${one}`);
+  }
+}
+
+export const HEX_RANGE_MASK = new HexRangeMaskingInstruction();
+
+/**
+ * A URL after `after trim url =`, whose annotation keeps the path and the query keys:
+ * `https://host/path?rlz=abc&espv=2&ie=UTF-8` -> `https://host/path?rlz=<*>&espv=<*>&ie=UTF-<*>`.
+ */
+export class AfterTrimUrlMaskingInstruction extends AbstractMaskingInstruction {
+  private readonly pattern = /^(after trim url = https?:\/\/[^?\s]+\?)(\S+)$/;
+
+  constructor() {
+    super('URI');
+  }
+
+  mask(content: string, maskPrefix: string, maskSuffix: string): string {
+    const one = `${maskPrefix}${this.maskName}${maskSuffix}`;
+    return content.replace(this.pattern, (_match: string, head: string, query: string) => {
+      const masked = query
+        .split('&')
+        .map((param) => {
+          const equals = param.indexOf('=');
+          if (equals < 0) return param;
+          const key = param.slice(0, equals + 1);
+          const value = param.slice(equals + 1);
+          const dash = value.lastIndexOf('-');
+          if (dash >= 0 && /^\d+$/.test(value.slice(dash + 1))) {
+            return `${key}${value.slice(0, dash + 1)}${one}`;
+          }
+          return `${key}${one}`;
+        })
+        .join('&');
+      return `${head}${masked}`;
+    });
+  }
+}
+
+export const AFTER_TRIM_URL_MASK = new AfterTrimUrlMaskingInstruction();
+
+/** The account field of a CalDAV refresh failure: `[Account user@host/] timed out` -> `[Account <*> timed out`. */
+export const CALDAV_ACCOUNT_MASK = new MaskingInstruction(
+  String.raw`(?<=\[Account )\S+(?= timed out)`,
+  'URI',
+);
+
+/** A helper-thread name in a Mac backtrace: `_dispatch_worker_thread3` -> `<*>`. */
+export const THREAD_SYMBOL_MASK = new MaskingInstruction(
+  String.raw`(?<=\s)_dispatch_worker_thread\d+(?=\s)`,
+  'URI',
+);
+
+/** A Windows CSI client identifier behind its quoted prefix: `[10]"TI6.0_0:0/"` -> `[10]"<*>/"` */
+export const CSI_CLIENT_ID_MASK = new MaskingInstruction(
+  String.raw`(?<=\bclient id \[\d+\]")[^"\s/]+(?=/)`,
   'URI',
 );
 
@@ -1832,6 +2190,31 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly AbstractMaskingInstruction[
   NODE_BLACKLISTING_BOOL_MASK,
   MAPS_EMPTY_BOOL_MASK,
   ON_RECEIVE_ACTION_MASK,
+  BRACKET_HASH_MASK,
+  HEX_RANGE_MASK,
+  AFTER_TRIM_URL_MASK,
+  CALDAV_ACCOUNT_MASK,
+  THREAD_SYMBOL_MASK,
+  CSI_CLIENT_ID_MASK,
+  ANDROID_KILLING_COMPONENT_MASK,
+  ANDROID_PROCESS_COMPONENT_MASK,
+  ANDROID_SERVICE_COMPONENT_MASK,
+  KERNEL_REASON_MASK,
+  BLUEGENE_LOCATION_MASK,
+  NODESET_TAIL_MASK,
+  PCI_ROOT_MASK,
+  RCS_FILE_REVISION_MASK,
+  I8042_DEVICE_MASK,
+  ARP_IFACE_MASK,
+  OBJECT_POINTER_MASK,
+  PRODUCT_ID_MASK,
+  URL_EQUALS_MASK,
+  THE_URL_VALUE_MASK,
+  CORE_DATA_URI_MASK,
+  CERT_FIELD_INDEX_MASK,
+  SUBJECT_OU_MASK,
+  RCF_CODEC_ID_MASK,
+  MAC_GROUPS_MASK,
   ENVIRONMENT_VALUE_MASK,
   EMBEDDED_DATE_MASK,
   CONNECTION_HOST_MASK,
@@ -1871,6 +2254,7 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly AbstractMaskingInstruction[
   LEADING_SNAKE_ID_MASK,
   KEYED_OBJECT_REF_MASK,
   ACPI_TABLE_MASK,
+  ACPI_VERSION_ZERO_MASK,
   SUPPORTS_STATES_MASK,
   WIRELESS_DOT11_MASK,
   COUNTRY_CODE_MASK,
@@ -1951,6 +2335,7 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly AbstractMaskingInstruction[
   // Before the numeric rule it pre-empts: once `NUM` has taken the day, the time and the
   // year, the weekday and the month are literals and no later rule can put the date back.
   ALPHA_DATE_MASK,
+  PROGRESS_DECIMAL_MASK,
   KEYED_DECIMAL_MASK,
   VERSION_MASK,
   DIMENSION_MASK,

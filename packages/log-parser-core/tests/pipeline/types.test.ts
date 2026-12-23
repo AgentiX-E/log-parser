@@ -65,6 +65,7 @@ describe('defaultPipelineConfig', () => {
     expect(config.dataPlane.templateEnrichment.bracketFrame).toBe(true);
     expect(config.dataPlane.eventSeparation.witnessLiteral).toBe(true);
     expect(config.dataPlane.eventSeparation.wordVocabulary).toBe(true);
+    expect(config.dataPlane.eventSeparation.pairedLiteral).toBe(true);
   });
 
   it('returns a frozen-like config structure', () => {

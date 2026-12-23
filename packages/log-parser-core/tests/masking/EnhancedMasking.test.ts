@@ -159,6 +159,31 @@ describe('instruction order', () => {
       'LITERAL_VALUE',
       'LITERAL_VALUE',
       'URI',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'NUM',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'HOSTNAME',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'URI',
+      'NUM',
+      'URI',
+      'URI',
+      'URI',
       'FIELD_VALUE',
       'URI',
       'URI',
@@ -194,6 +219,7 @@ describe('instruction order', () => {
       'QUALIFIER',
       'URI',
       'QUALIFIER',
+      'NUM',
       'URI',
       'URI',
       'QUOTED_VALUE',
@@ -270,6 +296,7 @@ describe('instruction order', () => {
       'STAR_BITMASK',
       'GSI_RANGE',
       'ALPHA_DATE',
+      'NUM',
       'NUM',
       'NUM',
       'NUM',
@@ -1462,7 +1489,9 @@ describe('corpus-driven rules added for the SOTA pass', () => {
     expect(
       maskOne(CALLED_BY_TAIL_MASK, 'Destroying surface Surface(name=com.foo) called by activity'),
     ).toBe('Destroying surface Surface(name=com.foo) called by <URI>');
-    expect(maskOne(SKIPPING_WINDOW_TOKEN_MASK, 'u0 abc}}}')).toBe('u0 <URI>}}}');
+    expect(maskOne(SKIPPING_WINDOW_TOKEN_MASK, 'Skipping AppWindowToken{x u0 abc}}}')).toBe(
+      'Skipping AppWindowToken{x u0 <URI>}}}',
+    );
   });
 
   it('masks interface, driver-probe, temperature, storage and reqpath fields', () => {
@@ -1669,5 +1698,70 @@ describe('end-to-end on a JVM log line', () => {
       'INFO dfs.FSNamesystem: BLOCK* NameSystem.addStoredBlock: blockMap updated: ' +
         '<IP>:<NUM> is added to <BLOCK_ID> size <NUM>',
     );
+  });
+});
+
+describe('Android and Windows context-anchored rules', () => {
+  it('splits Android activity components by context and keeps the task id', () => {
+    expect(
+      mask(
+        'printFreezingDisplayLogsopening app wtoken = AppWindowToken{9f4ef63 token=Token{a64f992 ActivityRecord{de9231d u0 com.tencent.qt.qtl/.activity.info.NewsDetailXmlActivity t761}}}, allDrawn= false',
+      ),
+    ).toBe(
+      'printFreezingDisplayLogsopening app wtoken = AppWindowToken{<HEX> token=Token{<HEX> ActivityRecord{<HEX> u0 <URI>/.<URI> t761}}}, allDrawn= false',
+    );
+    expect(
+      mask(
+        'Skipping AppWindowToken{df0798e token=Token{78af589 ActivityRecord{3b04890 u0 com.tencent.qt.qtl/com.tencent.video.player.activity.PlayerActivity t761}}} -- going to hide',
+      ),
+    ).toBe(
+      'Skipping AppWindowToken{<HEX> token=Token{<HEX> ActivityRecord{<HEX> u0 <URI>}}} -- going to hide',
+    );
+    expect(
+      mask(
+        'Screen frozen for +1s0ms due to Window{ca98d5 u0 com.tencent.qt.qtl/com.tencent.qt.qtl.activity.info.NewsDetailXmlActivity}',
+      ),
+    ).toBe('Screen frozen for <NUM> due to Window{<HEX> u0 <URI>.<URI>}');
+  });
+
+  it('reads Android process, service and kill components as annotate the corpus', () => {
+    expect(mask('Killing 23484:com.android.calendar/u0a13 (adj 906): empty for 1810s')).toBe(
+      'Killing <NUM>:<URI><URI> (adj <NUM>): empty for <NUM>',
+    );
+    expect(mask('Process com.tencent.mobileqq:qzone (pid 12236) has died')).toBe(
+      'Process <URI>:qzone (pid <NUM>) has died',
+    );
+    expect(
+      mask(
+        'Scheduling restart of crashed service com.tencent.mobileqq/cooperation.qzone.remote.logic.QzoneWebPluginProxyService in 1000ms',
+      ),
+    ).toBe('Scheduling restart of crashed service <URI>.<URI> in <NUM>');
+    expect(
+      mask(
+        'new Process app=ProcessRecord{6eaaf00 0:com.tencent.mobileqq:qzone/u0a111}, name: com.tencent.mobileqq:qzone, euid: 0',
+      ),
+    ).toBe(
+      'new Process app=ProcessRecord{<URI> <URI>:<URI>:qzone<URI>}, name: <URI>:qzone, euid: <NUM>',
+    );
+    expect(
+      mask(
+        'Start proc 13003:com.tencent.mobileqq:qzone/u0a111 for service com.tencent.mobileqq/cooperation.qzone.remote.logic.QzoneWebPluginProxyService',
+      ),
+    ).toBe('Start proc <URI>:<URI>:qzone<URI> for service <URI>.<URI>');
+    expect(
+      mask(
+        'Unable to start service Intent { act=com.tencent.android.tpush.action.keepalive cmp=com.qqgame.hlddz/com.tencent.android.tpush.service.XGPushService } U=0: not found',
+      ),
+    ).toBe(
+      'Unable to start service Intent { act=<INTENT_VALUE> cmp=<URI>.<URI> } U=<NUM>: not found',
+    );
+  });
+
+  it('keeps the trailing slash after an already-masked CSI client id', () => {
+    expect(
+      mask(
+        '00000009@2016/9/27:20:40:53.744 CSI Transaction @0x47e9e0 initialized for deployment engine {d16d444c-56d8-11d5-882d-0080c847b195} with flags 00000002 and client id [10]"TI6.0_0:0/"',
+      ),
+    ).toContain('client id [<NUM>]"<URI>/"');
   });
 });

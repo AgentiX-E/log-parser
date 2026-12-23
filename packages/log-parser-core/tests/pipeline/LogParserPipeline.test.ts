@@ -262,35 +262,46 @@ describe('LogParserPipeline', () => {
         "17/03/14 21:40:24 INFO util.Utils: Successfully started service 'org.apache.spark.network.netty.NettyBlockTransferService' on port 48869.",
       ];
 
-      it('claims nothing by default, because the repair costs 5.4pp of grouping', () => {
+      it('keeps the paired service names without literal variance, because they separate the events', () => {
         const pipeline = new LogParserPipeline();
         pipeline.parseBatch(lines);
         expect(pipeline.stats.literalWidened).toBe(0);
-        expect(pipeline.match(lines[0]!)?.template).toContain("'<*>'");
-      });
-
-      it('stops claiming a position two members spell differently', () => {
-        const pipeline = new LogParserPipeline({
-          layers: { dataPlane: { literalVariance: { enabled: true } } },
-        });
-        pipeline.parseBatch(lines);
-
-        expect(pipeline.stats.literalWidened).toBe(1);
-        // Both lines stayed in the cluster they joined; only the template changed.
-        expect(pipeline.match(lines[0]!)?.templateId).toBe(pipeline.match(lines[1]!)?.templateId);
-        // The spellings are *claimed*, so each line still renders its own text back.
         expect(pipeline.match(lines[0]!)?.template).toContain("'sparkExecutorActorSystem'");
         expect(pipeline.match(lines[1]!)?.template).toContain('NettyBlockTransferService');
       });
 
+      it('stops claiming a position two members spell differently', () => {
+        const qualified = [
+          "17/03/14 21:40:24 INFO util.Utils: Successfully started service 'org.apache.spark.network.netty.NettyBlockTransferService' on port 40424.",
+          "17/03/14 21:40:24 INFO util.Utils: Successfully started service 'org.apache.spark.network.netty.OtherBlockTransferService' on port 48869.",
+        ];
+        const pipeline = new LogParserPipeline({
+          layers: { dataPlane: { literalVariance: { enabled: true } } },
+        });
+        pipeline.parseBatch(qualified);
+
+        expect(pipeline.stats.literalWidened).toBe(1);
+        // Both lines stayed in the cluster they joined; only the template changed.
+        expect(pipeline.match(qualified[0]!)?.templateId).toBe(
+          pipeline.match(qualified[1]!)?.templateId,
+        );
+        // The spellings are *claimed*, so each line still renders its own text back.
+        expect(pipeline.match(qualified[0]!)?.template).toContain('NettyBlockTransferService');
+        expect(pipeline.match(qualified[1]!)?.template).toContain('OtherBlockTransferService');
+      });
+
       it('waits for the quorum, because one dissent is a line and two are a field', () => {
+        const qualified = [
+          "17/03/14 21:40:24 INFO util.Utils: Successfully started service 'org.apache.spark.network.netty.NettyBlockTransferService' on port 40424.",
+          "17/03/14 21:40:24 INFO util.Utils: Successfully started service 'org.apache.spark.network.netty.OtherBlockTransferService' on port 48869.",
+        ];
         const pipeline = new LogParserPipeline({
           layers: { dataPlane: { literalVariance: { enabled: true, quorum: 3 } } },
         });
-        pipeline.parseBatch(lines);
+        pipeline.parseBatch(qualified);
 
         expect(pipeline.stats.literalWidened).toBe(0);
-        expect(pipeline.match(lines[0]!)?.template).toContain("'<*>'");
+        expect(pipeline.match(qualified[0]!)?.template).toContain("'<*>'");
       });
     });
   });

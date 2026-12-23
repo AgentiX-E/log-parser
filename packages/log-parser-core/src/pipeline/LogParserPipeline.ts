@@ -235,6 +235,44 @@ const NAMED_TOKEN = /^[A-Za-z_][A-Za-z0-9_]*_[A-Za-z0-9_.]*\.<NUM>$/;
 /** One-letter axis with a direction suffix: BGL's `z+`, `x+`, `y-`. */
 const AXIS_TOKEN = /^[a-z][+-]$/;
 
+/** Strip one layer of framing punctuation from a token before asking if it is a word. */
+function pairedWord(token: string): boolean {
+  const core = token.replace(/^[("'`]+/, '').replace(/[)"'`.,:;]+$/, '');
+  return /^[A-Za-z]+$/.test(core);
+}
+
+/**
+ * Two qualified names under quotes where at least one is unqualified:
+ * `'sparkExecutorActorSystem'` beside `'org.apache.spark.…NettyBlockTransferService'`.
+ * Two fully qualified names are a value distribution (`"com.apple.performance"` beside
+ * `"com.apple.corecdp.osx.asl"`), not two events.
+ */
+function pairedQualifiedName(tokens: readonly string[]): boolean {
+  if (!tokens.every((token) => /^['"][A-Za-z][\w.]*['"]$/.test(token))) return false;
+  const cores = tokens.map((token) => token.slice(1, -1));
+  if (cores.some((core) => /\d/.test(core))) return false;
+  return cores.some((core) => !core.includes('.')) && cores.some((core) => core.includes('.'));
+}
+
+/**
+ * Two keyed scalar assignments: `expand=true,`/`expand=false,` or `phoneId=<NUM>`/
+ * `retVal=true`. The value part must be a placeholder or a boolean, so a keyed path
+ * (`rhost=<IP>.dynamic-<HOSTNAME>` against `rhost=<IP>`) stays a value with two skins.
+ */
+function pairedKeyedScalar(tokens: readonly string[]): boolean {
+  const bodies = tokens.map((token) => token.replace(/,+$/, ''));
+  if (!bodies.every((body) => /^[A-Za-z][A-Za-z0-9_]*=[\w<>*.-]+$/.test(body))) return false;
+  return bodies.every((body) => {
+    const value = body.slice(body.indexOf('=') + 1);
+    return value === 'true' || value === 'false' || /^<[A-Za-z_*]+>$/.test(value);
+  });
+}
+
+/** Whether a two-spelling position is two pieces of event text rather than a value. */
+function pairedLiteralPair(tokens: readonly string[]): boolean {
+  return tokens.every(pairedWord) || pairedQualifiedName(tokens) || pairedKeyedScalar(tokens);
+}
+
 /** A numeric placeholder a quantity can be built on. */
 const QUANTITY_PLACEHOLDER = /^<(?:NUM|DECIMAL|SYSLOG_NUM)>$/;
 
@@ -1802,6 +1840,16 @@ export class LogParserPipeline {
     closed: readonly { position: number; values: Map<string, number> }[],
     siblingLiterals: ReadonlyMap<number, ReadonlySet<string>>,
   ): { positions: readonly number[]; values: ReadonlySet<string> } | undefined {
+    // A two-member cluster whose spellings differ only in paired literals is an event
+    // the annotation keeps apart: `Finished`/`Started`, `dfl`/`high`, `expand=true`/
+    // `expand=false`, two keyed scalar fields. The gates below refuse them because a
+    // count of one is below every floor and because a colon before the token reads it
+    // as a keyed value; this test reads the spelling instead and is limited to clusters
+    // of exactly two lines, where a pair is the whole evidence.
+    if (rows.length === 2 && closed.length > 0) {
+      const paired = this.claimPairedLiteral(rows, closed);
+      if (paired !== undefined) return paired;
+    }
     // A **witnessed literal**: a position the majority spells as text and every other
     // spelling reaches through a placeholder. Masking already drew that line — it found
     // nothing variable in the majority's token and the variable part of the rest — so the
@@ -2046,6 +2094,38 @@ export class LogParserPipeline {
       }
     }
     return { positions: [position], values: new Set(tokens) };
+  }
+
+  /**
+   * The claim that splits a two-line cluster on paired literals.
+   *
+   * Every varying position of the pair must pass {@link pairedLiteralPair} and the
+   * evidence must cover every position the two lines differ at; otherwise the cluster
+   * stays one event. Measured over the 16 published corpora: 7 clusters (14 lines) gain
+   * their text and their grouping, and no line or template is lost — every digit-bearing
+   * name, quoted qualified value and keyed path the full split would have broken is
+   * refused here by the spelling tests.
+   */
+  private claimPairedLiteral(
+    rows: readonly (readonly string[])[],
+    closed: readonly { position: number; values: Map<string, number> }[],
+  ): { positions: readonly number[]; values: ReadonlySet<string> } | undefined {
+    if (!this.config.dataPlane.eventSeparation.pairedLiteral) return undefined;
+    const differing: number[] = [];
+    for (let position = 0; position < rows[0]!.length; position += 1) {
+      if (rows[0]![position] !== rows[1]![position]) differing.push(position);
+    }
+    if (differing.length !== closed.length) return undefined;
+    const positions: number[] = [];
+    const values = new Set<string>();
+    for (const entry of closed) {
+      if (entry.position === 0 || entry.values.size !== 2) return undefined;
+      const tokens = [...entry.values.keys()];
+      if (!pairedLiteralPair(tokens)) return undefined;
+      positions.push(entry.position);
+      for (const token of tokens) values.add(token);
+    }
+    return { positions, values };
   }
 
   /**

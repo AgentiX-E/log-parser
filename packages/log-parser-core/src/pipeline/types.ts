@@ -223,6 +223,14 @@ export interface PipelineLayerConfig {
        * is this off.
        */
       readonly keyedBracketFrame: boolean;
+      /**
+       * Split a two-member cluster whose only difference is one paired literal.
+       *
+       * A pair such as `Finished`/`Started` or `expand=true`/`expand=false` is two
+       * events the annotation keeps apart, while a digit-bearing name or a value with
+       * two skins stays one event. The test reads the spelling, not the counts.
+       */
+      readonly pairedLiteral: boolean;
     };
     /**
      * Merge the clusters one event was split into by rendered width.
@@ -460,6 +468,7 @@ export function defaultPipelineConfig(): PipelineLayerConfig {
         wordVocabulary: true,
         digitVocabulary: true,
         keyedBracketFrame: true,
+        pairedLiteral: true,
       },
       // On by default: without it an event the annotation writes with one greedy
       // wildcard is split once per rendered width, and grouping accuracy — the metric the

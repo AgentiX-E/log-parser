@@ -883,3 +883,55 @@ describe('LogParserPipeline — a vocabulary of names is text, not a value', () 
     );
   });
 });
+
+describe('LogParserPipeline — paired literal separation', () => {
+  it('splits a two-member cluster whose paired spellings are words', () => {
+    const lines = [
+      '2017-07-01 19:46:26.133 Mac <NUM>:<NUM>:<NUM> : Finished generating hashes',
+      '2017-07-01 19:46:26.133 Mac <NUM>:<NUM>:<NUM> : Started generating hashes',
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(1);
+    expect(
+      run.match('2017-07-01 19:46:26.133 Mac 1:2:3 : Finished generating hashes')?.abstractTemplate,
+    ).toContain('Finished generating hashes');
+    expect(
+      run.match('2017-07-01 19:46:26.133 Mac 1:2:3 : Started generating hashes')?.abstractTemplate,
+    ).toContain('Started generating hashes');
+  });
+
+  it('splits paired keyed scalar spellings and refuses value-shaped pairs', () => {
+    const paired = pipeline();
+    paired.parseBatch([
+      'flingToHeight: vel=1.0, expand=true, target=2.0',
+      'flingToHeight: vel=1.0, expand=false, target=2.0',
+    ]);
+    expect(paired.stats.eventsSeparated).toBe(1);
+    expect(
+      paired.match('flingToHeight: vel=1.0, expand=true, target=2.0')?.abstractTemplate,
+    ).toContain('expand=true');
+
+    const digitNames = pipeline();
+    digitNames.parseBatch(['allocating divert_blk for eth0', 'allocating divert_blk for eth1']);
+    expect(digitNames.stats.eventsSeparated).toBe(0);
+
+    const qualified = pipeline();
+    qualified.parseBatch([
+      'Configuration Notice: ASL Module "com.apple.performance" claims selected messages',
+      'Configuration Notice: ASL Module "com.apple.corecdp.osx.asl" claims selected messages',
+    ]);
+    expect(qualified.stats.eventsSeparated).toBe(0);
+
+    const off = new LogParserPipeline({
+      drain: { simTh: 0.7, depth: 4, maxChildren: 100 },
+      layers: { dataPlane: { eventSeparation: { enabled: true, pairedLiteral: false } } },
+    });
+    off.parseBatch([
+      'flingToHeight: vel=1.0, expand=true, target=2.0',
+      'flingToHeight: vel=1.0, expand=false, target=2.0',
+    ]);
+    expect(off.stats.eventsSeparated).toBe(0);
+  });
+});
