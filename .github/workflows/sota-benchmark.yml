@@ -195,24 +195,21 @@ jobs:
       - name: Best measured combination is the shipped default
         run: pnpm verify:selection
 
-      # The ceiling of the model-driven path, for zero tokens: the same pipeline
-      # answered by the corpus's own annotation. If a perfect answer scores below the
-      # engine, the install path is rewriting or refusing answers it should have taken,
-      # and no model can help — which is exactly what it did before docs 55.
-      - name: Control-plane ceiling
+      # Sixteen independent zero-token jobs — the control-plane ceiling, every
+      # switch ablation, self-consistency, the line-preserving ceiling, reachability,
+      # the refused-claims audit, the PA taxonomy and the rare-group cut. They used
+      # to be sixteen sequential steps that each re-loaded the same 32,000 lines
+      # (~12 minutes of wall clock while three cores idled). None of them reads
+      # another's output, so they run through one worker pool; the gates that do
+      # read their artefacts stay below in their original order.
+      - name: Independent zero-token jobs (parallel)
         run: |
-          npx tsx benchmark/loghub-benchmark.ts \
-            --datasets all \
-            --systems engine,engine+oracle,engine+oracle+narrowing \
-            --out benchmark/results/ceiling.json \
-            --md benchmark/results/ceiling.md
-
-      - name: A perfect answer must not score below no answer
-        run: npx tsx benchmark/verify-ceiling.ts --json benchmark/results/ceiling.json
+          npx tsx benchmark/parallel-jobs.ts --datasets all
 
       # Zero-token, six seconds, sixteen corpora: every masking rule is justified
       # by measurement, so the measurement runs before merge rather than after a
-      # regression is reported by a user.
+      # regression is reported by a user. It shards its own (corpus, variant) work
+      # across cores and is kept separate so it does not contend with the pool.
       - name: Masking rule ablation
         run: |
           npx tsx benchmark/masking-ablation.ts \
@@ -220,186 +217,12 @@ jobs:
             --out benchmark/results/masking-ablation.json \
             --md benchmark/results/masking-ablation.md
 
-      # One switch, priced. Span collapse merges the clusters an event was split into
-      # by rendered width, and the claim it makes (+3.0pp GA, +1.4pp FTA, no corpus
-      # lower) is a claim about *this* engine with the stage off — so the stage off is
-      # what runs beside it, not a remembered number.
-      - name: Span collapse ablation
-        run: |
-          npx tsx benchmark/loghub-benchmark.ts \
-            --datasets all \
-            --systems engine,engine-no-collapse \
-            --out benchmark/results/span-collapse.json \
-            --md benchmark/results/span-collapse.md
-
-      # Two readings of the annotation that are conventions rather than mechanisms: a
-      # trailing `>` with no opener inside its token belongs to the value, and a keyed
-      # decimal is two values. Only the first survives the template-level measurement;
-      # the second wins 200 token positions and still costs HealthApp 1.33pp of FTA,
-      # which is why the ablation is what decides and `docs/evaluation.md` records the
-      # refusal instead of the code.
-      - name: Annotation convention ablation
-        run: |
-          npx tsx benchmark/loghub-benchmark.ts \
-            --datasets all \
-            --systems engine,engine-no-closer-absorption,engine-no-value-namespaces,engine-no-objc-selector,engine-no-qualifier \
-            --out benchmark/results/annotation-conventions.json \
-            --md benchmark/results/annotation-conventions.md
-
-      # A date written in words, inside a bracket, is one value. The rule is neutral on
-      # all sixteen 2,000-line corpora and collapses an Apache error log from 371
-      # templates to 33, which is why the switch is what carries both halves of the
-      # claim: `--systems engine,engine-no-alpha-date` measures the benchmark half.
-      - name: Worded-date ablation
-        run: |
-          npx tsx benchmark/loghub-benchmark.ts \
-            --datasets all \
-            --systems engine,engine-no-alpha-date \
-            --out benchmark/results/alpha-date.json \
-            --md benchmark/results/alpha-date.md
-
-      # The two evidence rules that close the grouping gap, each priced against the
-      # switch it replaces: the repetition floor, and the test for what an outlier is.
-      - name: Event evidence ablation
-        run: |
-          npx tsx benchmark/loghub-benchmark.ts \
-            --datasets all \
-            --systems engine,engine-strict-minority,engine-strict-outlier,engine-no-digit-vocabulary,engine-no-keyed-bracket-frame \
-            --out benchmark/results/event-evidence.json \
-            --md benchmark/results/event-evidence.md
-
-      # The quantity rule, priced against the engine with it switched off. It is the
-      # one switch in this round that changes what a cluster *is*, so the ablation is
-      # the only honest way to state its worth.
-      - name: Measured-units ablation
-        run: |
-          npx tsx benchmark/loghub-benchmark.ts \
-            --datasets all \
-            --systems engine,engine-no-units \
-            --out benchmark/results/measured-units.json \
-            --md benchmark/results/measured-units.md
-
-      # The sibling vocabulary, priced against the engine with the stage switched off.
-      # It is the only write in the pipeline that *reduces* the number of templates, so
-      # the ablation is what keeps "194 → 183" a measurement rather than a claim.
-      - name: Sibling vocabulary ablation
-        run: |
-          npx tsx benchmark/loghub-benchmark.ts \
-            --datasets all \
-            --systems engine,engine-no-siblings \
-            --out benchmark/results/sibling-vocabulary.json \
-            --md benchmark/results/sibling-vocabulary.md
-
-      # The two evidence rules this round added, each priced against the engine with that
-      # rule switched off: a literal the majority spells while a value stands beside it
-      # (`tty=NODEVssh` against `tty=:0`), and a bracket pair around a value no marker
-      # isolated (`[LNKA]` against `[LNKB]`). Both only ever narrow a wildcard to text the
-      # cluster's own members carry, and this is what keeps their worth a measurement.
-      - name: Witness and bracket-frame ablation
-        run: |
-          npx tsx benchmark/loghub-benchmark.ts \
-            --datasets all \
-            --systems engine,engine-no-witness,engine-no-bracket-frame \
-            --out benchmark/results/witness-frame.json \
-            --md benchmark/results/witness-frame.md
-
-      # Two closed vocabularies in one cluster are one event when they move together:
-      # `Task … SCHEDULED` and `TaskAttempt … UNASSIGNED` are one variable read at two
-      # positions, and the annotation keeps both words. Priced against the engine with
-      # the rule switched off, which is the run that keeps the gain a measurement.
-      - name: Word-vocabulary ablation
-        run: |
-          npx tsx benchmark/loghub-benchmark.ts \
-            --datasets all \
-            --systems engine,engine-no-word-vocabulary \
-            --out benchmark/results/word-vocabulary.json \
-            --md benchmark/results/word-vocabulary.md
-
-      # A span that holds nothing but values is a list, and the annotation never
-      # respects a list's length: HDFS writes `to delete <*>` for one queued block and
-      # for ninety-nine, and Drain files those lines under three widths. Priced against
-      # the engine with the reading switched off.
-      - name: Value-list run ablation
-        run: |
-          npx tsx benchmark/loghub-benchmark.ts \
-            --datasets all \
-            --systems engine,engine-no-value-run \
-            --out benchmark/results/value-run.json \
-            --md benchmark/results/value-run.md
-
-      # A literal two members spell differently is a value the event carries, and reading
-      # it as one repairs every line the template denied — Spark's first 300,000 lines go
-      # from 7,244 unmatched to 0. It also costs 5.4pp of grouping, because rewriting a
-      # cluster's template resegments the corpus through the prefix tree, so the stage
-      # ships off. This run is what keeps that price a measurement instead of a paragraph
-      # (doc 47 §5), and it is the only ablation here whose difference is a *refusal*.
-      - name: Literal-variance ablation (built, refused, kept priced)
-        run: |
-          npx tsx benchmark/loghub-benchmark.ts \
-            --datasets all \
-            --systems engine,engine+literal-variance \
-            --out benchmark/results/literal-variance.json \
-            --md benchmark/results/literal-variance.md
-
-      # A template that a member of its own cluster contradicts is not a shape of
-      # that event. Zero tokens, and it fails the job rather than reporting a
-      # number: the two stages that write templates from evidence (frame
-      # completion, review) are gated per cluster, and this checks the gates hold
-      # across every corpus instead of trusting them.
-      - name: Self-consistency (every line satisfies its own template)
-        run: |
-          npx tsx benchmark/self-consistency.ts \
-            --datasets all \
-            --max-failures 0 \
-            --md benchmark/results/self-consistency.md \
-            --json benchmark/results/self-consistency.json
-
-      # How far the score is from what *any* line-preserving parser could reach on
-      # this oracle. Zero tokens, no parser involved: the number is a property of the
-      # annotation, so it cannot be tuned and it is read beside the score rather than
-      # in a later investigation.
-      - name: Line-preserving ceiling
-        run: |
-          npx tsx benchmark/token-ceiling.ts \
-            --datasets all \
-            --json benchmark/results/token-ceiling.json \
-            --md benchmark/results/token-ceiling.md
-
-      # The ceiling says how much room the annotation leaves; this says how much of
-      # the *loss* sits inside it. A wrong line the annotation makes unreachable is a
-      # ceiling, and a wrong line that is reachable is a bug — separating them is what
-      # keeps a "we are behind" claim actionable.
-      - name: Reachability of the lines still lost
-        run: |
-          npx tsx benchmark/reachability.ts \
-            --datasets all \
-            --json benchmark/results/reachability.json \
-            --md benchmark/results/reachability.md
-
-      # Every "reachable" line invites a rule. This measures the four that are close
-      # enough to be written down, against the same 32,000 annotations, so a claim that
-      # would break more than it fixes is refused by evidence instead of by memory.
-      # `--strict` fails when a refused reading's ratio flips. A refusal is a
-      # measurement and a measurement can expire; a stale one is worse than none
-      # because it reads like evidence.
-      - name: Claims the corpora refuse
-        run: |
-          npx tsx benchmark/annotation-claims.ts \
-            --datasets all \
-            --strict \
-            --json benchmark/results/annotation-claims.json \
-            --md benchmark/results/annotation-claims.md
-
-      # PA tells you that the template string is wrong; the taxonomy tells you
-      # which mistake. Zero tokens, same corpora, so it runs beside the score
-      # rather than in a later investigation.
-      - name: Parsing-accuracy error taxonomy
-        run: |
-          npx tsx benchmark/pa-diagnosis.ts \
-            --datasets all \
-            --top 6 \
-            --json benchmark/results/pa-diagnosis.json \
-            --md benchmark/results/pa-diagnosis.md
+      # The ceiling of the model-driven path, for zero tokens: the same pipeline
+      # answered by the corpus's own annotation. If a perfect answer scores below the
+      # engine, the install path is rewriting or refusing answers it should have taken,
+      # and no model can help — which is exactly what it did before docs 55.
+      - name: A perfect answer must not score below no answer
+        run: npx tsx benchmark/verify-ceiling.ts --json benchmark/results/ceiling.json
 
       # The diagnostics numbers are pasted into README.md and docs/evaluation.md by
       # hand and drifted once (3,130/1,149 and 3,398/3,231 survived after the engine
@@ -407,17 +230,6 @@ jobs:
       # and cross-checks the two taxonomies against each other.
       - name: Published diagnostics match the run
         run: pnpm verify:diagnostics
-
-      # Rare-group stratification (TAILOR cut: oracle template < 5 instances).
-      # Zero tokens: applies the same TA-Eval-Rep metrics to rare and frequent
-      # oracle groups so the macro average can no longer hide the long tail.
-      - name: Rare-group stratification
-        run: |
-          npx tsx benchmark/rare-group.ts \
-            --systems engine \
-            --datasets all \
-            --json benchmark/results/rare-group.json \
-            --md benchmark/results/rare-group.md
 
       - name: Publish job summary
         if: always()
