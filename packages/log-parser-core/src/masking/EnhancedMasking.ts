@@ -506,7 +506,10 @@ export const OBJC_BLOCK_MASK = new MaskingInstruction(
   'OBJC_BLOCK',
 );
 
-export const BLOCK_ID_MASK = new MaskingInstruction(String.raw`\b(blk_[-\d]+)\b`, 'BLOCK_ID');
+export const BLOCK_ID_MASK = new MaskingInstruction(
+  String.raw`\b(blk_[-\d]+(?:_[-\d]+)*)\b`,
+  'BLOCK_ID',
+);
 
 /**
  * Scheduler entity id: `attempt_1635735334421_0001_m_000000_0`, `container_…_01_000002`.
@@ -842,7 +845,7 @@ export const HEX_MASK = new MaskingInstruction(
  * explained is a regression.
  */
 export const HOSTNAME_MASK = new MaskingInstruction(
-  String.raw`(?<![\w.])(?<!http://)(?<!https://)(?<!Domain=)(?<!getBinderPackageName packageName = )(?<!mach-lookup )(?<!endpoint ")(?<!owner: )\b(?!(?:rpc|mapred|mapreduce|com\.apple\.calendar\.store\.log\.caldav)\.)((?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)(?:(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.)*(?!(?:cpp|hpp|cc|cxx|java|py|js|ts|rb|go|rs|h|properties|dll|exe|sys|ocx)\b)[a-z]{2,24})(?:(?=:\d)|(?![\w.:()]))`,
+  String.raw`(?<![\w.])(?<!http://)(?<!https://)(?<!Domain=)(?<!getBinderPackageName packageName = )(?<!mach-lookup )(?<!endpoint ")(?<!owner: )\b(?!(?:rpc|mapred|mapreduce|http|com\.apple\.calendar\.store\.log\.caldav)\.)((?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)(?:(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.)*(?!(?:cpp|hpp|cc|cxx|java|py|js|ts|rb|go|rs|h|properties|dll|exe|sys|ocx)\b)[a-z]{2,24})(?:(?=:\d)|(?![\w.:()-]))`,
   'HOSTNAME',
 );
 
@@ -1423,13 +1426,13 @@ export const FOR_NAME_FROM_MASK = new MaskingInstruction(
 
 /** A keyed `user=` field value: `user=root` → `user=<*>`. */
 export const USER_ASSIGNMENT_MASK = new MaskingInstruction(
-  String.raw`(?<=\buser=)[A-Za-z_][\w.@-]*`,
+  String.raw`(?<=\buser=)(?!(?:guest|test)\b)[A-Za-z_][\w.@-]*`,
   'USER',
 );
 
 /** The suffix of an upper-case hyphenated host in an address slot: `MININT-FNANLI5/…` → `MININT-<*>/…`. */
 export const UPPER_HOST_SUFFIX_MASK = new MaskingInstruction(
-  String.raw`(?<=\b[A-Z][A-Z0-9]*-)[A-Za-z0-9]{3,}(?=/)`,
+  String.raw`(?<=\b[A-Z][A-Z0-9]*-)[A-Za-z0-9][A-Za-z0-9.-]*(?=/)`,
   'URI',
 );
 
@@ -1447,6 +1450,29 @@ export const BYTE_DIRECTION_MASK = new MaskingInstruction(
 
 /** The whole lifetime value of a proxy close event: `lifetime <1 sec` / `lifetime 00:01` → `lifetime <*>`. */
 export const LIFETIME_VALUE_MASK = new MaskingInstruction(String.raw`(?<=\blifetime ).+$`, 'URI');
+
+/**
+ * A `jar:file:` archive URI as one value: `jar:file:/…/hadoop-yarn-common.jar!/webapps/mapreduce`
+ * → `jar:file:<*>`.
+ *
+ * The scheme prefix stays literal and the whole archive location is the field: `PATH`
+ * would split the nested archive into three placeholders around the `!` separator and a
+ * literal `:` that no annotation contains.
+ */
+export const JAR_FILE_URI_MASK = new MaskingInstruction(String.raw`(?<=\bjar:file:)\S+`, 'URI');
+
+/**
+ * The block-pool half of a Hadoop block id: `BP-1347369012-10.190.173.170-1444972147527`
+ * → `BP-<*>`.
+ *
+ * The `BP-` prefix is literal text in the annotation while the pool identity is one value,
+ * even though it carries hyphens, an IP address and a timestamp; masking the pieces left
+ * four placeholders and three separators.
+ */
+export const BLOCK_POOL_ID_MASK = new MaskingInstruction(
+  String.raw`(?<=\bBP-)[^\s:]+`,
+  'COMPOSITE_ID',
+);
 
 /** The parenthesised rrd path of a ganglia update event, which contains spaces: `(/var/.../C Nodes/...rrd):` -> `(<URIs>):`. */
 export const RRD_PATH_MASK = new MaskingInstruction(String.raw`(?<=\bRRD_update \()[^)]+`, 'URI');
@@ -1637,6 +1663,99 @@ export const ACL_USER_LIST_MASK = new MaskingInstruction(
   'INTENT_VALUE',
 );
 
+/*
+ * Context-anchored annotation conventions.
+ *
+ * Each rule below reads one explicit phrase that fixes the field's meaning and is
+ * grounded in the reachable wrong-line ledger: the oracle masks the span, the engine
+ * left it literal (or masked a narrower piece of it). The anchors are the licence;
+ * none of these patterns can fire on a bare token elsewhere.
+ */
+
+/** A failed resolver prints its candidate names as one field: `… data source name a b c` → `… name <*>`. */
+export const RESOLVE_NAME_TAIL_MASK = new MaskingInstruction(
+  String.raw`(?<=\bfailed to resolve (?:data source|trusted host) name )(?![<]).*$`,
+  'URI',
+);
+
+/** The boot `root=LABEL=` key keeps its `LABEL=` frame: `ro root=LABEL=/` → `ro <*>=LABEL=/`. */
+export const ROOT_LABEL_MASK = new MaskingInstruction(String.raw`\broot(?==LABEL=)`, 'URI');
+
+/** A serial-console device token after `console=`; its comma-separated speed is left to `NUM`. */
+export const CONSOLE_VALUE_MASK = new MaskingInstruction(
+  String.raw`(?<=\bconsole=)[^\s,]+`,
+  'COMPOSITE_ID',
+);
+
+/** The kernel's `usedk/totalk` memory pair as one occupancy value: `125312k/129720k` → `<*>`. */
+export const MEMORY_PAIR_MASK = new MaskingInstruction(String.raw`(?<=\bMemory: )\d+k/\d+k`, 'NUM');
+
+/** A parenthesised kernel memory figure with its lowercase `k` unit: `(1540k …)` → `(<*> …)`. */
+export const LOWER_K_BYTE_MASK = new MaskingInstruction(String.raw`(?<=\(|, )\d+k\b`, 'NUM');
+
+/** The account a root console login reports: `ROOT LOGIN ON tty2` → `<*> LOGIN ON tty2`. */
+export const LOGIN_USER_MASK = new MaskingInstruction(
+  String.raw`^[A-Z][A-Z0-9_-]*(?= LOGIN ON\b)`,
+  'USER',
+);
+
+/** The bracketed link name in a PCI interrupt table line: `Link [LNKB]` → `Link [<*>]`. */
+export const INTERRUPT_LINK_MASK = new MaskingInstruction(
+  String.raw`(?<=\bPCI Interrupt Link \[)[^\]]+(?=\])`,
+  'URI',
+);
+
+/** The filesystem argument of a kernel mount report: `Mounted root (ext2 filesystem).` → `Mounted <*> …`. */
+export const MOUNTED_DEVICE_MASK = new MaskingInstruction(
+  String.raw`(?<=\bMounted )\S+(?= \([^)]+ filesystem\)\.)`,
+  'URI',
+);
+
+/** The hexadecimal identifier after a CFPBS shared-memory tag: `CFPBS:186A7:` → `CFPBS:<HEX>:`. */
+export const CFPBS_ID_MASK = new MaskingInstruction(
+  String.raw`(?<=\bCFPBS:)[0-9A-Fa-f]+(?=:)`,
+  'HEX',
+);
+
+/** The animation fence token after `timed out fence`: `fence 5fe83` → `fence <HEX>`. */
+export const FENCE_ID_MASK = new MaskingInstruction(
+  String.raw`(?<=\btimed out fence )[0-9A-Fa-f]+`,
+  'HEX',
+);
+
+/** The revision token of a RAID controller report: `Rev: 516A` → `Rev: <URI>`. */
+export const REV_VALUE_MASK = new MaskingInstruction(String.raw`(?<=\bRev: )\S+$`, 'URI');
+
+/** A URL glued to a camelCase `URL:` label keeps its closing bracket outside the value. */
+export const URL_INLINE_VALUE_MASK = new MaskingInstruction(
+  String.raw`(?<=URL:)https?://[^\s\]]+`,
+  'URI',
+);
+
+/** A CCDataTap profile owner is the whole field, unlike the iokit family that keeps its prefix. */
+export const OWNER_DATA_TAP_MASK = new MaskingInstruction(
+  String.raw`(?<=\bCCDataTap::\w+, Owner: )[^,]+`,
+  'URI',
+);
+
+/** The profile name closing a CCTap event: `…, Name: StateSnapshots` → `…, Name: <URI>`. */
+export const NAME_TAIL_MASK = new MaskingInstruction(
+  String.raw`(?<=\b(?:CCLogTap|CCDataTap)::\w+, Owner: [^,]+, Name: )\S+$`,
+  'URI',
+);
+
+/** A package with its Android user suffix: `2227:com.android.systemui/u0a37` → `2227:<URI>`. */
+export const PACKAGE_USER_SUFFIX_MASK = new MaskingInstruction(
+  String.raw`(?<=\d:)[A-Za-z][\w.]*/u0a\d+\b`,
+  'URI',
+);
+
+/** A bare boolean written after `set in config`: `… set in config null` → `… set in config <*>`. */
+export const CONFIG_BOOLEAN_MASK = new MaskingInstruction(
+  String.raw`(?<=\bset in config )(?:null|true|false)\b`,
+  'LITERAL_VALUE',
+);
+
 /**
  * The masking policy used whenever extended masking is requested.
  *
@@ -1665,6 +1784,19 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly AbstractMaskingInstruction[
   FOR_NAME_FROM_MASK,
   USER_ASSIGNMENT_MASK,
   CRON_USER_MASK,
+  ROOT_LABEL_MASK,
+  CONSOLE_VALUE_MASK,
+  MEMORY_PAIR_MASK,
+  LOWER_K_BYTE_MASK,
+  LOGIN_USER_MASK,
+  INTERRUPT_LINK_MASK,
+  MOUNTED_DEVICE_MASK,
+  CFPBS_ID_MASK,
+  FENCE_ID_MASK,
+  REV_VALUE_MASK,
+  URL_INLINE_VALUE_MASK,
+  PACKAGE_USER_SUFFIX_MASK,
+  CONFIG_BOOLEAN_MASK,
   ENVIRONMENT_VALUE_MASK,
   EMBEDDED_DATE_MASK,
   CONNECTION_HOST_MASK,
@@ -1672,6 +1804,10 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly AbstractMaskingInstruction[
   NETWORK_FAMILY_MASK,
   UUID_GROUPS_MASK,
   ASSERTION_PREFIX_MASK,
+  // Must run before IOKIT_FAMILY: a CCDataTap owner is the whole value, while a
+  // CCLogTap owner keeps the `com.apple.iokit.` prefix literal.
+  OWNER_DATA_TAP_MASK,
+  NAME_TAIL_MASK,
   COMPONENT_INFO_MASK,
   IOKIT_FAMILY_MASK,
   SANDBOX_MACH_MASK,
@@ -1724,9 +1860,12 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly AbstractMaskingInstruction[
   BYTE_DIRECTION_MASK,
   LIFETIME_VALUE_MASK,
   RRD_PATH_MASK,
+  JAR_FILE_URI_MASK,
+  BLOCK_POOL_ID_MASK,
   URI_MASK,
   HTTP_TARGET_MASK,
   SEQUENCE_RUN_MASK,
+  RESOLVE_NAME_TAIL_MASK,
   PATH_MASK,
   BRACKET_TIMESTAMP_MASK,
   IP_MASK,

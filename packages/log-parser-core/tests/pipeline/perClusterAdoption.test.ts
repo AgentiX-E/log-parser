@@ -186,7 +186,10 @@ describe('LogParserPipeline — per-cluster adoption', () => {
   });
 
   it('accepts a widening of a literal the masking chain reads as a value', async () => {
-    const lines = Array.from({ length: 6 }, () => 'worker listening on port 12345');
+    const lines = Array.from(
+      { length: 6 },
+      () => 'worker listening on port service.requests.mapreduce',
+    );
     const pipeline = buildPipeline('worker listening on port <*>', 0.9);
     pipeline.parseBatch(lines);
     await pipeline.flush();
@@ -400,10 +403,10 @@ describe('LogParserPipeline — per-cluster adoption', () => {
   });
 
   it('adopts a narrowing when every line the cluster holds carries the literal', async () => {
-    // A masked value can be a constant the masker could not know (`http.requests.mapreduce`
-    // looks like a hostname). With complete evidence every member carries it, so the
+    // A masked value can be a constant the masker could not know (`service.requests.mapreduce`
+    // looks like a hostname to the masker). With complete evidence every member carries it, so the
     // template that names it describes all of them.
-    const line = 'Logging to http.requests.mapreduce is not defined';
+    const line = 'Logging to service.requests.mapreduce is not defined';
     const lines = Array.from({ length: 6 }, () => line);
     const pipeline = buildPipeline(line, 0.9, true);
     pipeline.parseBatch(lines);
@@ -444,21 +447,25 @@ describe('LogParserPipeline — per-cluster adoption', () => {
 
   it('refuses that narrowing when a member spells the value differently', async () => {
     const lines = [
-      ...Array.from({ length: 5 }, () => 'Logging to http.requests.mapreduce is not defined'),
+      ...Array.from({ length: 5 }, () => 'Logging to service.requests.mapreduce is not defined'),
       'Logging to other.host.example is not defined',
     ];
-    const pipeline = buildPipeline('Logging to http.requests.mapreduce is not defined', 0.7, true);
+    const pipeline = buildPipeline(
+      'Logging to service.requests.mapreduce is not defined',
+      0.7,
+      true,
+    );
     pipeline.parseBatch(lines);
     await pipeline.flush();
 
     expect(pipeline.stats.adoptedClusters).toBe(0);
     expect(
-      pipeline.match('Logging to http.requests.mapreduce is not defined')?.abstractTemplate,
+      pipeline.match('Logging to service.requests.mapreduce is not defined')?.abstractTemplate,
     ).toBe('Logging to <*> is not defined');
   });
 
   it('keeps narrowing off under its switch', async () => {
-    const line = 'Logging to http.requests.mapreduce is not defined';
+    const line = 'Logging to service.requests.mapreduce is not defined';
     const lines = Array.from({ length: 6 }, () => line);
     const pipeline = new LogParserPipeline({
       llmProvider: new FixedTemplateProvider(line),
@@ -485,7 +492,7 @@ describe('LogParserPipeline — per-cluster adoption', () => {
     // line with a different hostname masks to the same placeholder and joins the
     // Drain cluster without widening it; the narrowed template must not deny a line
     // the pipeline itself parsed.
-    const line = 'Logging to http.requests.mapreduce is not defined';
+    const line = 'Logging to service.requests.mapreduce is not defined';
     const lines = Array.from({ length: 6 }, () => line);
     const pipeline = buildPipeline(line, 0.7, true);
     pipeline.parseBatch(lines);

@@ -75,7 +75,7 @@ export interface PlaceholderType {
 const PLACEHOLDER_PATTERNS: Readonly<Record<string, string>> = {
   // ── Emitted by the default masking chain ──
   IP: String.raw`(?:\d{1,3}\.){3}\d{1,3}`,
-  BLOCK_ID: String.raw`blk_[-\d]+`,
+  BLOCK_ID: String.raw`blk_[-\d]+(?:_[-\d]+)*`,
   // The selector index of an Objective-C method signature, produced by `OBJC_BLOCK`.
   OBJC_BLOCK: String.raw`__\d+`,
   // A scheduler entity id, produced by the `COMPOSITE_ID` masking rule. Listed so a

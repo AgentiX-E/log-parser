@@ -87,6 +87,26 @@ import {
   CODE_QUOTED_PAREN_MASK,
   JAVA_CLASS_MASK,
   BRACKET_ID_MASK,
+  UPPER_HOST_SUFFIX_MASK,
+  JAR_FILE_URI_MASK,
+  BLOCK_POOL_ID_MASK,
+  RESOLVE_NAME_TAIL_MASK,
+  ROOT_LABEL_MASK,
+  CONSOLE_VALUE_MASK,
+  MEMORY_PAIR_MASK,
+  LOWER_K_BYTE_MASK,
+  LOGIN_USER_MASK,
+  INTERRUPT_LINK_MASK,
+  MOUNTED_DEVICE_MASK,
+  CFPBS_ID_MASK,
+  FENCE_ID_MASK,
+  REV_VALUE_MASK,
+  URL_INLINE_VALUE_MASK,
+  OWNER_DATA_TAP_MASK,
+  NAME_TAIL_MASK,
+  PACKAGE_USER_SUFFIX_MASK,
+  CONFIG_BOOLEAN_MASK,
+  USER_ASSIGNMENT_MASK,
 } from '../../src/masking/EnhancedMasking.js';
 import { TemplateRegex } from '../../src/templating/TemplateRegex.js';
 
@@ -116,7 +136,22 @@ describe('instruction order', () => {
       'USER',
       'USER',
       'USER',
+      'URI',
+      'COMPOSITE_ID',
+      'NUM',
+      'NUM',
+      'USER',
+      'URI',
+      'URI',
+      'HEX',
+      'HEX',
+      'URI',
+      'URI',
+      'URI',
+      'LITERAL_VALUE',
       'FIELD_VALUE',
+      'URI',
+      'URI',
       'URI',
       'URI',
       'URI',
@@ -174,8 +209,11 @@ describe('instruction order', () => {
       'URI',
       'URI',
       'URI',
+      'COMPOSITE_ID',
+      'URI',
       'HTTP_TARGET',
       'SEQUENCE',
+      'URI',
       'PATH',
       'NUM',
       'IP',
@@ -1077,6 +1115,196 @@ describe('ALPHA_DATE: a bracketed date written in words is one value', () => {
 
   it('does not claim a month and a time without a weekday', () => {
     expect(ALPHA_DATE_MASK.mask('[Dec 04 04:49:06 2005]', '<', '>')).toBe('[Dec 04 04:49:06 2005]');
+  });
+});
+
+describe('container identifiers and hostname boundaries', () => {
+  const maskOne = (
+    instruction: { mask: (text: string, prefix: string, suffix: string) => string },
+    line: string,
+  ): string => instruction.mask(line, '<', '>');
+
+  it('keeps the whole archive URI after `jar:file:` as one value', () => {
+    const line =
+      'Extract jar:file:/D:/hadoop-2.6.0-localbox/share/hadoop/yarn/hadoop-yarn-common-2.6.0-SNAPSHOT.jar!/webapps/mapreduce to C:\\Users\\msrabi\\AppData\\Local\\Temp\\Jetty_0_0_0_0_62267_mapreduce____.8n7xum\\webapp';
+    expect(mask(line)).toBe('Extract jar:file:<URI> to <URI>');
+  });
+
+  it('masks the block-pool suffix while keeping its `BP-` prefix literal', () => {
+    expect(
+      mask(
+        'DFSOutputStream ResponseProcessor exception for block BP-1347369012-10.190.173.170-1444972147527:blk_1073743512_2731',
+      ),
+    ).toBe('DFSOutputStream ResponseProcessor exception for block BP-<COMPOSITE_ID>:<BLOCK_ID>');
+  });
+
+  it('collapses an underscore-continued block id as one value', () => {
+    expect(maskOne(BLOCK_ID_MASK, 'block blk_1073743512_2731')).toBe('block <BLOCK_ID>');
+    expect(mask('received blk_1073743512_2731')).toBe('received <BLOCK_ID>');
+  });
+
+  it('keeps `MININT-` literal and masks the dotted host suffix before a slash', () => {
+    const line =
+      'Instantiated MRClientService at MININT-FNANLI5.fareast.corp.microsoft.com/10.86.169.121:62260';
+    expect(maskOne(UPPER_HOST_SUFFIX_MASK, line)).toBe(
+      'Instantiated MRClientService at MININT-<URI>/10.86.169.121:62260',
+    );
+    expect(mask(line)).toBe('Instantiated MRClientService at MININT-<URI>/<IP>:<NUM>');
+  });
+
+  it('does not let HOSTNAME stop in the middle of a hyphenated dotted key', () => {
+    expect(mask('yarn.client.max-cached-nodemanagers-proxies : 0')).toBe(
+      'yarn.client.max-cached-nodemanagers-proxies : <NUM>',
+    );
+    expect(mask('connecting to api.prod.example.com:8080')).toBe('connecting to <HOSTNAME>:<NUM>');
+  });
+
+  it('claims a `jar:file:` archive only, not an ordinary path after the scheme text', () => {
+    expect(maskOne(JAR_FILE_URI_MASK, 'Extract jar:file:/tmp/a.jar!/x to /tmp/y')).toBe(
+      'Extract jar:file:<URI> to /tmp/y',
+    );
+    expect(maskOne(BLOCK_POOL_ID_MASK, 'block BP-1-10.0.0.1-2:blk_3')).toBe(
+      'block BP-<COMPOSITE_ID>:blk_3',
+    );
+  });
+});
+
+describe('annotation conventions from the reachable wrong-line ledger', () => {
+  const maskOne = (
+    instruction: { mask: (text: string, prefix: string, suffix: string) => string },
+    line: string,
+  ): string => instruction.mask(line, '<', '>');
+
+  it('keeps dotted `http.*` configuration keys literal after `request log for`', () => {
+    expect(mask('Http request log for http.requests.mapreduce is not defined')).toBe(
+      'Http request log for http.requests.mapreduce is not defined',
+    );
+  });
+
+  it('collapses a failed name-resolution list into one value', () => {
+    expect(mask('Warning: we failed to resolve data source name dadmin2 dadmin3 dadmin4')).toBe(
+      'Warning: we failed to resolve data source name <URI>',
+    );
+    expect(mask('Warning: we failed to resolve trusted host name dadmin3 dadmin4')).toBe(
+      'Warning: we failed to resolve trusted host name <URI>',
+    );
+    expect(maskOne(RESOLVE_NAME_TAIL_MASK, 'failed to resolve data source name an1 an2')).toBe(
+      'failed to resolve data source name <URI>',
+    );
+  });
+
+  it('masks the `root` boot key before `=LABEL=/`', () => {
+    expect(mask('Kernel command line: ro root=LABEL=/ rhgb quiet')).toBe(
+      'Kernel command line: ro <URI>=LABEL=/ rhgb quiet',
+    );
+    expect(maskOne(ROOT_LABEL_MASK, 'root=LABEL=/ initrd=<URI>')).toBe(
+      '<URI>=LABEL=/ initrd=<URI>',
+    );
+  });
+
+  it('masks console device values while keeping the comma separator', () => {
+    expect(mask('console=tty0 console=ttyS0,19200')).toBe(
+      'console=<COMPOSITE_ID> console=<COMPOSITE_ID>,<NUM>',
+    );
+    expect(maskOne(CONSOLE_VALUE_MASK, 'console=ttyS0,19200')).toBe('console=<COMPOSITE_ID>,19200');
+  });
+
+  it('masks the kernel memory size pair and parenthesised `k` sizes', () => {
+    const line =
+      'Memory: 125312k/129720k available (1540k kernel code, 3860k reserved, 599k data, 144k init, 0k highmem)';
+    expect(maskOne(MEMORY_PAIR_MASK, line)).toContain('Memory: <NUM> available');
+    expect(maskOne(MEMORY_PAIR_MASK, line)).toContain('1540k kernel code');
+    expect(maskOne(LOWER_K_BYTE_MASK, line)).toContain('(<NUM> kernel code');
+    expect(mask(line)).toBe(
+      'Memory: <NUM> available (<NUM> kernel code, <NUM> reserved, <NUM> data, <NUM> init, <NUM> highmem)',
+    );
+  });
+
+  it('masks the login user before `LOGIN ON`', () => {
+    expect(maskOne(LOGIN_USER_MASK, 'ROOT LOGIN ON tty2')).toBe('<USER> LOGIN ON tty2');
+    expect(mask('ROOT LOGIN ON tty2')).toBe('<USER> LOGIN ON tty2');
+  });
+
+  it('masks the interrupt-link name and the mounted device', () => {
+    expect(maskOne(INTERRUPT_LINK_MASK, 'PCI Interrupt Link [LNKB] (IRQs 3)')).toBe(
+      'PCI Interrupt Link [<URI>] (IRQs 3)',
+    );
+    expect(mask('PCI Interrupt Link [LNKB] (IRQs 3)')).toBe(
+      'PCI Interrupt Link [<URI>] (IRQs <NUM>)',
+    );
+    expect(maskOne(MOUNTED_DEVICE_MASK, 'Mounted root (ext2 filesystem).')).toBe(
+      'Mounted <URI> (ext2 filesystem).',
+    );
+    expect(mask('Mounted root (ext2 filesystem).')).toBe('Mounted <URI> (ext2 filesystem).');
+  });
+
+  it('masks the CFPBS id, the fence id and the Rev value', () => {
+    expect(maskOne(CFPBS_ID_MASK, 'ipc-posix-shm-read-data CFPBS:186A7:')).toBe(
+      'ipc-posix-shm-read-data CFPBS:<HEX>:',
+    );
+    expect(maskOne(FENCE_ID_MASK, 'CoreAnimation: timed out fence 5fe83')).toBe(
+      'CoreAnimation: timed out fence <HEX>',
+    );
+    expect(maskOne(REV_VALUE_MASK, 'MegaRAID Model: LD 0 RAID1 139G Rev: 516A')).toBe(
+      'MegaRAID Model: LD 0 RAID1 139G Rev: <URI>',
+    );
+    expect(mask('MegaRAID Model: LD 0 RAID1 139G Rev: 516A')).toContain('Rev: <URI>');
+  });
+
+  it('masks the URL after a camelCase `URL:` label and keeps the closing bracket', () => {
+    const line =
+      '[CardDAVPlugin-ERROR] -getPrincipalInfo:[_controller supportsRequestCompressionAtURL:https://example.test/principal/] Error';
+    expect(maskOne(URL_INLINE_VALUE_MASK, line)).toBe(
+      '[CardDAVPlugin-ERROR] -getPrincipalInfo:[_controller supportsRequestCompressionAtURL:<URI>] Error',
+    );
+    expect(mask(line)).toContain('AtURL:<URI>] Error');
+  });
+
+  it('masks the profile Owner/Name fields on CCDataTap events', () => {
+    const line =
+      'CCDataTap::profileRemoved, Owner: com.apple.driver.AirPort.Brcm4360.0, Name: StateSnapshots';
+    expect(maskOne(OWNER_DATA_TAP_MASK, line)).toBe(
+      'CCDataTap::profileRemoved, Owner: <URI>, Name: StateSnapshots',
+    );
+    expect(maskOne(NAME_TAIL_MASK, line)).toBe(
+      'CCDataTap::profileRemoved, Owner: com.apple.driver.AirPort.Brcm4360.0, Name: <URI>',
+    );
+    expect(mask(line)).toBe('CCDataTap::profileRemoved, Owner: <URI>, Name: <URI>');
+  });
+
+  it('masks an Android package plus user suffix as one value', () => {
+    const line =
+      'Sending non-protected broadcast com.android.systemui.statusbar.visible.change from system 2227:com.android.systemui/u0a37 pkg com.android.systemui';
+    expect(maskOne(PACKAGE_USER_SUFFIX_MASK, line)).toContain('from system 2227:<URI> pkg');
+    expect(mask(line)).toBe(
+      'Sending non-protected broadcast <HOSTNAME> from system <NUM>:<URI> pkg <HOSTNAME>',
+    );
+  });
+
+  it('keeps the Linux probe accounts guest/test literal while masking root', () => {
+    const line = (user: string) =>
+      `authentication failure; logname= uid=0 euid=0 tty=NODEVssh ruser= rhost=211.46.224.253  user=${user}`;
+    expect(mask(line('guest'))).toBe(
+      'authentication failure; logname= uid=<NUM> euid=<NUM> tty=NODEVssh ruser= rhost=<IP>  user=guest',
+    );
+    expect(mask(line('test'))).toBe(
+      'authentication failure; logname= uid=<NUM> euid=<NUM> tty=NODEVssh ruser= rhost=<IP>  user=test',
+    );
+    expect(mask(line('root'))).toBe(
+      'authentication failure; logname= uid=<NUM> euid=<NUM> tty=NODEVssh ruser= rhost=<IP>  user=<USER>',
+    );
+    expect(maskOne(USER_ASSIGNMENT_MASK, 'user=guest')).toBe('user=guest');
+    expect(maskOne(USER_ASSIGNMENT_MASK, 'user=test')).toBe('user=test');
+    expect(maskOne(USER_ASSIGNMENT_MASK, 'user=root')).toBe('user=<USER>');
+  });
+
+  it('masks a bare boolean in `config`', () => {
+    expect(maskOne(CONFIG_BOOLEAN_MASK, 'OutputCommitter set in config null')).toBe(
+      'OutputCommitter set in config <LITERAL_VALUE>',
+    );
+    expect(mask('OutputCommitter set in config null')).toBe(
+      'OutputCommitter set in config <LITERAL_VALUE>',
+    );
   });
 });
 

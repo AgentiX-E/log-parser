@@ -409,6 +409,12 @@ describe('paired bootstrap interval table', () => {
     const mismatches = pairedBootstrapMismatches(stale, 'evaluation', report);
     expect(mismatches).toHaveLength(1);
     expect(mismatches[0]!.where).toBe('evaluation: VarParser FTA');
+    expect(mismatches[0]!.claim).toBe(
+      '| VarParser | 14 | FTA | +0.43pp | [-4.20pp, +4.27pp] | 0.8600 |',
+    );
+    expect(mismatches[0]!.measured).toBe(
+      '| VarParser | 14 | FTA | +0.43pp | [-4.14pp, +4.27pp] | 0.8600 |',
+    );
   });
 
   it('flags a missing row instead of silently skipping it', () => {

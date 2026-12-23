@@ -345,7 +345,10 @@ export function pairedBootstrapMismatches(
         measured: 'row missing',
       });
     } else if (normalizeTableRow(line) !== normalizeTableRow(expected)) {
-      mismatches.push({ where: `${where}: ${name} ${metric}`, claim: expected, measured: line });
+      // A `Mismatch` stores the document's wording in `claim` and the artefact's
+      // value in `measured`; the reporter prints them in that order, so a swapped
+      // pair turns every real drift into a message that blames the wrong side.
+      mismatches.push({ where: `${where}: ${name} ${metric}`, claim: line, measured: expected });
     }
   }
   return mismatches;

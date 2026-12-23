@@ -119,7 +119,7 @@ numbers this project compares itself to, and the reason each one is admissible:
 | LILAC                          | FSE'24  | Loghub-2k  | 92.7%     | 84.2%     | 81.0%     | LILAC Table 3          |
 | SCOPE\*                        | 2026    | Loghub-2k  | 99.0%†    | 91.7%     | 76.8%     | author README          |
 | VarParser††                    | WWW'26  | 14 corpora | 92.2%     | 92.7%     | 82.6%     | arXiv 2601.22676 Table 1 |
-| **log-parser (deterministic)** | —       | 16 corpora | **98.1%** | **99.6%** | **96.1%** | this harness, 0 tokens |
+| **log-parser (deterministic)** | —       | 16 corpora | **98.2%** | **99.7%** | **97.0%** | this harness, 0 tokens |
 
 \* SCOPE is the only reference here that discloses its own cost — 24,079.7 LLM tokens per
 2,000-line corpus, i.e. **~12,040 tokens/1k lines** — so it is the only competitor placed on the
@@ -227,9 +227,9 @@ row is the like-for-like one.
 
 ### The shared 14-corpus denominator: VarParser, and a printed average that does not reconstruct
 
-On the shared 14-corpus denominator the engine reads **GA 97.87% / PA 99.63% / FTA 96.32%**
-(the 16-corpus macro is GA 98.12% / PA 99.62% / FTA 96.13%). Against VarParser's printed averages
-(GA 92.2% / PA 92.7% / FTA 82.6%) that is +5.7pp GA, +6.9pp PA and +13.7pp FTA. VarParser is
+On the shared 14-corpus denominator the engine reads **GA 98.00% / PA 99.70% / FTA 97.32%**
+(the 16-corpus macro is GA 98.23% / PA 99.69% / FTA 97.04%). Against VarParser's printed averages
+(GA 92.2% / PA 92.7% / FTA 82.6%) that is +5.8pp GA, +7.0pp PA and +14.7pp FTA. VarParser is
 the strongest training-free LLM parser on this denominator (arXiv 2601.22676, WWW'26).
 
 The per-corpus ledger — regenerated from the deterministic artefact by `pnpm varparser-ledger` in
@@ -269,16 +269,16 @@ per-line prediction export under both protocols with the same metric implementat
 
 | Protocol | Corpora | GA | PA | FTA |
 | --- | ---: | ---: | ---: | ---: |
-| Canonical TA-Eval-Rep (exact template strings) | 14 | 97.87% | 99.63% | 96.32% |
-| Canonical TA-Eval-Rep (exact template strings) | 16 | 98.12% | 99.62% | 96.13% |
-| VarParser-protocol canonicalisation (`process_template`, both columns) | 14 | 98.04% | 99.71% | 97.14% |
-| VarParser-protocol canonicalisation (`process_template`, both columns) | 16 | 98.27% | 99.72% | 97.17% |
+| Canonical TA-Eval-Rep (exact template strings) | 14 | 98.00% | 99.70% | 97.32% |
+| Canonical TA-Eval-Rep (exact template strings) | 16 | 98.23% | 99.69% | 97.04% |
+| VarParser-protocol canonicalisation (`process_template`, both columns) | 14 | 98.18% | 99.76% | 97.87% |
+| VarParser-protocol canonicalisation (`process_template`, both columns) | 16 | 98.40% | 99.77% | 97.80% |
 | VarParser Table 1 (published, 14 corpora) | 14 | 92.20% | 92.70% | 82.60% |
 
 Under the protocol that produced the strongest training-free competitor's own table, the engine
 leads all three metrics on the shared 14 corpora and wins 13 of 14 corpora on FTA (tying the
-remaining one). Canonicalisation lifts both sides (engine FTA 96.32% → 97.14%, PA 99.63% →
-99.71%); the only remaining PA gap is 0.10pp (HPC). The canonical rows remain the
+remaining one). Canonicalisation lifts both sides (engine FTA 97.32% → 97.87%, PA 99.70% →
+99.76%); the only remaining PA gap is 0.10pp (HPC). The canonical rows remain the
 primary published claim; the parity rows explain the cross-paper gap instead of hiding it. The
 artefact is regenerated in CI and the table is checked again by `verify:numbers`.
 
@@ -309,10 +309,10 @@ corpus are not independent draws.
 
 | Comparison | Corpora | Metric | Observed | 95% CI | p (exact sign-flip) |
 | --- | ---: | --- | ---: | --- | ---: |
-| VarParser | 14 | FTA | +13.82pp | [+8.90pp, +19.01pp] | 0.0002 |
-| VarParser | 14 | PA | +6.93pp | [+1.79pp, +13.07pp] | 0.0078 |
-| SCOPE | 16 | FTA | +19.31pp | [+13.62pp, +24.73pp] | 0.0002 |
-| SCOPE | 16 | PA | +7.88pp | [+3.04pp, +13.54pp] | 0.0002 |
+| VarParser | 14 | FTA | +14.81pp | [+9.36pp, +20.62pp] | 0.0002 |
+| VarParser | 14 | PA | +7.00pp | [+1.76pp, +13.38pp] | 0.0078 |
+| SCOPE | 16 | FTA | +20.22pp | [+14.34pp, +25.85pp] | 0.0002 |
+| SCOPE | 16 | PA | +7.95pp | [+3.10pp, +13.68pp] | 0.0002 |
 
 All four margins have percentile intervals that exclude zero and exact sign-flip p-values
 ≤ 0.008, so the engine's lead over both training-free competitors is statistically separable on
@@ -961,11 +961,11 @@ actionable rather than descriptive:
 
 | Kind         | Wrong lines at 63.3% PA |   Now | Reading                                                       |
 | ------------ | ----------------------: | ----: | ------------------------------------------------------------- |
-| `shape`      |                   3,180 |    19 | the value spans several whitespace tokens; no threshold helps |
-| `over-mask`  |                   5,300 |    14 | a literal the event keeps was replaced by a wildcard          |
-| `literal`    |                   2,216 |    71 | two aligned literals disagree                                 |
-| `under-mask` |                   1,043 |    18 | a value was kept as a literal                                 |
-| **total**    |                  11,739 |   122 | out of 32,000 scored lines                                    |
+| `shape`      |                   3,180 |    17 | the value spans several whitespace tokens; no threshold helps |
+| `over-mask`  |                   5,300 |    13 | a literal the event keeps was replaced by a wildcard          |
+| `literal`    |                   2,216 |    58 | two aligned literals disagree                                 |
+| `under-mask` |                   1,043 |    10 | a value was kept as a literal                                 |
+| **total**    |                  11,739 |    98 | out of 32,000 scored lines                                    |
 
 One behaviour used to sit outside this taxonomy and no longer does: `match()` returned `null`
 for 33 of 32,000 lines the batch had just parsed (31 Android, 2 Linux). Both defects were in
@@ -1205,14 +1205,14 @@ one line at a time, rather than a missing collapse stage.
 _which of these could another reading win_, and _which of these no reading can win_.
 
 A wrong line is **reachable** when its oracle template can be laid over the line's own tokens with one
-wildcard per token. On this release that is **101 of 122 wrong lines (82.8%)** — an upper bound on
-what one more masking rule could recover. The other 21 are outside the class (18 of the 19 `shape`
+wildcard per token. On this release that is **79 of 98 wrong lines (80.6%)** — an upper bound on
+what one more masking rule could recover. The other 19 are outside the class (16 of the 17 `shape`
 lines plus three literal annotation-invented exceptions), and the reason is not one thing:
 
 | Mechanism                          | Lines | Example                                                                                     |
 | ---------------------------------- | ----: | ------------------------------------------------------------------------------------------- |
 | several wildcards inside one token |     6 | `at <*>:<*>:<*>` for `at Fri Jun 17 07:07:00 2005` — a date and a time written as one token |
-| one wildcard over several tokens   |    13 | `lifetime <*>` for `lifetime 00:01`, `<*> <*>,` for `bytes sent,`                           |
+| one wildcard over several tokens   |    11 | `lifetime <*>` for `lifetime 00:01`, `<*> <*>,` for `bytes sent,`                           |
 | an annotation that invents tokens  | **0** | none in the sixteen corpora                                                                 |
 
 The first two are the two directions of the same disagreement, and neither is a defect: the annotation
@@ -1787,28 +1787,28 @@ with one wildcard per token, and the rest need an annotation that no member line
 
 | Corpus       |     Wrong | Reachable |     PA |    FTA |
 | ------------ | --------: | --------: | -----: | -----: |
-| Mac          |        38 |        32 |  98.1% |  89.7% |
-| Linux        |        27 |        25 |  98.7% |  93.2% |
-| Android      |        16 |        15 |  99.2% |  91.5% |
-| Thunderbird  |        16 |        12 |  99.2% |  90.3% |
-| Hadoop       |        10 |        10 |  99.5% |  91.2% |
+| Mac          |        32 |        26 |  98.4% |  91.3% |
+| Linux        |        24 |        22 |  98.8% |  95.7% |
+| Android      |        14 |        13 |  99.3% |  92.1% |
+| Thunderbird  |        10 |         8 |  99.5% |  94.0% |
+| Hadoop       |         3 |         3 |  99.9% |  97.4% |
 | HPC          |         8 |         2 |  99.6% |  91.7% |
 | BGL          |         4 |         2 |  99.8% |  96.7% |
 | Spark        |         2 |         2 |  99.9% |  95.8% |
 | Windows      |         1 |         1 | 100.0% |  98.0% |
 | HDFS, OpenStack, Zookeeper, Apache, OpenSSH, HealthApp, Proxifier | 0 | 0 | 100.0% | 100.0% |
-| **All**      | **122** | **101** |        |        |
+| **All**      | **98** | **79** |        |        |
 
-**101 of 122 wrong lines (82.8%) are reachable**, and the split between the two error taxonomies
+**79 of 98 wrong lines (80.6%) are reachable**, and the split between the two error taxonomies
 is exact rather than approximate — the cross-tab is printed by the tool itself
 (`benchmark/results/reachability.md`), so it cannot drift from the score:
 
 | Kind         | Wrong | Reachable | Where the rest goes                                                                    |
 | ------------ | ----: | --------: | -------------------------------------------------------------------------------------- |
-| `shape`      |    19 |     **1** | the annotation drops text no member line has, or writes a field narrower than the line |
-| `over-mask`  |    14 |    **14** | a name the annotation keeps that masking replaced                                      |
-| `under-mask` |    18 |    **18** | a literal masking kept that the annotation replaced                                    |
-| `literal`    |    71 |    **68** | the same number of tokens, a different literal frame                                   |
+| `shape`      |    17 |     **1** | the annotation drops text no member line has, or writes a field narrower than the line |
+| `over-mask`  |    13 |    **13** | a name the annotation keeps that masking replaced                                      |
+| `under-mask` |    10 |    **10** | a literal masking kept that the annotation replaced                                    |
+| `literal`    |    58 |    **55** | the same number of tokens, a different literal frame                                   |
 
 The second table is the same tool at the current commit; the first is history. At `8d45a6e` the same
 ledger read 1,590 of 3,571, and the 173 lines the closer fixed are exactly the drop in `literal`
