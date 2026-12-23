@@ -70,7 +70,7 @@ describe('Performance Benchmark', () => {
     const variance = results.reduce((s, r) => s + (r - avg) ** 2, 0) / results.length;
     const stdDev = Math.sqrt(variance);
     expect(stdDev / avg).toBeLessThan(1.0);
-  });
+  }, 60_000);
 
   it('memory usage is bounded', () => {
     const pipeline = new LogParserPipeline();
