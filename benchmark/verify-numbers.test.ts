@@ -9,6 +9,7 @@ import {
   fullScaleTotals,
   firstDifferingLine,
   headlineClaims,
+  officialRecomputeClaims,
   pairedBootstrapMismatches,
   perCorpusClaims,
   referenceRowClaims,
@@ -151,6 +152,44 @@ describe('delta', () => {
     expect(
       deltaClaim('at equal cost, by **+38.4pp of macro FTA**.', 'r', ENGINE, undefined),
     ).toEqual([]);
+  });
+});
+
+describe('official recompute paragraph', () => {
+  const rows = VARPARSER_PER_CORPUS_2K.map((r) => ({
+    dataset: r.dataset,
+    ga: 0.98,
+    pa: 0.997,
+    fta: 0.974,
+  }));
+  const md =
+    'the macro averages are identical: 16-corpus **GA 96.36% / PA 89.90% / FTA 81.29%** and shared\n' +
+    '14-corpus **GA 98.00% / PA 99.70% / FTA 97.30%**.';
+
+  it('reads both denominators from the official-recompute paragraph', () => {
+    const claims = officialRecomputeClaims(md, 'evaluation', ENGINE, rows);
+    expect(claims).toHaveLength(6);
+    expect(claims.map((claim) => claim.where)).toEqual([
+      'evaluation: official recompute 16-corpus GA',
+      'evaluation: official recompute 16-corpus PA',
+      'evaluation: official recompute 16-corpus FTA',
+      'evaluation: official recompute 14-corpus GA',
+      'evaluation: official recompute 14-corpus PA',
+      'evaluation: official recompute 14-corpus FTA',
+    ]);
+    expect(compareClaims(claims).map((m) => m.where)).toEqual([
+      'evaluation: official recompute 14-corpus FTA',
+    ]);
+  });
+
+  it('returns no claims when the paragraph is absent', () => {
+    expect(officialRecomputeClaims('no paragraph here', 'evaluation', ENGINE, rows)).toEqual([]);
+  });
+
+  it('throws when one of the fourteen shared corpora is missing', () => {
+    expect(() => officialRecomputeClaims(md, 'evaluation', ENGINE, rows.slice(0, 13))).toThrow(
+      /expected 14 shared corpora/,
+    );
   });
 });
 

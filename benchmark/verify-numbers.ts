@@ -277,6 +277,59 @@ export function sharedDenominatorClaims(
   ];
 }
 
+/**
+ * The official-recompute paragraph: `the macro averages are identical: 16-corpus
+ * **GA 96.36% / PA 89.90% / FTA 81.29%** and shared 14-corpus **GA 98.00% / PA
+ * 99.70% / FTA 97.30%**`.
+ *
+ * The paragraph reports what an independent implementation scored, and that
+ * implementation agrees with this one to floating-point noise. Checking the
+ * sentence against the engine's own macro therefore catches the drift that made
+ * it stale: a run that moves the metrics and forgets this paragraph.
+ */
+export function officialRecomputeClaims(
+  markdown: string,
+  where: string,
+  engine: ScoredSystem,
+  rows: readonly SharedDenominatorRow[],
+): Claim[] {
+  const match =
+    /the macro averages are identical: 16-corpus \*\*GA ([\d.]+)% \/ PA ([\d.]+)% \/ FTA ([\d.]+)%\*\* and shared\s+14-corpus \*\*GA ([\d.]+)% \/ PA ([\d.]+)% \/ FTA ([\d.]+)%\*\*/.exec(
+      markdown,
+    );
+  if (match === null) return [];
+  const names = new Set(VARPARSER_PER_CORPUS_2K.map((row) => row.dataset));
+  const shared = rows.filter((row) => names.has(row.dataset));
+  if (shared.length !== names.size) {
+    throw new Error(`expected ${names.size} shared corpora, got ${shared.length}`);
+  }
+  const mean = (metric: 'ga' | 'pa' | 'fta'): number =>
+    shared.reduce((sum, row) => sum + row[metric], 0) / shared.length;
+  const sixteen: Array<['ga' | 'pa' | 'fta', number]> = [
+    ['ga', engine.macro.ga],
+    ['pa', engine.macro.pa],
+    ['fta', engine.macro.fta],
+  ];
+  const claims: Claim[] = [];
+  sixteen.forEach(([metric, measured], index) => {
+    claims.push({
+      where: `${where}: official recompute 16-corpus ${metric.toUpperCase()}`,
+      claim: ratio(group(match, index + 1)),
+      measured,
+      places: 2,
+    });
+  });
+  sixteen.forEach(([metric], index) => {
+    claims.push({
+      where: `${where}: official recompute 14-corpus ${metric.toUpperCase()}`,
+      claim: ratio(group(match, index + 4)),
+      measured: mean(metric),
+      places: 2,
+    });
+  });
+  return claims;
+}
+
 /** The interval the paired-bootstrap artefact writes for one metric. */
 export interface PairedBootstrapInterval {
   readonly observed: number;
@@ -684,6 +737,7 @@ async function main(): Promise<void> {
     ...tableRowClaims(readme, readmePath, engine),
     ...referenceRowClaims(evaluation, evaluationPath, engine),
     ...sharedDenominatorClaims(evaluation, evaluationPath, sharedRows),
+    ...officialRecomputeClaims(evaluation, evaluationPath, engine, sharedRows),
     ...perCorpusClaims(benchmarkSection, `${readmePath} §deterministic`, engine, baseline),
     ...deltaClaim(benchmarkSection, `${readmePath} §deterministic`, engine, baseline),
   ];

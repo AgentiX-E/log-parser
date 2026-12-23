@@ -64,24 +64,24 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 
 ## Documentation
 
-| Guide                                                                      | Contents                                                           |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| [Quickstart](./docs/quickstart.md)                                         | install, first parse, adding a model, CLI, browser                 |
-| [Concepts](./docs/concepts.md)                                             | templates, grouping vs parsing, misses, match tiers, cost model    |
-| [Configuration](./docs/configuration.md)                                   | every option with its default and what it costs                    |
-| [LLM integration](./docs/llm-integration.md)                               | provider contract, batching, adoption gates, weak vs strong models |
-| [Classification and aggregation](./docs/classification-and-aggregation.md) | severity, categories, windowing, anomaly hooks                     |
-| [Serving and scripting](./docs/server-and-cli.md)                          | HTTP endpoints, Prometheus scrape, CLI flags, which one to use     |
-| [Evaluation](./docs/evaluation.md)                                         | metric definitions, corpora, ablation, cost arithmetic             |
-| [Integration contracts](./docs/integration-contracts.md)                   | statefulness, deterministic output, novelty hooks, adapters        |
-| [Architecture](./docs/architecture.md)                                     | how the planes fit together, invariants, extension points          |
-| [Any repeated line](./docs/generic-text.md)                                | mining non-log text: records, stack frames, request lines, chains  |
-| [Glossary](./docs/glossary.md)                                             | the vocabulary                                                     |
-| [`examples/end-to-end.mjs`](./examples/end-to-end.mjs)                     | parse → classify → aggregate in one runnable file, asserted in CI  |
-| [`examples/generic-text.mjs`](./examples/generic-text.mjs)                 | four text corpora and a custom chain, asserted in CI               |
-| [`examples/aggregation.mjs`](./examples/aggregation.mjs)                   | silent windows, drops, numeric scales, rollups, asserted in CI     |
-| [`examples/persistence.mjs`](./examples/persistence.mjs)                   | snapshot resume with a provider and with a string, asserted in CI  |
-| [`examples/custom-provider.mjs`](./examples/custom-provider.mjs)           | a user-written LLM and embedding provider through DI, asserted in CI |
+| Guide                                                                      | Contents                                                                      |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [Quickstart](./docs/quickstart.md)                                         | install, first parse, adding a model, CLI, browser                            |
+| [Concepts](./docs/concepts.md)                                             | templates, grouping vs parsing, misses, match tiers, cost model               |
+| [Configuration](./docs/configuration.md)                                   | every option with its default and what it costs                               |
+| [LLM integration](./docs/llm-integration.md)                               | provider contract, batching, adoption gates, weak vs strong models            |
+| [Classification and aggregation](./docs/classification-and-aggregation.md) | severity, categories, windowing, anomaly hooks                                |
+| [Serving and scripting](./docs/server-and-cli.md)                          | HTTP endpoints, Prometheus scrape, CLI flags, which one to use                |
+| [Evaluation](./docs/evaluation.md)                                         | metric definitions, corpora, ablation, cost arithmetic                        |
+| [Integration contracts](./docs/integration-contracts.md)                   | statefulness, deterministic output, novelty hooks, adapters                   |
+| [Architecture](./docs/architecture.md)                                     | how the planes fit together, invariants, extension points                     |
+| [Any repeated line](./docs/generic-text.md)                                | mining non-log text: records, stack frames, request lines, chains             |
+| [Glossary](./docs/glossary.md)                                             | the vocabulary                                                                |
+| [`examples/end-to-end.mjs`](./examples/end-to-end.mjs)                     | parse → classify → aggregate in one runnable file, asserted in CI             |
+| [`examples/generic-text.mjs`](./examples/generic-text.mjs)                 | four text corpora and a custom chain, asserted in CI                          |
+| [`examples/aggregation.mjs`](./examples/aggregation.mjs)                   | silent windows, drops, numeric scales, rollups, asserted in CI                |
+| [`examples/persistence.mjs`](./examples/persistence.mjs)                   | snapshot resume with a provider and with a string, asserted in CI             |
+| [`examples/custom-provider.mjs`](./examples/custom-provider.mjs)           | a user-written LLM and embedding provider through DI, asserted in CI          |
 | [`examples/streaming.mjs`](./examples/streaming.mjs)                       | bounded batched streaming, session replay and snapshot resume, asserted in CI |
 
 ## Packages
@@ -272,10 +272,10 @@ Switch: `eventSeparation.wordVocabulary`; ablation system `engine-no-word-vocabu
 
 ### Where the remaining gap is
 
-| Gap            |                              Size | Cause                                                                                                                                                                                                                                            |
-| -------------- | --------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Grouping (GA)  | **+5.3pp ahead** of LILAC (92.7%) | on the shared 14-corpus denominator (engine GA 98.00%): nine corpora at 100.0%, eleven at or above 99.0% and twelve at or above 96.0%; the ones below are Linux (81.40%) and Mac (91.15%) |
-| Parsing (PA)   | **+15.5pp ahead** of LILAC (84.2%) | on the same 14 corpora (engine PA 99.70%); the residual deficits are small per-corpus families: Mac (98.40%), Linux (98.80%), Thunderbird (99.50%), Hadoop (99.90%) |
+| Gap            |                               Size | Cause                                                                                                                                                                                                                         |
+| -------------- | ---------------------------------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Grouping (GA)  |  **+5.3pp ahead** of LILAC (92.7%) | on the shared 14-corpus denominator (engine GA 98.00%): nine corpora at 100.0%, eleven at or above 99.0% and twelve at or above 96.0%; the ones below are Linux (81.40%) and Mac (91.15%)                                     |
+| Parsing (PA)   | **+15.5pp ahead** of LILAC (84.2%) | on the same 14 corpora (engine PA 99.70%); the residual deficits are small per-corpus families: Mac (98.40%), Linux (98.80%), Thunderbird (99.50%), Hadoop (99.90%)                                                           |
 | Template (FTA) | **+16.3pp ahead** of LILAC (81.0%) | on the same 14 corpora (engine FTA 97.32%); a template is credited only when **every** line of its group is exact, so the remaining single-line families dominate (Mac 91.30%, Thunderbird 94.00%, Hadoop 97.40%, HPC 91.70%) |
 
 The same 14-corpus denominator is the one the LLM-parser papers report. Against **VarParser**
@@ -399,18 +399,22 @@ within noise of the chat model at 4.2× the tokens. The template-review stage wa
 full ablation showed it added 0.12pp FTA inside the noise band while costing 4,022 tokens per 1k
 lines (**42.6% of the tokens**); removing it kept the score and cut cost by 30%.
 
+The deterministic engine has since converged (commit `0a89822`, doc 113 of `log-parser-docs`) to
+**98.23% GA / 99.69% PA / 97.04% FTA**; the hybrid stage has not yet been re-measured on that
+engine, so the table above stays the frozen m26 readback.
+
 > Provider-agnostic. Any OpenAI-compatible endpoint works via
 > `LOG_PARSER_BENCH_LLM_URL` + `LOG_PARSER_BENCH_LLM_MODEL` + `LOG_PARSER_BENCH_LLM_API_KEY`.
 
 ## Current Status
 
-| Metric        | Value                                     |
-| ------------- | ----------------------------------------- |
-| Coverage gate | 95% on all four dimensions, every package |
+| Metric        | Value                                                       |
+| ------------- | ----------------------------------------------------------- |
+| Coverage gate | 95% on all four dimensions, every package                   |
 | 4/7 packages  | 100% coverage all 4 dimensions (browser, cli, node, webllm) |
-| Core tests    | 1,858 passing, 19 skipped                 |
-| TypeScript    | strict mode, zero `@ts-nocheck` in core   |
-| Node.js/ESM   | Node ≥22, ESM-only                        |
+| Core tests    | 1,858 passing, 19 skipped                                   |
+| TypeScript    | strict mode, zero `@ts-nocheck` in core                     |
+| Node.js/ESM   | Node ≥22, ESM-only                                          |
 
 ## Development
 
