@@ -85,6 +85,19 @@ export function publishedRq2Sentence(report: OfficialDrainReport): string | null
   );
 }
 
+/** Split a pipe-separated table row into trimmed cells. */
+function cellsOf(line: string): string[] {
+  return line
+    .trim()
+    .split('|')
+    .map((cell) => cell.trim());
+}
+
+/** Collapse padding around pipe-separated cells so aligned and compact table rows compare equal. */
+function normalizeRow(line: string): string {
+  return cellsOf(line).join('|');
+}
+
 /** Compare the two published rerun rows and the RQ2 comparison sentence with the artefact. */
 export function officialDrainMismatches(
   markdown: string,
@@ -99,10 +112,10 @@ export function officialDrainMismatches(
   const lines = markdown.split('\n');
   for (const [corpora, metrics] of rows) {
     const expected = officialDrainRow(report.official.commit, corpora, metrics);
-    const line = lines.find(
-      (candidate) =>
-        candidate.startsWith('| Official Python Drain (') && candidate.includes(`| ${corpora} |`),
-    );
+    const line = lines.find((candidate) => {
+      const cells = cellsOf(candidate);
+      return cells[1]?.startsWith('Official Python Drain (') === true && cells[2] === `${corpora}`;
+    });
     const label = `${corpora}-corpus macro`;
     if (line === undefined) {
       mismatches.push({
@@ -110,11 +123,11 @@ export function officialDrainMismatches(
         claim: expected,
         measured: 'row missing',
       });
-    } else if (line.trimEnd() !== expected) {
+    } else if (normalizeRow(line) !== normalizeRow(expected)) {
       mismatches.push({
         where: `${where}: official Drain ${label}`,
-        claim: expected,
-        measured: line.trimEnd(),
+        claim: line.trimEnd(),
+        measured: expected,
       });
     }
   }

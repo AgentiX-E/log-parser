@@ -58,8 +58,16 @@ describe('officialDrainMismatches', () => {
     const mismatches = officialDrainMismatches(markdown, 'docs/evaluation.md', report);
     expect(mismatches).toHaveLength(1);
     expect(mismatches[0]?.where).toContain('14-corpus macro');
-    expect(mismatches[0]?.claim).toContain('31.13%');
-    expect(mismatches[0]?.measured).toContain('31.14%');
+    expect(mismatches[0]?.claim).toContain('31.14%');
+    expect(mismatches[0]?.measured).toContain('31.13%');
+  });
+
+  it('accepts aligned table cells whose padding differs from the canonical row', () => {
+    const padded = [
+      '| Official Python Drain (`ac4aad2`) |      14 | 85.31% | 31.13% | 27.95% |',
+      '| Official Python Drain (`ac4aad2`) |      16 | 86.57% | 32.66% | 31.12% |',
+    ];
+    expect(officialDrainMismatches(documentWith(padded), 'docs/evaluation.md', report)).toEqual([]);
   });
 
   it('reports a missing row instead of silently skipping the check', () => {
