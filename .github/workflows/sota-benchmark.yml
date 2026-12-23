@@ -461,5 +461,24 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
+      # deploy-pages resolves the artifact by name through the run's artifact API; on
+      # run 51363289672 it ran one second after upload completed and failed with
+      # "No artifacts named github-pages were found", while the artifact was already
+      # listed. Poll until the artifact is visible so deployment does not race the
+      # listing, and fail with a clear error if it never appears.
+      - name: Wait for the pages artifact to become visible
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in $(seq 1 12); do
+            if gh api "/repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?per_page=100" \
+              --jq '.artifacts[] | select(.name == "github-pages") | .id' | grep -q .; then
+              echo "github-pages artifact visible after $attempt check(s)"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::github-pages artifact did not become visible within 60 s"
+          exit 1
       - id: deploy
         uses: actions/deploy-pages@v5
