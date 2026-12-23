@@ -565,4 +565,63 @@ describe('LogParserPipeline', () => {
       expect(pipeline.llm).toBe(llm);
     });
   });
+
+  describe('createSession', () => {
+    const LINES = ['User alice logged in from 10.0.0.1', 'User bob logged in from 10.0.0.2'];
+
+    it('documents statefulness: one instance answers the same lines differently after learning', () => {
+      const pipeline = new LogParserPipeline();
+      const first = LINES.map((line) => pipeline.parse(line));
+      const second = LINES.map((line) => pipeline.parse(line));
+      expect(first.map((result) => result.source)).toEqual(['drain-loose', 'drain-strict']);
+      expect(second.map((result) => result.source)).toEqual(['drain-strict', 'drain-strict']);
+      expect(first[0]!.template).not.toBe(second[0]!.template);
+    });
+
+    it('starts an independent session with no learned state', () => {
+      const pipeline = new LogParserPipeline();
+      pipeline.parseBatch(LINES);
+      expect(pipeline.stats.templateCount).toBeGreaterThan(0);
+      expect(pipeline.stats.totalProcessed).toBe(2);
+
+      const session = pipeline.createSession();
+      expect(session.stats.templateCount).toBe(0);
+      expect(session.stats.totalProcessed).toBe(0);
+
+      const fresh = new LogParserPipeline();
+      const [expected] = fresh.parseBatch(LINES);
+      const [actual] = session.parseBatch(LINES);
+      expect(actual).toEqual(expected);
+      expect(session.stats.templateCount).toBe(pipeline.stats.templateCount);
+    });
+
+    it('leaves the original pipeline and other sessions untouched', () => {
+      const pipeline = new LogParserPipeline();
+      const original = pipeline.parse(LINES[0]!);
+      const first = pipeline.createSession();
+      const second = pipeline.createSession();
+
+      first.parse('ERROR disk full on /dev/sda1');
+      second.parse('WARN retry 3 for job 17');
+
+      expect(first.stats.templateCount).toBe(1);
+      expect(second.stats.templateCount).toBe(1);
+      expect(pipeline.stats.templateCount).toBe(1);
+      expect(pipeline.stats.totalProcessed).toBe(1);
+      expect(pipeline.parse(LINES[0]!).templateId).toBe(original.templateId);
+    });
+
+    it('keeps configuration at construction, including injected collaborators', () => {
+      const llm = createMockLLMProvider();
+      const config: import('../../src/pipeline/LogParserPipeline.js').LogParserPipelineConfig = {
+        llmProvider: llm,
+      };
+      const pipeline = new LogParserPipeline(config);
+      delete (config as { llmProvider?: ILLMProvider }).llmProvider;
+
+      const session = pipeline.createSession();
+      expect(session.llm).toBe(llm);
+      expect(session).not.toBe(pipeline);
+    });
+  });
 });

@@ -123,4 +123,24 @@ describe('documentation examples match the shipped API', () => {
     );
     expect(classification).toContain(`confidence: ${category.confidence}`);
   });
+
+  it('documents integration contracts with the shipped session API', () => {
+    const body = read('docs/integration-contracts.md');
+    expect(body).toContain('createSession()');
+    expect(body).toContain('NodeStreamAdapter.fromFile');
+    expect(body).toContain('NoveltyDetector');
+    expect(body).toContain('pnpm benchmark');
+
+    const pipeline = new LogParserPipeline();
+    const first = pipeline.parse('User alice logged in from 10.0.0.1');
+    const second = pipeline.parse('User bob logged in from 10.0.0.2');
+    const again = pipeline.parse('User alice logged in from 10.0.0.1');
+    expect(body).toContain(`'${first.template}' '${first.source}'`);
+    expect(body).toContain(`'${second.template}' '${second.source}'`);
+    expect(body).toContain(`'${again.template}' '${again.source}'`);
+    expect(pipeline.createSession().stats.templateCount).toBe(0);
+
+    expect(read('README.md')).toContain('docs/integration-contracts.md');
+    expect(read('docs/README.md')).toContain('integration-contracts.md');
+  });
 });

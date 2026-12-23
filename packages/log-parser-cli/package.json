@@ -29,7 +29,7 @@
   "dependencies": {
     "@agentix-e/log-parser-core": "workspace:*",
     "@agentix-e/log-parser-node": "workspace:^",
-    "commander": "^13.0.0"
+    "commander": "^14.0.3"
   },
   "publishConfig": {
     "access": "public"

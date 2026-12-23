@@ -165,7 +165,7 @@ jobs:
       # time and never vendored). Per-corpus and macro numbers must agree within
       # 1e-6 or the run fails, so two independent implementations stand behind the
       # numbers a reviewer will re-check.
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
       - name: Install official evaluator dependencies

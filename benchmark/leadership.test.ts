@@ -95,14 +95,23 @@ describe('replication target boundary (training-free is the target set)', () => 
     }
   });
 
-  it('records SemanticLog, a fine-tuned parser that leads us on FTA', () => {
+  it('records SemanticLog as a supervised reference now behind the engine', () => {
     // TSE'26, LLaMA2-7B with token-classification fine-tuning: LogHub-2.0
-    // FTA 84.4 vs our 81.76 — a real 2.6pp lead, but only with training.
+    // FTA 84.4 vs the engine's current 96.09 (16-corpus) / 96.32 (shared 14).
     const semantic = SOTA_LEADERS.find((leader) => leader.name === 'SemanticLog');
     expect(semantic).toBeDefined();
     expect(semantic!.trainingRequired).toBe(true);
     expect(semantic!.note).toContain('84.4');
+    expect(semantic!.note).toContain('96.09');
     expect(semantic!.primaryUrl).toMatch(/^https:\/\//);
+  });
+
+  it('records LibreLog (TOSEM 2026) as a training-free replication reference', () => {
+    const libre = SOTA_LEADERS.find((leader) => leader.name === 'LibreLog');
+    expect(libre).toBeDefined();
+    expect(libre!.trainingRequired).toBe(false);
+    expect(libre!.note).toContain('65.1');
+    expect(libre!.primaryUrl).toMatch(/^https:\/\//);
   });
 
   it('keeps training-based parsers out of the replication target set', () => {

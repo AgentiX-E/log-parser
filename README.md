@@ -73,6 +73,7 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 | [Classification and aggregation](./docs/classification-and-aggregation.md) | severity, categories, windowing, anomaly hooks                     |
 | [Serving and scripting](./docs/server-and-cli.md)                          | HTTP endpoints, Prometheus scrape, CLI flags, which one to use     |
 | [Evaluation](./docs/evaluation.md)                                         | metric definitions, corpora, ablation, cost arithmetic             |
+| [Integration contracts](./docs/integration-contracts.md)                   | statefulness, deterministic output, novelty hooks, adapters        |
 | [Architecture](./docs/architecture.md)                                     | how the planes fit together, invariants, extension points          |
 | [Any repeated line](./docs/generic-text.md)                                | mining non-log text: records, stack frames, request lines, chains  |
 | [Glossary](./docs/glossary.md)                                             | the vocabulary                                                     |
@@ -81,6 +82,7 @@ Raw Log → [Preprocessor] → [Data Plane: drain-ts] → [Control Plane: LLM] �
 | [`examples/aggregation.mjs`](./examples/aggregation.mjs)                   | silent windows, drops, numeric scales, rollups, asserted in CI     |
 | [`examples/persistence.mjs`](./examples/persistence.mjs)                   | snapshot resume with a provider and with a string, asserted in CI  |
 | [`examples/custom-provider.mjs`](./examples/custom-provider.mjs)           | a user-written LLM and embedding provider through DI, asserted in CI |
+| [`examples/streaming.mjs`](./examples/streaming.mjs)                       | bounded batched streaming, session replay and snapshot resume, asserted in CI |
 
 ## Packages
 

@@ -286,9 +286,23 @@ export const SOTA_LEADERS: readonly SotaLeader[] = [
     note:
       "TSE'26 semantic parser (Fudan/Alibaba/Tongji). Fine-tunes LLaMA2-7B: removes the causal mask and recasts " +
       'parsing as token classification, with multi-head cross-attention sub-word perception and a prefix-tree cache. ' +
-      'On LogHub-2.0 it reports GA 93.3 / PA 93.6 / FTA 84.4 / SPA 83.2 — its FTA leads our 81.76 by 2.6pp, but it ' +
-      'needs supervised fine-tuning with closed weights and a different semantic-annotation metric, so it is a ' +
+      'On LogHub-2.0 it reports GA 93.3 / PA 93.6 / FTA 84.4 / SPA 83.2; the current engine reads FTA 96.09 on the ' +
+      '16-corpus 2k macro and 96.32 on the shared 14, about +11.9pp ahead of this reference. It still needs ' +
+      'supervised fine-tuning with closed weights and a different semantic-annotation metric, so it remains a ' +
       'SOTA reference, not a training-free replication target and not a plotted point.',
+  },
+  {
+    name: 'LibreLog',
+    primaryUrl: 'https://dl.acm.org/doi/10.1145/3796239',
+    leaderboardUrl: 'https://dl.acm.org/doi/10.1145/3796239',
+    comparableToOur2k: false,
+    trainingRequired: false,
+    note:
+      "TOSEM'26 unsupervised LLM parser using open-weight LLaMA3-8B with fixed-depth grouping, similarity RAG, " +
+      'self-reflection and a template memory (RQ6: a larger reflection model lifts PA 85.4 → 86.3 and FTA 65.1 → 68.3). ' +
+      'Its headline numbers are full-scale LogHub-2.0 macros (GA 87.2 / PA 85.4 / FGA 82.3 / FTA 65.1), not the 2,000-line ' +
+      'slices this harness scores, and token cost is reported only as wall-clock runtime (5.94 h), so it is recorded ' +
+      'as a training-free replication reference rather than a plotted point.',
   },
 ];
 

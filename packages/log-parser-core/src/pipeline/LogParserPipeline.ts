@@ -553,6 +553,9 @@ export class LogParserPipeline {
   private nextLogId = 0;
 
   constructor(pipelineConfig: LogParserPipelineConfig = {}) {
+    // Shallow copy so later mutations of the caller's top-level object cannot change
+    // what `createSession()` rebuilds; nested values are consumed read-only.
+    this.sessionConfig = { ...pipelineConfig };
     this.llmProvider = pipelineConfig.llmProvider ?? pipelineConfig.localLlmProvider ?? undefined;
     this.reflectionLlmProvider = pipelineConfig.reflectionLlmProvider;
     this.embeddingProvider = pipelineConfig.embeddingProvider;
@@ -634,9 +637,32 @@ export class LogParserPipeline {
     }
   }
 
+  /** Configuration captured at construction so {@link createSession} can rebuild it. */
+  private readonly sessionConfig: LogParserPipelineConfig;
+
   /** Parse a single log message. Synchronous for single-threaded use. */
   parse(logMessage: string): LogParseResult {
     return this.specialize(this.parseSync(logMessage), logMessage);
+  }
+
+  /**
+   * Create an independent pipeline with the same configuration and no learned state.
+   *
+   * A pipeline is stateful by design: templates, cluster evidence and statistics
+   * learned from earlier lines decide how later lines are answered, and `source`
+   * can move from `drain-loose` to `drain-strict` as the model learns. That makes
+   * one long-lived instance cheap for a single stream, and it also means two
+   * independent streams (requests, tenants, replays) sharing an instance observe
+   * each other's history.
+   *
+   * The returned pipeline shares only configuration and injected collaborators
+   * (provider, tokenizer, adapter, persistence): it starts with an empty registry,
+   * empty evidence maps, zero counters and no queued work. Use it per request or
+   * per replay when reproducible output matters; keep a fresh pipeline per process
+   * when byte-identical output across processes is the requirement.
+   */
+  createSession(): LogParserPipeline {
+    return new LogParserPipeline(this.sessionConfig);
   }
 
   /** Concurrency-safe parse via internal serialization promise chain. */
