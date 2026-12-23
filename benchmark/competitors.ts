@@ -304,6 +304,72 @@ export const SOTA_LEADERS: readonly SotaLeader[] = [
       'slices this harness scores, and token cost is reported only as wall-clock runtime (5.94 h), so it is recorded ' +
       'as a training-free replication reference rather than a plotted point.',
   },
+  {
+    name: 'DeepParse',
+    primaryUrl: 'https://arxiv.org/abs/2604.20553',
+    leaderboardUrl: 'https://github.com/NightBaRron1412/DeepParse',
+    comparableToOur2k: false,
+    trainingRequired: true,
+    note:
+      "EASE'26 hybrid parser: an offline LoRA-tuned LLM (DeepSeek-R1-Distill-Llama-8B) synthesizes " +
+      'regex masks from 50 labelled examples per system, then a deterministic extended Drain applies them ' +
+      'online. Paper reports 16-dataset macro PA 97.6 / GA 94.1 and ~100x faster than per-line LLM ' +
+      'inference. Its labelled mask synthesis, supervised fine-tuning and PA/GA-only table are not the ' +
+      'training-free strict PA/FTA measurement on our 2k axis, so it is a reference, not a plotted point.',
+  },
+  {
+    name: 'EFParser',
+    primaryUrl: 'https://arxiv.org/abs/2601.22590',
+    leaderboardUrl: 'https://arxiv.org/abs/2601.22590',
+    comparableToOur2k: false,
+    trainingRequired: false,
+    note:
+      "FSE'26 unsupervised parser for small (<10B) LLMs: a dual tree-bucket cache with adaptive template " +
+      'merging and a correction gatekeeper that validates every LLM template before caching, plus ' +
+      'similarity/diversity exemplar selection. Evaluated on 14 LogHub-2.0 datasets at 8B, it reports an ' +
+      'average 12.5% improvement across metrics over baselines (and up to +23.8% GA / +50.6% template ' +
+      'accuracy over LILAC without ICL variant). No strict 16-corpus PA/FTA macro, so it is not on the ' +
+      'token axis; its cache-validation gate is a training-free replication target.',
+  },
+  {
+    name: 'MicLog',
+    primaryUrl: 'https://arxiv.org/abs/2601.07005',
+    leaderboardUrl: 'https://arxiv.org/abs/2601.07005',
+    comparableToOur2k: false,
+    trainingRequired: true,
+    note:
+      "AAAI'26 ProgMeta-ICL parser: meta-trains Qwen-2.5-3B progressively from zero-shot to k-shot with " +
+      'weighted DBSCAN sampling, enhanced BM25 demonstration selection and a multi-level pre-query cache. ' +
+      'On the 14 LogHub-2.0 datasets it reports PA 97.6 / PTA 95.3 / RTA 90.5 (+10.3% PA and 42.4% less ' +
+      'parsing time than AdaParser). Meta-training and prompt examples need labels and the metric set is ' +
+      'PA/PTA/RTA rather than our strict FTA, so it is a reference only.',
+  },
+  {
+    name: 'InferLog',
+    primaryUrl: 'https://arxiv.org/abs/2507.08523',
+    leaderboardUrl: 'https://github.com/wiluen/InferLog',
+    comparableToOur2k: false,
+    trainingRequired: false,
+    note:
+      "ICSE'26 inference accelerator for online LLM log parsing on vLLM: Prefix-aware ICL Refinement " +
+      'matches, modifies and reorders demonstrations for KV prefix-cache reuse, with attention-based MAML ' +
+      'and SMBO scheduling tuning. On Loghub-2k it cuts p95 latency 43.02% and raises throughput 2.14x ' +
+      'while accuracy deltas stay within +0.7/-0.1/0/+0.3 (PA/PTA/RTA/GA). It is an efficiency layer over ' +
+      'existing parsers rather than a new accuracy point, so it is not plotted.',
+  },
+  {
+    name: 'TRAIL',
+    primaryUrl: 'https://arxiv.org/abs/2609.25261',
+    leaderboardUrl: 'https://arxiv.org/abs/2609.25261',
+    comparableToOur2k: false,
+    trainingRequired: false,
+    note:
+      '2026 rare-group parser: studies LogHub-2.0 groups with fewer than five messages (~20% of templates, ' +
+      '<0.01% of messages) and augments them with LLM-generated template-consistent values before ' +
+      'diversity sampling, inference and validation. Reports +19% parsing accuracy on rare groups over ' +
+      'the strongest baseline and up to +41% when added to existing LLM parsers; no full 16-corpus FTA ' +
+      'macro is published, so it informs long-tail reviewers rather than the plotted axis.',
+  },
 ];
 
 /** Training-free leaders: the set this project can learn from and reimplement without training. */

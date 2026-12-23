@@ -114,6 +114,24 @@ describe('replication target boundary (training-free is the target set)', () => 
     expect(libre!.primaryUrl).toMatch(/^https:\/\//);
   });
 
+  it('records the 2026 follow-up literature as dated, primary-sourced references', () => {
+    const byName = new Map(SOTA_LEADERS.map((leader) => [leader.name, leader]));
+    const expected: ReadonlyArray<readonly [string, boolean, string]> = [
+      ['DeepParse', true, '97.6'],
+      ['EFParser', false, '12.5%'],
+      ['MicLog', true, '97.6'],
+      ['InferLog', false, '43.02%'],
+      ['TRAIL', false, '19%'],
+    ];
+    for (const [name, trainingRequired, marker] of expected) {
+      const leader = byName.get(name);
+      expect(leader, `${name} should be in the leader ledger`).toBeDefined();
+      expect(leader!.trainingRequired).toBe(trainingRequired);
+      expect(leader!.note).toContain(marker);
+      expect(leader!.primaryUrl).toMatch(/^https:\/\//);
+    }
+  });
+
   it('keeps training-based parsers out of the replication target set', () => {
     const names = replicationTargets().map((leader) => leader.name);
     expect(names).toContain('LUNAR');
