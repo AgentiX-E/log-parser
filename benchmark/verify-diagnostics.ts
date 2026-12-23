@@ -26,8 +26,10 @@ export type DiagnosticKind = 'shape' | 'over-mask' | 'under-mask' | 'literal';
 export interface ReachabilitySummary {
   readonly totalWrong: number;
   readonly totalReachable: number;
+  readonly totalConflict: number;
   readonly kinds: Readonly<Record<DiagnosticKind, number>>;
   readonly reachableKinds: Readonly<Record<DiagnosticKind, number>>;
+  readonly conflictKinds: Readonly<Record<DiagnosticKind, number>>;
   readonly shape: {
     readonly packedToken: number;
     readonly widerWildcard: number;
@@ -39,6 +41,7 @@ export interface ReachabilitySummary {
     readonly fta: number;
     readonly wrongLines: number;
     readonly reachableLines: number;
+    readonly conflictLines: number;
   }[];
 }
 
@@ -101,16 +104,33 @@ export function reachabilityDocMismatches(
     check(mismatches, 'evaluation.md: reachable sentence percent', `${match[3]}%`, totalPct);
   }
 
+  // 1b. The conflict count in the same sentence family.
+  const conflictSentence = /are reachable; ([\d,]+) are annotation conflicts/.exec(evalFlat);
+  if (conflictSentence === null) {
+    mismatches.push({
+      where: 'evaluation.md: conflict sentence',
+      claim: '(missing)',
+      measured: fmt(summary.totalConflict),
+    });
+  } else {
+    check(
+      mismatches,
+      'evaluation.md: conflict sentence',
+      conflictSentence[1]!,
+      fmt(summary.totalConflict),
+    );
+  }
+
   // 2. The four-row error taxonomy in docs/evaluation.md.
   for (const kind of KINDS) {
     const row = new RegExp(
-      `\\|\\s*\`${kind}\`\\s*\\|\\s*([\\d,]+)\\s*\\|\\s*\\*\\*([\\d,]+)\\*\\*\\s*\\|`,
+      `\\|\\s*\`${kind}\`\\s*\\|\\s*([\\d,]+)\\s*\\|\\s*\\*\\*([\\d,]+)\\*\\*\\s*\\|\\s*\\*\\*([\\d,]+)\\*\\*\\s*\\|`,
     ).exec(evalFlat);
     if (row === null) {
       mismatches.push({
         where: `evaluation.md: ${kind} row`,
         claim: '(missing)',
-        measured: `${fmt(summary.kinds[kind])} / ${fmt(summary.reachableKinds[kind])}`,
+        measured: `${fmt(summary.kinds[kind])} / ${fmt(summary.reachableKinds[kind])} / ${fmt(summary.conflictKinds[kind])}`,
       });
       continue;
     }
@@ -121,6 +141,7 @@ export function reachabilityDocMismatches(
       row[2]!,
       fmt(summary.reachableKinds[kind]),
     );
+    check(mismatches, `evaluation.md: ${kind} conflict`, row[3]!, fmt(summary.conflictKinds[kind]));
   }
 
   // 3. The shape-mechanism rows.
@@ -162,7 +183,7 @@ export function reachabilityDocMismatches(
   const byCorpus = new Map(summary.corpora.map((row) => [row.dataset, row]));
   const seen = new Set<string>();
   const tableRow =
-    /\|\s*([A-Za-z][A-Za-z, ]*?)\s*\|\s*([\d,]+)\s*\|\s*([\d,]+)\s*\|\s*([\d.]+)%\s*\|\s*([\d.]+)%\s*\|/g;
+    /\|\s*([A-Za-z][A-Za-z, ]*?)\s*\|\s*([\d,]+)\s*\|\s*([\d,]+)\s*\|\s*([\d,]+)\s*\|\s*([\d.]+)%\s*\|\s*([\d.]+)%\s*\|/g;
   for (const match of section.matchAll(tableRow)) {
     for (const name of match[1]!.split(',').map((part) => part.trim())) {
       const row = byCorpus.get(name);
@@ -170,8 +191,9 @@ export function reachabilityDocMismatches(
       seen.add(name);
       check(mismatches, `evaluation.md: ${name} wrong`, match[2]!, fmt(row.wrongLines));
       check(mismatches, `evaluation.md: ${name} reachable`, match[3]!, fmt(row.reachableLines));
-      check(mismatches, `evaluation.md: ${name} PA`, `${match[4]}%`, pct1(row.pa));
-      check(mismatches, `evaluation.md: ${name} FTA`, `${match[5]}%`, pct1(row.fta));
+      check(mismatches, `evaluation.md: ${name} conflict`, match[4]!, fmt(row.conflictLines));
+      check(mismatches, `evaluation.md: ${name} PA`, `${match[5]}%`, pct1(row.pa));
+      check(mismatches, `evaluation.md: ${name} FTA`, `${match[6]}%`, pct1(row.fta));
     }
   }
   for (const row of summary.corpora) {
@@ -208,7 +230,7 @@ export function reachabilityDocMismatches(
     });
   }
 
-  const split = /The ([\d,]+) wrong lines split in two/.exec(readmeFlat);
+  const split = /The ([\d,]+) wrong lines split/.exec(readmeFlat);
   if (split === null) {
     mismatches.push({
       where: 'README.md: wrong-lines sentence',
@@ -239,7 +261,7 @@ export function reachabilityDocMismatches(
   }
 
   const buckets =
-    /\*\*every\*\* `over-mask` line \(([\d,]+)\), \*\*every\*\* `under-mask` line \(([\d,]+)\) and \*\*([\d,]+) of ([\d,]+)\*\* `literal` lines are inside it/.exec(
+    /\*\*every\*\* `over-mask` line \(([\d,]+)\), \*\*every\*\* `under-mask` line \(([\d,]+)\) and \*\*([\d,]+) of ([\d,]+)\*\* `literal` lines are outside it too/.exec(
       readmeFlat,
     );
   if (buckets === null) {
@@ -253,11 +275,37 @@ export function reachabilityDocMismatches(
     check(mismatches, 'README.md: under-mask', buckets[2]!, fmt(summary.kinds['under-mask']));
     check(
       mismatches,
-      'README.md: reachable literal',
+      'README.md: outside literal',
       buckets[3]!,
-      fmt(summary.reachableKinds.literal),
+      fmt(summary.kinds.literal - summary.reachableKinds.literal),
     );
     check(mismatches, 'README.md: literal total', buckets[4]!, fmt(summary.kinds.literal));
+  }
+
+  const readmeConflicts =
+    /\*\*([\d,]+) of ([\d,]+) wrong lines are reachable; ([\d,]+) are annotation conflicts\*\*/.exec(
+      readmeFlat,
+    );
+  if (readmeConflicts === null) {
+    mismatches.push({
+      where: 'README.md: reachable/conflict sentence',
+      claim: '(missing)',
+      measured: `${fmt(summary.totalReachable)} / ${fmt(summary.totalConflict)}`,
+    });
+  } else {
+    check(
+      mismatches,
+      'README.md: reachable total',
+      readmeConflicts[1]!,
+      fmt(summary.totalReachable),
+    );
+    check(
+      mismatches,
+      'README.md: reachable wrong total',
+      readmeConflicts[2]!,
+      fmt(summary.totalWrong),
+    );
+    check(mismatches, 'README.md: conflict total', readmeConflicts[3]!, fmt(summary.totalConflict));
   }
 
   return mismatches;

@@ -187,10 +187,10 @@ published Loghub-2.0 oracle. 16 corpora, 32,000 lines.
 
 ### Deterministic, zero tokens
 
-| System                            |        GA |        PA |       FTA | tokens/1k | $/1k |
-| --------------------------------- | --------: | --------: | --------: | --------: | ---: |
+| System                            |         GA |        PA |       FTA | tokens/1k | $/1k |
+| --------------------------------- | ---------: | --------: | --------: | --------: | ---: |
 | **log-parser** (tuned data plane) | **100.0%** | **99.9%** | **99.2%** |         0 |   $0 |
-| drain-ts (library defaults)       |     56.3% |     41.2% |     42.9% |         0 |   $0 |
+| drain-ts (library defaults)       |      56.3% |     41.2% |     42.9% |         0 |   $0 |
 
 16 of 16 corpora improve on the library defaults at equal cost, by **+56.3pp of macro FTA**.
 The gains are concentrated where the defaults fail outright — HDFS 0.0% → 100.0%, OpenStack
@@ -272,10 +272,10 @@ Switch: `eventSeparation.wordVocabulary`; ablation system `engine-no-word-vocabu
 
 ### Where the remaining gap is
 
-| Gap            |                               Size | Cause                                                                                                                                                                                                                         |
-| -------------- | ---------------------------------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Grouping (GA)  |  **+7.3pp ahead** of LILAC (92.7%) | on the shared 14-corpus denominator (engine GA 99.95%): eleven corpora at 100.0% and every one at or above 99.6%, the lowest being HPC and Mac |
-| Parsing (PA)   | **+15.7pp ahead** of LILAC (84.2%) | on the same 14 corpora (engine PA 99.93%); the residual deficits are small per-corpus families: Mac (99.60%), HPC (99.70%), BGL (99.90%), Linux (99.90%) and Thunderbird (99.90%) |
+| Gap            |                               Size | Cause                                                                                                                                                                                                                               |
+| -------------- | ---------------------------------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Grouping (GA)  |  **+7.3pp ahead** of LILAC (92.7%) | on the shared 14-corpus denominator (engine GA 99.95%): eleven corpora at 100.0% and every one at or above 99.6%, the lowest being HPC and Mac                                                                                      |
+| Parsing (PA)   | **+15.7pp ahead** of LILAC (84.2%) | on the same 14 corpora (engine PA 99.93%); the residual deficits are small per-corpus families: Mac (99.60%), HPC (99.70%), BGL (99.90%), Linux (99.90%) and Thunderbird (99.90%)                                                   |
 | Template (FTA) | **+18.1pp ahead** of LILAC (81.0%) | on the same 14 corpora (engine FTA 99.08%); a template is credited only when **every** line of its group is exact, so the remaining single-line families dominate (HPC 93.8%, Mac 97.8%, BGL 98.3%, Linux 98.3%, Thunderbird 99.0%) |
 
 The same 14-corpus denominator is the one the LLM-parser papers report. Against **VarParser**
@@ -291,14 +291,18 @@ it: a line-preserving parser that is allowed to **collapse a run** of tokens int
 (`0 bytes sent,` → `<*>,`) can reach `PA` 100.0% on Proxifier and Linux 69.2%, for a macro ceiling of
 **98.1% against the 90.2% measured**.
 
-The 21 wrong lines split in two, and the split lines up with the taxonomy: **16 of the 16
+The 21 wrong lines split four ways and the split lines up with the taxonomy: **16 of the 16
 `shape` lines are outside** what a one-token-per-wildcard template can reach — their annotations drop
-text no member line has or group it wider — while **every** `over-mask` line (0), **every**
-`under-mask` line (0) and **2 of 5** `literal` lines are inside it. The three exceptions are
-annotations that invent a wildcard or a prefix instead of dropping one (`vibrate=[]` written
-`vibrate=[<*>]`, and two Mac selector notices that drop the leading `-_`).
+text no member line has or group it wider — and **every** `over-mask` line (0), **every**
+`under-mask` line (0) and **5 of 5** `literal` lines are outside it too. Three of the `literal`
+exceptions are annotations that invent a wildcard or a prefix instead of dropping one
+(`vibrate=[]` written `vibrate=[<*>]`, and two Mac selector notices that drop the leading `-_`); the
+other two are the Mac quoted-path annotation conflict. **0 of 21 wrong lines are reachable; 2 are
+annotation conflicts**: the same raw token `path="/…/Servers">` is labelled `path=<*>` on two lines
+and `path="<*>">` on a third, so no consistent rule can satisfy all three and the engine already
+matches the one line a rule can.
 That ledger is `benchmark/reachability.ts`. Four of the readings that would close part of the
-reachable half were measured against the same annotations _before_ being written as code, and all
+remaining gap were measured against the same annotations _before_ being written as code, and all
 four cost more than they win: a closer with no opener in its token belongs to the value it follows
 (176 lines won, **1,722** taken away), a placeholder glued to letters is one value with them
 (51 against **2,125**), a name with a digit index is text (101 against **104**), and the qualifier

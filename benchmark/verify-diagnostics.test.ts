@@ -11,30 +11,32 @@ import {
 const SUMMARY: ReachabilitySummary = {
   totalWrong: 10,
   totalReachable: 4,
+  totalConflict: 1,
   kinds: { shape: 5, 'over-mask': 2, 'under-mask': 1, literal: 2 },
   reachableKinds: { shape: 0, 'over-mask': 2, 'under-mask': 1, literal: 1 },
+  conflictKinds: { shape: 0, 'over-mask': 0, 'under-mask': 0, literal: 1 },
   shape: { packedToken: 3, widerWildcard: 2, inventedText: 0 },
   corpora: [
-    { dataset: 'Mac', pa: 0.8, fta: 0.5, wrongLines: 10, reachableLines: 4 },
-    { dataset: 'HDFS', pa: 1, fta: 1, wrongLines: 0, reachableLines: 0 },
+    { dataset: 'Mac', pa: 0.8, fta: 0.5, wrongLines: 10, reachableLines: 4, conflictLines: 1 },
+    { dataset: 'HDFS', pa: 1, fta: 1, wrongLines: 0, reachableLines: 0, conflictLines: 0 },
   ],
 };
 
 const EVALUATION_DOC = `
 ### What is lost, and how much of it the annotation allows
 
-On this release that is **4 of 10 wrong lines (40.0%) are reachable** — an upper bound.
+On this release that is **4 of 10 wrong lines (40.0%) are reachable; 1 are annotation conflicts** — an upper bound.
 
-| Kind | Wrong | Reachable |
-| \`shape\` | 5 | **0** |
-| \`over-mask\` | 2 | **2** |
-| \`under-mask\` | 1 | **1** |
-| \`literal\` | 2 | **1** |
+| Kind | Wrong | Reachable | Conflict |
+| \`shape\` | 5 | **0** | **0** |
+| \`over-mask\` | 2 | **2** | **0** |
+| \`under-mask\` | 1 | **1** | **0** |
+| \`literal\` | 2 | **1** | **1** |
 
-| Corpus | Wrong | Reachable | PA | FTA |
-| Mac | 10 | 4 | 80.0% | 50.0% |
-| HDFS | 0 | 0 | 100.0% | 100.0% |
-| **All** | **10** | **4** | | |
+| Corpus | Wrong | Reachable | Conflict | PA | FTA |
+| Mac | 10 | 4 | 1 | 80.0% | 50.0% |
+| HDFS | 0 | 0 | 0 | 100.0% | 100.0% |
+| **All** | **10** | **4** | **1** | | |
 
 ### Where the unreachable lines go
 
@@ -50,9 +52,10 @@ const README_DOC = `
 
 measured: of 10 wrong lines, 5 differ in token _count_, 2 differ in an aligned literal word, 2 mask a literal the oracle keeps, 1 keep a literal the oracle masks
 
-The 10 wrong lines split in two: **5 of 5
+The 10 wrong lines split four ways: **5 of 5
 \`shape\` lines are outside** what a template can reach — while **every** \`over-mask\` line (2),
-**every** \`under-mask\` line (1) and **1 of 2** \`literal\` lines are inside it.
+**every** \`under-mask\` line (1) and **1 of 2** \`literal\` lines are outside it too.
+**4 of 10 wrong lines are reachable; 1 are annotation conflicts**.
 `;
 
 describe('reachabilityDocMismatches', () => {
@@ -71,8 +74,8 @@ describe('reachabilityDocMismatches', () => {
 
   it('catches a stale taxonomy row in the evaluation document', () => {
     const stale = EVALUATION_DOC.replace(
-      '| `over-mask` | 2 | **2** |',
-      '| `over-mask` | 3 | **3** |',
+      '| `over-mask` | 2 | **2** | **0** |',
+      '| `over-mask` | 3 | **3** | **0** |',
     );
     const mismatches = reachabilityDocMismatches(stale, README_DOC, SUMMARY);
     expect(mismatches.map((m) => m.where)).toContain('evaluation.md: over-mask wrong');
@@ -81,11 +84,43 @@ describe('reachabilityDocMismatches', () => {
 
   it('catches a stale per-corpus row', () => {
     const stale = EVALUATION_DOC.replace(
-      '| Mac | 10 | 4 | 80.0% | 50.0% |',
-      '| Mac | 10 | 4 | 77.0% | 50.0% |',
+      '| Mac | 10 | 4 | 1 | 80.0% | 50.0% |',
+      '| Mac | 10 | 4 | 1 | 77.0% | 50.0% |',
     );
     const mismatches = reachabilityDocMismatches(stale, README_DOC, SUMMARY);
     expect(mismatches.map((m) => m.where)).toContain('evaluation.md: Mac PA');
+  });
+
+  it('catches a per-corpus conflict count that dropped out', () => {
+    const stale = EVALUATION_DOC.replace(
+      '| Mac | 10 | 4 | 1 | 80.0% | 50.0% |',
+      '| Mac | 10 | 4 | 0 | 80.0% | 50.0% |',
+    );
+    const mismatches = reachabilityDocMismatches(stale, README_DOC, SUMMARY);
+    expect(mismatches.map((m) => m.where)).toContain('evaluation.md: Mac conflict');
+  });
+
+  it('catches a stale conflict sentence and conflict column', () => {
+    const stale = EVALUATION_DOC.replace(
+      'are reachable; 1 are annotation conflicts',
+      'are reachable; 0 are annotation conflicts',
+    ).replace('| `literal` | 2 | **1** | **1** |', '| `literal` | 2 | **1** | **0** |');
+    const mismatches = reachabilityDocMismatches(stale, README_DOC, SUMMARY);
+    expect(mismatches.map((m) => m.where)).toEqual(
+      expect.arrayContaining([
+        'evaluation.md: conflict sentence',
+        'evaluation.md: literal conflict',
+      ]),
+    );
+  });
+
+  it('catches a stale README conflict sentence', () => {
+    const stale = README_DOC.replace(
+      '**4 of 10 wrong lines are reachable; 1 are annotation conflicts**',
+      '**4 of 10 wrong lines are reachable; 0 are annotation conflicts**',
+    );
+    const mismatches = reachabilityDocMismatches(EVALUATION_DOC, stale, SUMMARY);
+    expect(mismatches.map((m) => m.where)).toContain('README.md: conflict total');
   });
 
   it('catches stale README totals and bucket counts', () => {
@@ -95,7 +130,7 @@ describe('reachabilityDocMismatches', () => {
     );
     const mismatches = reachabilityDocMismatches(EVALUATION_DOC, stale, SUMMARY);
     expect(mismatches.some((m) => m.where.includes('README.md: taxonomy total'))).toBe(true);
-    expect(mismatches.some((m) => m.where.includes('README.md: reachable literal'))).toBe(true);
+    expect(mismatches.some((m) => m.where.includes('README.md: outside literal'))).toBe(true);
   });
 
   it('catches a README shape sentence that says every shape line is outside', () => {

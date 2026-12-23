@@ -110,15 +110,15 @@ column of the _same row_, so line _i_ is always annotated by oracle _i_.
 Comparing to the literature only works on the same corpora and the same scale. These are the
 numbers this project compares itself to, and the reason each one is admissible:
 
-| System                         | Venue   | Scale      | GA        | PA        | FTA       | Source                   |
-| ------------------------------ | ------- | ---------- | --------- | --------- | --------- | ------------------------ |
-| AEL                            | ICSE'08 | Loghub-2k  | 85.6%     | 44.2%     | 25.2%     | LILAC Table 3            |
-| Drain                          | ICSE'17 | Loghub-2k  | 84.3%     | 46.8%     | 28.2%     | LILAC Table 3            |
-| UniParser                      | WWW'22  | Loghub-2k  | 71.6%     | 73.0%     | 31.7%     | LILAC Table 3            |
-| LogPPT                         | ICSE'23 | Loghub-2k  | 61.2%     | 73.6%     | 47.8%     | LILAC Table 3            |
-| LILAC                          | FSE'24  | Loghub-2k  | 92.7%     | 84.2%     | 81.0%     | LILAC Table 3            |
-| SCOPE\*                        | 2026    | Loghub-2k  | 99.0%†    | 91.7%     | 76.8%     | author README            |
-| VarParser††                    | WWW'26  | 14 corpora | 92.2%     | 92.7%     | 82.6%     | arXiv 2601.22676 Table 1 |
+| System                         | Venue   | Scale      | GA         | PA        | FTA       | Source                   |
+| ------------------------------ | ------- | ---------- | ---------- | --------- | --------- | ------------------------ |
+| AEL                            | ICSE'08 | Loghub-2k  | 85.6%      | 44.2%     | 25.2%     | LILAC Table 3            |
+| Drain                          | ICSE'17 | Loghub-2k  | 84.3%      | 46.8%     | 28.2%     | LILAC Table 3            |
+| UniParser                      | WWW'22  | Loghub-2k  | 71.6%      | 73.0%     | 31.7%     | LILAC Table 3            |
+| LogPPT                         | ICSE'23 | Loghub-2k  | 61.2%      | 73.6%     | 47.8%     | LILAC Table 3            |
+| LILAC                          | FSE'24  | Loghub-2k  | 92.7%      | 84.2%     | 81.0%     | LILAC Table 3            |
+| SCOPE\*                        | 2026    | Loghub-2k  | 99.0%†     | 91.7%     | 76.8%     | author README            |
+| VarParser††                    | WWW'26  | 14 corpora | 92.2%      | 92.7%     | 82.6%     | arXiv 2601.22676 Table 1 |
 | **log-parser (deterministic)** | —       | 16 corpora | **100.0%** | **99.9%** | **99.2%** | this harness, 0 tokens   |
 
 \* SCOPE is the only reference here that discloses its own cost — 24,079.7 LLM tokens per
@@ -954,8 +954,9 @@ that contain a rare group; Apache has none and is excluded rather than averaged 
 zero. There are 906 rare templates (66.5% of all 1,362) but only 1,386 rare lines (4.33%
 of 32,000); extremes such as HPC (rare 85.71% vs frequent 100.00%) and Mac (rare 96.84%
 vs frequent 100.00%) sit entirely under the headline number. All 21 lines the engine
-still gets wrong are rare-group lines (0 frequent), and only 2 of those are reachable at
-all, so the long tail owns the residue and the residue sits on the annotation ceiling.
+still gets wrong are rare-group lines (0 frequent), and none of those is reachable under a
+one-wildcard-per-token reading (two are corpus annotation conflicts), so the long tail owns the
+residue and the residue sits on the annotation ceiling.
 This is a measurement dimension, not a new score: `rare.totalLines +
 frequent.totalLines === overall.totalLines`, and the `overall` block equals
 `computeTemplateMetrics` on the unstratified input. The report is produced in the
@@ -1228,9 +1229,10 @@ one line at a time, rather than a missing collapse stage.
 _which of these could another reading win_, and _which of these no reading can win_.
 
 A wrong line is **reachable** when its oracle template can be laid over the line's own tokens with one
-wildcard per token. On this release that is **2 of 21 wrong lines (9.5%)** — an upper bound on
-what one more masking rule could recover. The other 19 are outside the class (all 16 `shape`
-lines plus three literal annotation-invented exceptions), and the reason is not one thing:
+wildcard per token and its oracle label is consistent across the corpus. On this release
+**0 of 21 wrong lines (0.0%) are reachable**; two further lines are **annotation conflicts** (the
+same raw token is labelled two ways elsewhere), and the other 19 are outside the class (all 16
+`shape` lines plus three literal annotation-invented exceptions). The reason is not one thing:
 
 | Mechanism                          | Lines | Example                                                                                     |
 | ---------------------------------- | ----: | ------------------------------------------------------------------------------------------- |
@@ -1238,12 +1240,16 @@ lines plus three literal annotation-invented exceptions), and the reason is not 
 | one wildcard over several tokens   |    11 | `lifetime <*>` for `lifetime 00:01`, `<*> <*>,` for `bytes sent,`                           |
 | an annotation that invents tokens  | **0** | none in the sixteen corpora                                                                 |
 
-The two reachable lines are the only pair left, and they contradict one another: the same
-three-field `path="…"` meter appears three times in Mac with three different annotations (two
-keeps the quotes, one drops them on every field, one drops them only on the last field), so no
-deterministic mapping can satisfy all three at once. The two lines that remain wrong are the
-other two thirds of that annotation conflict; the third is already accepted by the quoted-path
-rule.
+The two conflict lines are Mac's quoted-path meter, and they contradict the corpus itself: the raw
+token `path="/Users/xpc/Library/Google/GoogleSoftwareUpdate/Servers">` is annotated `path=<*>` on
+two of the three lines that carry it (`E80`, `E76`) and `path="<*>">` on the third (`E77`). Across
+those lines the three-field `path="…"` meter is labelled three ways — quotes kept on every field,
+dropped on every field, or dropped on the last field only — and no deterministic mapping can
+satisfy all three at once. The engine matches `E77` (the quoted-path rule), so the ledger records
+the other two as `conflict`, not as headroom. Enumerating all eight per-position quote policies
+(quoted or bare for each of the three fields) matches at most one of the three lines, so the corpus
+caps this family at one correct line and the engine is at that cap
+(`benchmark/reachability.test.ts`).
 
 The first two are the two directions of the same disagreement, and neither is a defect: the annotation
 writes its values _finer_ than a token in one case and _wider_ than a token in the other, while a
@@ -1251,11 +1257,10 @@ one-wildcard-per-token reading can only do neither. The third row is measured ra
 it is zero — which is worth knowing, because "the annotation is wrong" is the easiest explanation to
 reach for and the corpora do not support it.
 
-The reachable remainder is one conflicting annotation pair, not a mechanism: the largest family is
-2 lines (Mac's quoted-path meter) and every other family is a single line. Each is a position where the annotation keeps a literal the engine
-wildcards because the same position varies elsewhere in the corpus — a judgement about _meaning_
-rather than about shape, which is why the deterministic plan stops here instead of adding one rule
-per family.
+The reachable ledger is therefore empty: what was left is a corpus contradicting itself on one token
+(`conflict`) and two mechanisms a one-wildcard-per-token reading cannot imitate (`shape`). Every
+remaining wrong line needs an annotation no member line satisfies, which is why the deterministic
+plan stops here at the ceiling.
 
 ### What closing the run gap left
 
@@ -1814,30 +1819,30 @@ what is left could _any_ line-preserving parser reach". `benchmark/reachability.
 line: a wrong line is **reachable** when its oracle template can be laid over the line's own tokens
 with one wildcard per token, and the rest need an annotation that no member line satisfies.
 
-| Corpus                                                            |  Wrong | Reachable |     PA |    FTA |
-| ----------------------------------------------------------------- | -----: | --------: | -----: | -----: |
-| Mac                                                               |      8 |         2 |  99.6% |  97.8% |
-| Linux                                                             |      2 |         0 |  99.9% |  98.3% |
-| Android                                                           |      1 |         0 | 100.0% |  99.4% |
-| Thunderbird                                                       |      2 |         0 |  99.9% |  99.0% |
-| Hadoop                                                            |      0 |         0 | 100.0% | 100.0% |
-| HPC                                                               |      6 |         0 |  99.7% |  93.8% |
-| BGL                                                               |      2 |         0 |  99.9% |  98.3% |
-| Spark                                                             |      0 |         0 | 100.0% | 100.0% |
-| Windows                                                           |      0 |         0 | 100.0% | 100.0% |
-| HDFS, OpenStack, Zookeeper, Apache, OpenSSH, HealthApp, Proxifier |      0 |         0 | 100.0% | 100.0% |
-| **All**                                                           | **21** |     **2** |        |        |
+| Corpus                                                            |  Wrong | Reachable | Conflict |     PA |    FTA |
+| ----------------------------------------------------------------- | -----: | --------: | -------: | -----: | -----: |
+| Mac                                                               |      8 |         0 |        2 |  99.6% |  97.8% |
+| Linux                                                             |      2 |         0 |        0 |  99.9% |  98.3% |
+| Android                                                           |      1 |         0 |        0 | 100.0% |  99.4% |
+| Thunderbird                                                       |      2 |         0 |        0 |  99.9% |  99.0% |
+| Hadoop                                                            |      0 |         0 |        0 | 100.0% | 100.0% |
+| HPC                                                               |      6 |         0 |        0 |  99.7% |  93.8% |
+| BGL                                                               |      2 |         0 |        0 |  99.9% |  98.3% |
+| Spark                                                             |      0 |         0 |        0 | 100.0% | 100.0% |
+| Windows                                                           |      0 |         0 |        0 | 100.0% | 100.0% |
+| HDFS, OpenStack, Zookeeper, Apache, OpenSSH, HealthApp, Proxifier |      0 |         0 |        0 | 100.0% | 100.0% |
+| **All**                                                           | **21** |     **0** |    **2** |        |        |
 
-**2 of 21 wrong lines (9.5%) are reachable**, and the split between the two error taxonomies
-is exact rather than approximate — the cross-tab is printed by the tool itself
+**0 of 21 wrong lines (0.0%) are reachable; 2 are annotation conflicts**, and the split between
+the error taxonomies is exact rather than approximate — the cross-tab is printed by the tool itself
 (`benchmark/results/reachability.md`), so it cannot drift from the score:
 
-| Kind         | Wrong | Reachable | Where the rest goes                                                                    |
-| ------------ | ----: | --------: | -------------------------------------------------------------------------------------- |
-| `shape`      |    16 |     **0** | the annotation drops text no member line has, or writes a field narrower than the line |
-| `over-mask`  |     0 |     **0** | a name the annotation keeps that masking replaced                                      |
-| `under-mask` |     0 |     **0** | a literal masking kept that the annotation replaced                                    |
-| `literal`    |     5 |     **2** | the same number of tokens, a different literal frame                                   |
+| Kind         | Wrong | Reachable | Conflict | Where the rest goes                                                                    |
+| ------------ | ----: | --------: | -------: | -------------------------------------------------------------------------------------- |
+| `shape`      |    16 |     **0** |    **0** | the annotation drops text no member line has, or writes a field narrower than the line |
+| `over-mask`  |     0 |     **0** |    **0** | a name the annotation keeps that masking replaced                                      |
+| `under-mask` |     0 |     **0** |    **0** | a literal masking kept that the annotation replaced                                    |
+| `literal`    |     5 |     **0** |    **2** | the same number of tokens, a different literal frame                                   |
 
 The second table is the same tool at the current commit; the first is history. At `8d45a6e` the same
 ledger read 1,590 of 3,571, and the 173 lines the closer fixed are exactly the drop in `literal`
@@ -1850,11 +1855,13 @@ of the ledger, leaving 123 with `shape` at 19.
 
 Three of the remaining `literal` lines fall outside for the reason the ceiling names: annotations
 that _invent_ a wildcard rather than drop one, such as Android's empty `vibrate=[]` written
-`vibrate=[<*>]`. So the ceiling is not a slice of the loss — `shape` is almost all of it, and the
+`vibrate=[<*>]`, and the other two are Mac's quoted-path annotation conflict — the same raw token
+is labelled `path=<*>` on two lines and `path="<*>">` on the third, so no consistent rule can match
+both sides. So the ceiling is not a slice of the loss — `shape` is almost all of it, and the
 taxonomy the diagnosis already used says which part of the remainder is a masking question.
 
-Three families are worth naming with their numbers, because the ledger counts all three as reachable
-and only one of them can be reached by a rule that survives the other corpora:
+Three families are worth naming with their numbers, because the ledger counted all three as reachable
+at that snapshot and only one of them could be reached by a rule that survives the other corpora:
 
 - **HPC's 105 lines were reachable one at a time and not together.** At that snapshot `via interface alt0|ee0|scip0` was
   a closed vocabulary of names in which the annotation keeps every spelling; `Failed password for
@@ -1895,7 +1902,7 @@ root|uucp|ftp` is a closed vocabulary of names in which the annotation masks eve
 
 ### Claims the corpora refuse
 
-Every "reachable" line above invites a rule, and the ones close enough to the data are written down
+Every line that was reachable above invites a rule, and the ones close enough to the data are written down
 and measured before they are written as code. `benchmark/annotation-claims.ts` reads them against all
 32,000 annotated lines: **wins** is where the annotation reads the position the way the claim does and
 the engine does not, **breaks** is where the annotation reads it the other way and the engine already
