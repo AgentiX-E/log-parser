@@ -2,6 +2,74 @@
 
 ## [Unreleased]
 
+## [1.4.0] — 2026-12-24
+
+### Added — isolated sessions and the integration contract
+
+- **`LogParserPipeline.createSession()` returns an independent pipeline with the same
+  configuration and no learned state.** A pipeline is stateful by design: templates,
+  cluster evidence, statistics and the `drain-loose` → `drain-strict` move all depend on
+  earlier lines, so two streams sharing an instance observe each other's history. The
+  session keeps only a shallow snapshot of the construction-time configuration (later
+  caller mutation cannot change what a session rebuilds) and the injected collaborators,
+  and starts with empty registries, evidence, counters and queues. Use it per request or
+  per replay when reproducible output matters.
+- **`docs/integration-contracts.md` documents the contract**: pipeline statefulness and
+  session isolation, deterministic output fields, novelty/baseline detector snapshots,
+  category guidance, zero-token reproduction, Node streaming/persistence and the browser
+  worker protocol. **`examples/streaming.mjs`** runs bounded batched streaming, session
+  replay and snapshot resume as part of `pnpm example` in CI.
+
+### Added — context-anchored masking and paired-literal separation
+
+- **The masking chain now carries 174 instructions** (from 123), each anchored on the
+  phrase or shape that fixes the field: Android window/process/service identities and
+  package user suffixes, Windows CSI client ids, Mac object pointers and IOKit fields,
+  kernel/resolver/console/PCI/RAID lines, Hadoop block-pool ids and `jar:file:` archive
+  URIs, dash-separated hardware addresses, bare Android class tokens and compound
+  durations (`+1s0ms`, `1h30m`, `2m30s`). `PlaceholderLexicon`'s `BLOCK_ID` pattern now
+  accepts underscore-joined block suffixes (`blk_…_…`).
+- **`eventSeparation.pairedLiteral` (default on) splits a two-member cluster whose only
+  difference is event text**: a word pair (`Finished` / `Started`), a qualified name
+  beside an unqualified one, or a keyed scalar (`expand=true` / `expand=false`,
+  `phoneId=<NUM>` / `retVal=true`). Digit-bearing names and a value with two skins stay
+  one event.
+
+### Fixed — literal licences follow the member line
+
+- **`isWidening` judges a literal against the line it came from.** The gate receives the
+  cluster's member lines (`LiteralEvidenceContext`), and a token the masker reads as a
+  value on its own (a hostname, an interface) is only licensed when the member line
+  itself masks it. `erasedLiterals()` matches the proposal's wildcard captures against
+  the concrete witness instead of testing substring containment, and returns the whole
+  literal chunk a wildcard touches, so a hyphen inside a prefix no longer licenses a
+  rewrite of the fields after it and a numbered name is always judged whole.
+- **Value-majority keyed fields keep literal-witness outliers.**
+  `isLiteralWitnessedValue()` admits a rare literal spelling of a keyed field when the
+  majority spelling is a placeholder for the same key and every literal repeats with
+  enough sightings and dominance — Linux's `user=<USER>` beside `user=guest` and
+  `user=test` — while a masked shape with two skins stays one value.
+- **Slash-joined quantities (`4G/4G`) and dotted qualified names stay whole**: they are
+  excluded from the digit licence, and a numbered name carrying trailing punctuation is
+  read with that punctuation rather than split.
+
+### Changed — benchmark tooling, published figures and dependencies
+
+- **Deterministic 16-corpus macro (32,000 lines, zero tokens): GA 99.96% / FGA 99.39% /
+  PA 99.93% / PTA 98.90% / RTA 99.45% / FTA 99.16%**, equal to the oracle ceiling.
+  Wrong lines fall 123 → 21 (16 shape, 5 literal); reachability now reports 0 reachable
+  and 2 annotation conflicts (a raw token the corpus annotates two ways), with the
+  conflicting lines gated in `verify:diagnostics`. The hybrid path repeats bit-identically
+  across three passes at 9,818.6 tokens/1k and stays unselected over the zero-token
+  engine.
+- **The benchmark tooling adds the parallel zero-token runner** (`benchmark/parallel-jobs.ts`,
+  17 independent jobs in a bounded worker pool pinned to two workers in CI), the masking
+  ablation sharded by mask name and asserted against the deterministic engine
+  (`verify:masking`), the rare-group macro excluding empty strata, and an accuracy-cost
+  chart claim gate in `verify:numbers`.
+- **`@agentix-e/log-parser-cli` now depends on `commander ^14.0.3`** (from `^13.0.0`);
+  root `papaparse` is `^5.7.2`.
+
 ## [1.3.0] — 2026-12-17
 
 ### Added — masking rules for the m26 SOTA pass

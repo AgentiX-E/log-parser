@@ -1,6 +1,6 @@
 {
   "name": "@agentix-e/log-parser-core",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "license": "MIT",
   "description": "Core interfaces, pipeline engine, and built-in TF-IDF fallback for the log-parser framework. Platform-agnostic \u2014 runs on Node.js, Browser, Deno, and Bun.",
   "type": "module",
