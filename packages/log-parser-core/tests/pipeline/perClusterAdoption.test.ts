@@ -504,4 +504,18 @@ describe('LogParserPipeline — per-cluster adoption', () => {
     expect(later.abstractTemplate).toBe('Logging to <*> is not defined');
     expect(pipeline.match(laterLine)?.abstractTemplate).toBe('Logging to <*> is not defined');
   });
+
+  it('keeps a slash-joined digit literal the member line leaves unmasked', async () => {
+    // Linux regression line from the 51326585950 hybrid readback: the model erased
+    // `4G/4G` into `<*>G/<*>G` although the member line masks the token unchanged;
+    // the annotation keeps `4G/4G` literal and replaces only the trailing address.
+    const line = 'mapped 4G/4G trampoline to ffff3000.';
+    const lines = Array.from({ length: 6 }, () => line);
+    const pipeline = buildPipeline('mapped <*>G/<*>G trampoline to <*>.', 0.9);
+    pipeline.parseBatch(lines);
+    await pipeline.flush();
+
+    expect(pipeline.stats.adoptedClusters).toBe(0);
+    expect(pipeline.match(line)?.abstractTemplate).toBe('mapped 4G/4G trampoline to <*>.');
+  });
 });

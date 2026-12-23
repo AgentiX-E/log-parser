@@ -91,6 +91,13 @@ const DIGIT_NAME = /^[A-Za-z][\w.-]*\d[\w.-]*$/;
 const NUMBERED_NAME = /^(?:[a-z]+\d|[a-z]{2,}\d[.:;,)\]}]+)$/;
 
 /**
+ * A slash-joined quantity (`4G/4G`), whose annotation keeps it literal even
+ * though either half carries a digit and the masker masks `4G` alone to
+ * `<NUM>`. Widening it invents a `<*>G/<*>G` split the corpora never write.
+ */
+const SLASH_QUANTITY = /^[A-Za-z0-9]+(?:\/[A-Za-z0-9]+)+$/;
+
+/**
  * A dotted name such as `org.apache.hadoop.mapreduce.v2.api.MRClientProtocolPB`.
  *
  * It can carry a digit inside one segment (`v2`) and still be a name the annotation
@@ -1489,17 +1496,23 @@ export class LogParserPipeline {
   private readonly maskerTreatsAsValue: ValueLiteralGate = (literal, context) => {
     const masked = this.drain.maskedTokens(literal);
     if (masked.length > 0 && masked.join(' ') !== literal) {
-      if (
-        context === undefined ||
-        this.literalUnmaskedInContext(literal, context.members) !== true
-      ) {
-        return true;
-      }
+      // The masker reads the token as a value on its own. The member line is the
+      // evidence that decides whether that reading carries into it: if any member
+      // leaves the literal standing, the token is part of the event's frame and no
+      // digit licence may override that observation. Linux's `mapped 4G/4G
+      // trampoline to <*>.` is the measured case: `4G` masks to `<NUM>` alone, the
+      // line keeps `4G/4G` whole, and a model answer that split it into
+      // `<*>/<*>` erased two literals the annotation keeps.
+      const observed =
+        context === undefined ? undefined : this.literalUnmaskedInContext(literal, context.members);
+      if (observed === true) return false;
+      return true;
     }
     if (!/\d/.test(literal)) return false;
     if (this.config.controlPlane.numberedNamesAreLiterals && NUMBERED_NAME.test(literal)) {
       return false;
     }
+    if (SLASH_QUANTITY.test(literal)) return false;
     return !QUALIFIED_NAME.test(literal);
   };
 
