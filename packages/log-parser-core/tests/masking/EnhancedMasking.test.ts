@@ -107,6 +107,11 @@ import {
   PACKAGE_USER_SUFFIX_MASK,
   CONFIG_BOOLEAN_MASK,
   USER_ASSIGNMENT_MASK,
+  LOGGING_TARGET_CLASS_MASK,
+  LOGGING_VIA_CLASS_MASK,
+  NODE_BLACKLISTING_BOOL_MASK,
+  MAPS_EMPTY_BOOL_MASK,
+  ON_RECEIVE_ACTION_MASK,
 } from '../../src/masking/EnhancedMasking.js';
 import { TemplateRegex } from '../../src/templating/TemplateRegex.js';
 
@@ -149,6 +154,11 @@ describe('instruction order', () => {
       'URI',
       'URI',
       'LITERAL_VALUE',
+      'URI',
+      'URI',
+      'LITERAL_VALUE',
+      'LITERAL_VALUE',
+      'URI',
       'FIELD_VALUE',
       'URI',
       'URI',
@@ -1296,6 +1306,37 @@ describe('annotation conventions from the reachable wrong-line ledger', () => {
     expect(maskOne(USER_ASSIGNMENT_MASK, 'user=guest')).toBe('user=guest');
     expect(maskOne(USER_ASSIGNMENT_MASK, 'user=test')).toBe('user=test');
     expect(maskOne(USER_ASSIGNMENT_MASK, 'user=root')).toBe('user=<USER>');
+  });
+
+  it('masks the classes a Hadoop job logs through', () => {
+    const line =
+      'Logging to org.slf4j.impl.Log4jLoggerAdapter(org.mortbay.log) via org.mortbay.log.Slf4jLog';
+    expect(maskOne(LOGGING_TARGET_CLASS_MASK, line)).toBe(
+      'Logging to <URI>(org.mortbay.log) via org.mortbay.log.Slf4jLog',
+    );
+    expect(maskOne(LOGGING_VIA_CLASS_MASK, line)).toBe(
+      'Logging to org.slf4j.impl.Log4jLoggerAdapter(org.mortbay.log) via <URI>',
+    );
+    expect(mask(line)).toBe('Logging to <URI>(org.mortbay.log) via <URI>');
+  });
+
+  it('masks Hadoop booleans that the annotation wildcards', () => {
+    expect(mask('nodeBlacklistingEnabled:true')).toBe('nodeBlacklistingEnabled:<LITERAL_VALUE>');
+    expect(mask('nodeBlacklistingEnabled:false')).toBe('nodeBlacklistingEnabled:<LITERAL_VALUE>');
+    expect(maskOne(NODE_BLACKLISTING_BOOL_MASK, 'nodeBlacklistingEnabled:true')).toBe(
+      'nodeBlacklistingEnabled:<LITERAL_VALUE>',
+    );
+    const maps = 'or no pending map tasks - maps.isEmpty=true';
+    expect(mask(maps)).toBe('or no pending map tasks - maps.isEmpty=<LITERAL_VALUE>');
+    expect(maskOne(MAPS_EMPTY_BOOL_MASK, 'maps.isEmpty=false')).toBe(
+      'maps.isEmpty=<LITERAL_VALUE>',
+    );
+  });
+
+  it('masks the action an Android broadcast receiver handles', () => {
+    const line = 'onReceive, action:android.intent.action.BATTERY_CHANGED';
+    expect(maskOne(ON_RECEIVE_ACTION_MASK, line)).toBe('onReceive, action:<URI>');
+    expect(mask(line)).toBe('onReceive, action:<URI>');
   });
 
   it('masks a bare boolean in `config`', () => {

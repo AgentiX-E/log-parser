@@ -286,6 +286,39 @@ function isWitnessedLiteral(values: ReadonlyMap<string, number>): boolean {
 }
 
 /**
+ * True when a keyed field spells a value for most members and text for a few.
+ *
+ * The counterpart of {@link isWitnessedLiteral}: there the event's text is the majority
+ * and the value-skinned outlier proves the difference; here the value is the majority as
+ * a whole placeholder and the literal spellings are the ones the masker declined to
+ * mask. Linux writes `user=root` on 351 lines of `authentication failure` (masked to
+ * `user=<USER>`) while the probe accounts `user=guest` (17) and `user=test` (4) stay
+ * literal, and the annotation keeps each literal as its own template.
+ *
+ * The gates mirror the witnessed literal: the field is keyed and every spelling agrees on
+ * the key, the minority is a plain word (a masker-missed number or address is a value),
+ * every literal repeats {@link MIN_DISCRIMINATOR_MEMBERS} times, and the value majority
+ * outnumbers each literal by {@link MIN_WITNESS_DOMINANCE}.
+ */
+function isLiteralWitnessedValue(values: ReadonlyMap<string, number>): boolean {
+  const sorted = [...values.entries()].sort(
+    (left, right) => right[1] - left[1] || (left[0] < right[0] ? -1 : 1),
+  );
+  const [major, majorCount] = sorted[0]!;
+  if (majorCount < MIN_DISCRIMINATOR_MEMBERS) return false;
+  const key = KEY_FRAME.exec(major)?.[1];
+  if (key === undefined) return false;
+  if (!/^<[A-Za-z_*]+>$/.test(major.slice(key.length))) return false;
+  return sorted.slice(1).every(([token, count]) => {
+    if (PLACEHOLDER_SPAN.test(token)) return false;
+    if (KEY_FRAME.exec(token)?.[1] !== key) return false;
+    if (!PLAIN_WORD.test(token.slice(key.length))) return false;
+    if (count < MIN_DISCRIMINATOR_MEMBERS) return false;
+    return count * MIN_WITNESS_DOMINANCE <= majorCount;
+  });
+}
+
+/**
  * What a cluster's members proved about it.
  *
  * Both fields are answers to the same question — "which positions are text the event
@@ -1788,7 +1821,7 @@ export class LogParserPipeline {
       : closed.filter((entry) => {
           const before = rows[0]![entry.position - 1];
           if (before !== undefined && /[:=]$/.test(before)) return false;
-          return isWitnessedLiteral(entry.values);
+          return isWitnessedLiteral(entry.values) || isLiteralWitnessedValue(entry.values);
         });
     const structural = [...framed, ...witnessed];
     if (structural.length > 1) return undefined;

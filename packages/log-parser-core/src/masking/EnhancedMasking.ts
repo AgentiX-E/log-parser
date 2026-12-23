@@ -1756,6 +1756,36 @@ export const CONFIG_BOOLEAN_MASK = new MaskingInstruction(
   'LITERAL_VALUE',
 );
 
+/** The logger adapter a Hadoop job logs to: `Logging to org.slf4j.impl.Log4jLoggerAdapter(org.mortbay.log)` → `Logging to <*>(org.mortbay.log)`. */
+export const LOGGING_TARGET_CLASS_MASK = new MaskingInstruction(
+  String.raw`(?<=^Logging to )[A-Za-z_][\w.$]*(?=\()`,
+  'URI',
+);
+
+/** The delegate a logging adapter forwards to: `… ) via org.mortbay.log.Slf4jLog` → `… via <*>`. */
+export const LOGGING_VIA_CLASS_MASK = new MaskingInstruction(
+  String.raw`(?<=\) via )[A-Za-z_][\w.$]*$`,
+  'URI',
+);
+
+/** Hadoop's node-blacklisting switch: `nodeBlacklistingEnabled:true` → `nodeBlacklistingEnabled:<*>`. */
+export const NODE_BLACKLISTING_BOOL_MASK = new MaskingInstruction(
+  String.raw`(?<=nodeBlacklistingEnabled:)(?:true|false)\b`,
+  'LITERAL_VALUE',
+);
+
+/** The empty-queue flag of a container allocation refusal: `maps.isEmpty=true` → `maps.isEmpty=<*>`. */
+export const MAPS_EMPTY_BOOL_MASK = new MaskingInstruction(
+  String.raw`(?<=maps\.isEmpty=)(?:true|false)\b`,
+  'LITERAL_VALUE',
+);
+
+/** The action an Android broadcast receiver handles: `onReceive, action:android.intent.action.BATTERY_CHANGED` → `onReceive, action:<*>`. */
+export const ON_RECEIVE_ACTION_MASK = new MaskingInstruction(
+  String.raw`(?<=^onReceive, action:)[A-Za-z][\w.]*`,
+  'URI',
+);
+
 /**
  * The masking policy used whenever extended masking is requested.
  *
@@ -1797,6 +1827,11 @@ export const ENHANCED_MASKING_INSTRUCTIONS: readonly AbstractMaskingInstruction[
   URL_INLINE_VALUE_MASK,
   PACKAGE_USER_SUFFIX_MASK,
   CONFIG_BOOLEAN_MASK,
+  LOGGING_TARGET_CLASS_MASK,
+  LOGGING_VIA_CLASS_MASK,
+  NODE_BLACKLISTING_BOOL_MASK,
+  MAPS_EMPTY_BOOL_MASK,
+  ON_RECEIVE_ACTION_MASK,
   ENVIRONMENT_VALUE_MASK,
   EMBEDDED_DATE_MASK,
   CONNECTION_HOST_MASK,

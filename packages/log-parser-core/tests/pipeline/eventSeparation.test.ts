@@ -416,6 +416,90 @@ describe('LogParserPipeline — what makes a rare spelling a second event', () =
   });
 });
 
+describe('LogParserPipeline — a literal minority under a value field', () => {
+  /**
+   * Linux, measured: `authentication failure` writes `user=root` on 351 lines and the
+   * masker turns it into `user=<USER>`, while the probe accounts `user=guest` (17) and
+   * `user=test` (4) are left literal on purpose. One cluster holds all three, and the
+   * value majority wildcarded the two literals away. The annotation keeps each literal.
+   */
+  const failure = (user: string): string =>
+    `authentication failure; logname= uid=0 euid=0 tty=NODEVssh ruser= rhost=211.46.224.253  user=${user}`;
+
+  it('keeps a keyed literal the masker declined while the majority spells a value', () => {
+    const lines = [
+      ...Array.from({ length: 12 }, () => failure('root')),
+      ...Array.from({ length: 6 }, () => failure('guest')),
+      ...Array.from({ length: 3 }, () => failure('test')),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(1);
+    expect(run.match(failure('guest'))?.abstractTemplate).toContain('user=guest');
+    expect(run.match(failure('test'))?.abstractTemplate).toContain('user=test');
+    expect(run.match(failure('root'))?.abstractTemplate).toContain('user=<*>');
+  });
+
+  it('leaves a value-shaped majority without a key alone', () => {
+    // A placeholder with no keyed field to attach it to has no literal contract to
+    // witness: the position is a value, and `bar` is one of its spellings.
+    // Two closed positions, neither a word vocabulary, so only a witnessed field
+    // could separate them — and `node-<NUM>` has no key to witness next to `bar`.
+    const a = 'probe alpha node-123 dfl) beta gamma delta epsilon zeta eta theta iota lambda mu nu';
+    const b = 'probe alpha bar level) beta gamma delta epsilon zeta eta theta iota lambda mu nu';
+    const lines = [...Array.from({ length: 12 }, () => a), ...Array.from({ length: 4 }, () => b)];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(0);
+    expect(run.match(b)?.abstractTemplate).toBe(
+      'probe alpha <*> <*> beta gamma delta epsilon zeta eta theta iota lambda mu nu',
+    );
+  });
+
+  it('does not read a composite keyed value as a bare placeholder', () => {
+    // `uid=<NUM>/<NUM>` is a keyed token whose value is two placeholders, not one value
+    // skin: the witnessed-value contract is only about a whole `<NAME>` value.
+    const line = (value: string): string => `probe alpha beta gamma uid=${value} delta done`;
+    const lines = [
+      ...Array.from({ length: 12 }, () => line('12/34')),
+      ...Array.from({ length: 4 }, () => line('guest')),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(1);
+    expect(run.match(line('guest'))?.abstractTemplate).toContain('uid=guest');
+  });
+
+  it('does not treat a placeholder-bearing minority as literal text', () => {
+    // The minority is itself a value (`user=<NUM>/<NUM>`): it is not a spelling the
+    // masker declined, so it cannot witness the majority as a value field either.
+    const line = (value: string): string => `probe alpha beta gamma user=${value} delta done`;
+    const lines = [
+      ...Array.from({ length: 12 }, () => line('root')),
+      ...Array.from({ length: 4 }, () => line('12/34')),
+    ];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(1);
+    expect(run.match(line('root'))?.abstractTemplate).toContain('user=');
+    expect(run.match(line('12/34'))?.abstractTemplate).toContain('user=<*>/<*>');
+  });
+
+  it('refuses a lone literal spelling behind a value majority', () => {
+    // One sighting is an outlier, not a second event: a mistyped value must stay a value.
+    const lines = [...Array.from({ length: 12 }, () => failure('root')), failure('guest')];
+    const run = pipeline();
+    run.parseBatch(lines);
+
+    expect(run.stats.eventsSeparated).toBe(0);
+    expect(run.match(failure('guest'))?.abstractTemplate).toContain('user=<*>');
+  });
+});
+
 describe('LogParserPipeline — a literal field with a value sibling', () => {
   /**
    * Linux, measured: 117 `authentication failure` lines agree on `tty=NODEVssh`, and the
