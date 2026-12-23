@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 606" width="960" height="606" role="img" aria-label="Per-corpus template F1: engine versus VarParser">
 <rect width="960" height="606" fill="#ffffff"/>
 <text x="150" y="30" font-family="system-ui, sans-serif" font-size="17" font-weight="600" fill="#212529">Per-corpus template F1 — engine vs VarParser (14 corpora, 2k)</text>
-<text x="150" y="52" font-family="system-ui, sans-serif" font-size="12" fill="#495057">Dark bar = engine · light bar = VarParser. Engine 97.32% vs VarParser 82.51% paired macro (+14.81pp).</text>
+<text x="150" y="52" font-family="system-ui, sans-serif" font-size="12" fill="#495057">Dark bar = engine · light bar = VarParser. Engine 97.63% vs VarParser 82.51% paired macro (+15.13pp).</text>
 <rect x="848" y="18" width="14" height="10" fill="#343a40"/>
 <text x="866" y="27" font-family="system-ui, sans-serif" font-size="11" fill="#343a40">engine</text>
 <rect x="848" y="34" width="14" height="10" fill="#adb5bd"/>
@@ -25,13 +25,13 @@
 <rect x="150" y="118" width="418.8" height="11" fill="#adb5bd"/>
 <text x="848" y="119" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#d62728">+30.64pp</text>
 <text x="142" y="151" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">Linux</text>
-<rect x="150" y="138" width="660.5" height="11" fill="#343a40"/>
+<rect x="150" y="138" width="672.5" height="11" fill="#343a40"/>
 <rect x="150" y="152" width="489.2" height="11" fill="#adb5bd"/>
-<text x="848" y="153" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#d62728">+24.83pp</text>
+<text x="848" y="153" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#d62728">+26.56pp</text>
 <text x="142" y="185" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">Hadoop</text>
-<rect x="150" y="172" width="671.8" height="11" fill="#343a40"/>
+<rect x="150" y="172" width="690.0" height="11" fill="#343a40"/>
 <rect x="150" y="186" width="515.4" height="11" fill="#adb5bd"/>
-<text x="848" y="187" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#d62728">+22.67pp</text>
+<text x="848" y="187" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#d62728">+25.30pp</text>
 <text x="142" y="219" text-anchor="end" font-family="system-ui, sans-serif" font-size="12" fill="#343a40">HealthApp</text>
 <rect x="150" y="206" width="690.0" height="11" fill="#343a40"/>
 <rect x="150" y="220" width="551.3" height="11" fill="#adb5bd"/>
