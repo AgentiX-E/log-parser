@@ -966,9 +966,9 @@ actionable rather than descriptive:
 | ------------ | ----------------------: | ----: | ------------------------------------------------------------- |
 | `shape`      |                   3,180 |    19 | the value spans several whitespace tokens; no threshold helps |
 | `over-mask`  |                   5,300 |    14 | a literal the event keeps was replaced by a wildcard          |
-| `literal`    |                   2,216 |    70 | two aligned literals disagree                                 |
-| `under-mask` |                   1,043 |    20 | a value was kept as a literal                                 |
-| **total**    |                  11,739 |   123 | out of 32,000 scored lines                                    |
+| `literal`    |                   2,216 |    71 | two aligned literals disagree                                 |
+| `under-mask` |                   1,043 |    18 | a value was kept as a literal                                 |
+| **total**    |                  11,739 |   122 | out of 32,000 scored lines                                    |
 
 One behaviour used to sit outside this taxonomy and no longer does: `match()` returned `null`
 for 33 of 32,000 lines the batch had just parsed (31 Android, 2 Linux). Both defects were in
@@ -1792,7 +1792,7 @@ with one wildcard per token, and the rest need an annotation that no member line
 | ------------ | --------: | --------: | -----: | -----: |
 | Mac          |        38 |        32 |  98.1% |  89.7% |
 | Linux        |        27 |        25 |  98.7% |  93.2% |
-| Android      |        17 |        16 |  99.2% |  90.9% |
+| Android      |        16 |        15 |  99.2% |  91.5% |
 | Thunderbird  |        16 |        12 |  99.2% |  90.3% |
 | Hadoop       |        10 |        10 |  99.5% |  91.2% |
 | HPC          |         8 |         2 |  99.6% |  91.7% |
@@ -1800,9 +1800,9 @@ with one wildcard per token, and the rest need an annotation that no member line
 | Spark        |         2 |         2 |  99.9% |  95.8% |
 | Windows      |         1 |         1 | 100.0% |  98.0% |
 | HDFS, OpenStack, Zookeeper, Apache, OpenSSH, HealthApp, Proxifier | 0 | 0 | 100.0% | 100.0% |
-| **All**      | **123** | **102** |        |        |
+| **All**      | **122** | **101** |        |        |
 
-**102 of 123 wrong lines (82.9%) are reachable**, and the split between the two error taxonomies
+**101 of 122 wrong lines (82.8%) are reachable**, and the split between the two error taxonomies
 is exact rather than approximate — the cross-tab is printed by the tool itself
 (`benchmark/results/reachability.md`), so it cannot drift from the score:
 
@@ -1810,8 +1810,8 @@ is exact rather than approximate — the cross-tab is printed by the tool itself
 | ------------ | ----: | --------: | -------------------------------------------------------------------------------------- |
 | `shape`      |    19 |     **1** | the annotation drops text no member line has, or writes a field narrower than the line |
 | `over-mask`  |    14 |    **14** | a name the annotation keeps that masking replaced                                      |
-| `under-mask` |    20 |    **20** | a literal masking kept that the annotation replaced                                    |
-| `literal`    |    70 |    **67** | the same number of tokens, a different literal frame                                   |
+| `under-mask` |    18 |    **18** | a literal masking kept that the annotation replaced                                    |
+| `literal`    |    71 |    **68** | the same number of tokens, a different literal frame                                   |
 
 The second table is the same tool at the current commit; the first is history. At `8d45a6e` the same
 ledger read 1,590 of 3,571, and the 173 lines the closer fixed are exactly the drop in `literal`
