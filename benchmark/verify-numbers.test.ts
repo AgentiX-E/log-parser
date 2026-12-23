@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  accuracyCostChartClaims,
   compareClaims,
   compareCounts,
   deltaClaim,
@@ -77,6 +78,38 @@ describe('table row', () => {
   it('ignores a row for a system that is not the engine', () => {
     const row = '| drain-ts (library defaults) | 56.3% | 41.2% | 42.9% | 0 | $0 |';
     expect(tableRowClaims(row, 'r', ENGINE)).toEqual([]);
+  });
+});
+
+describe('accuracy-cost chart paragraph', () => {
+  it('reads the engine FTA written in the sentence beside the chart', () => {
+    const claims = accuracyCostChartClaims(
+      'this engine sits at 0 tokens / 81.3% FTA, SCOPE at ~12,040 tokens/1k / 76.8% FTA.',
+      'e',
+      ENGINE,
+    );
+    expect(claims).toHaveLength(1);
+    expect(claims[0]).toMatchObject({
+      where: 'e: accuracy-cost chart engine FTA',
+      claim: 0.813,
+      measured: 0.8128888,
+      places: 1,
+    });
+  });
+
+  it('flags a sentence that drifted from the chart it describes', () => {
+    const claims = accuracyCostChartClaims(
+      'this engine sits at 0 tokens / 96.1% FTA, SCOPE at ~12,040 tokens/1k / 76.8% FTA.',
+      'e',
+      ENGINE,
+    );
+    expect(compareClaims(claims).map((mismatch) => mismatch.where)).toEqual([
+      'e: accuracy-cost chart engine FTA',
+    ]);
+  });
+
+  it('returns nothing when the sentence is absent', () => {
+    expect(accuracyCostChartClaims('no chart paragraph here', 'e', ENGINE)).toEqual([]);
   });
 });
 

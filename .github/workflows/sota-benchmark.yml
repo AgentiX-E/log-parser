@@ -202,10 +202,11 @@ jobs:
       # (~12 minutes of wall clock while three cores idled). None of them reads
       # another's output, so they run through one worker pool; the gates that do
       # read their artefacts stay below in their original order. The pool is pinned
-      # to two workers because the hosted runner enforces a smaller CPU quota than
-      # the four-worker default: oversubscribing it made each child slower (the
-      # 17-job step took 465.8 s with four workers on run 51343108234). Two
-      # in-flight jobs match the quota and are measured against that run.
+      # to two workers because the hosted runner enforces a two-core CPU quota and
+      # oversubscribing it made each child slower. Measured on run 51355365504, the
+      # 17-job step fell from 465.8 s with four workers (run 51343108234) to 218.8 s;
+      # per-job times fell 3.8-4.5x while the single-threaded benchmark step lifted
+      # only 1.9x (30 s -> 16 s), so two in-flight jobs match the quota.
       - name: Independent zero-token jobs (parallel)
         run: |
           npx tsx benchmark/parallel-jobs.ts --datasets all --workers 2

@@ -231,6 +231,31 @@ export interface SharedDenominatorRow {
 }
 
 /**
+ * The accuracy-cost chart paragraph: `this engine sits at 0 tokens / 99.2% FTA,
+ * SCOPE at ~12,040 tokens/1k / 76.8% FTA`.
+ *
+ * The chart beside this sentence is checked byte-for-byte against the run; the
+ * number written in the sentence was not, and it drifted four points behind the
+ * chart it describes in the same paragraph. Read it back like every other claim.
+ */
+export function accuracyCostChartClaims(
+  markdown: string,
+  where: string,
+  engine: ScoredSystem,
+): Claim[] {
+  const match = /this engine sits at 0 tokens \/ ([\d.]+)% FTA/.exec(markdown);
+  if (match === null) return [];
+  return [
+    {
+      where: `${where}: accuracy-cost chart engine FTA`,
+      claim: ratio(group(match, 1)),
+      measured: engine.macro.fta,
+      places: 1,
+    },
+  ];
+}
+
+/**
  * The shared 14-corpus sentence: `On the shared 14-corpus denominator the engine reads
  * **GA 96.98% / PA 90.41% / FTA 82.94%**`.
  *
@@ -736,6 +761,7 @@ async function main(): Promise<void> {
     ...headlineClaims(readme, readmePath, engine),
     ...tableRowClaims(readme, readmePath, engine),
     ...referenceRowClaims(evaluation, evaluationPath, engine),
+    ...accuracyCostChartClaims(evaluation, evaluationPath, engine),
     ...sharedDenominatorClaims(evaluation, evaluationPath, sharedRows),
     ...officialRecomputeClaims(evaluation, evaluationPath, engine, sharedRows),
     ...perCorpusClaims(benchmarkSection, `${readmePath} §deterministic`, engine, baseline),
