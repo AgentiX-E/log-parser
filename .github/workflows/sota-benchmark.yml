@@ -195,16 +195,20 @@ jobs:
       - name: Best measured combination is the shipped default
         run: pnpm verify:selection
 
-      # Sixteen independent zero-token jobs — the control-plane ceiling, every
+      # Seventeen independent zero-token jobs — the control-plane ceiling, every
       # switch ablation, self-consistency, the line-preserving ceiling, reachability,
       # the refused-claims audit, the PA taxonomy and the rare-group cut. They used
-      # to be sixteen sequential steps that each re-loaded the same 32,000 lines
+      # to be seventeen sequential steps that each re-loaded the same 32,000 lines
       # (~12 minutes of wall clock while three cores idled). None of them reads
       # another's output, so they run through one worker pool; the gates that do
-      # read their artefacts stay below in their original order.
+      # read their artefacts stay below in their original order. The pool is pinned
+      # to two workers because the hosted runner enforces a smaller CPU quota than
+      # the four-worker default: oversubscribing it made each child slower (the
+      # 17-job step took 465.8 s with four workers on run 51343108234). Two
+      # in-flight jobs match the quota and are measured against that run.
       - name: Independent zero-token jobs (parallel)
         run: |
-          npx tsx benchmark/parallel-jobs.ts --datasets all
+          npx tsx benchmark/parallel-jobs.ts --datasets all --workers 2
 
       # Zero-token, six seconds, sixteen corpora: every masking rule is justified
       # by measurement, so the measurement runs before merge rather than after a
