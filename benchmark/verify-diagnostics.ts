@@ -294,19 +294,173 @@ export function reachabilityConsistencyMismatches(
   return mismatches;
 }
 
+/** The subset of `rare-group.json` the rare-group paragraph quotes. */
+export interface RareGroupArtefact {
+  readonly systems: readonly {
+    readonly macro: {
+      readonly rare: { readonly fta: number };
+      readonly frequent: { readonly fta: number };
+      readonly rareGroups: number;
+      readonly frequentGroups: number;
+      readonly rareLines: number;
+      readonly totalLines: number;
+      readonly rareWrongLines: number;
+      readonly frequentWrongLines: number;
+      readonly rareCorpora: number;
+      readonly frequentCorpora: number;
+    };
+    readonly corpora: readonly {
+      readonly dataset: string;
+      readonly rareLines: number;
+      readonly rare: { readonly fta: number };
+      readonly frequent: { readonly fta: number };
+    }[];
+  }[];
+}
+
+const pct2 = (ratio: number): string => `${(ratio * 100).toFixed(2)}%`;
+
+/**
+ * The rare-group paragraph in docs/evaluation.md, checked against the artefact.
+ *
+ * It drifted once for a full era: the prose said "rare 73.20% vs frequent 85.67%, a
+ * 12.47pp gap" while the engine read 98.38% and 100.00%. A reader has to catch that,
+ * and it also has to catch the empty-stratum regression: Apache has no rare group,
+ * and averaging its zero in would silently turn the 98.38% rare mean into 92.23%.
+ */
+export function rareGroupDocMismatches(
+  evaluation: string,
+  artefact: RareGroupArtefact,
+): DiagnosticMismatch[] {
+  const system = artefact.systems[0];
+  if (system === undefined) throw new Error('rare-group artefact has no system row');
+  const m = system.macro;
+  const flat = evaluation.replace(/\s+/g, ' ');
+  const mismatches: DiagnosticMismatch[] = [];
+  const missing = (where: string, measured: string): void => {
+    mismatches.push({ where, claim: '(missing)', measured });
+  };
+
+  const sentence =
+    /The engine reads \*\*FTA ([\d.]+)% on rare oracle groups versus ([\d.]+)% on frequent ones — a ([\d.]+)pp gap\*\*/.exec(
+      flat,
+    );
+  if (sentence === null) {
+    missing('evaluation.md: rare FTA', pct2(m.rare.fta));
+  } else {
+    check(mismatches, 'evaluation.md: rare FTA', `${sentence[1]}%`, pct2(m.rare.fta));
+    check(mismatches, 'evaluation.md: frequent FTA', `${sentence[2]}%`, pct2(m.frequent.fta));
+    check(
+      mismatches,
+      'evaluation.md: rare gap',
+      `${sentence[3]}pp`,
+      `${((m.frequent.fta - m.rare.fta) * 100).toFixed(2)}pp`,
+    );
+  }
+
+  const coverage = /The rare macro covers the ([\d,]+) corpora that contain a rare group/.exec(
+    flat,
+  );
+  if (coverage === null) {
+    missing('evaluation.md: rare corpora', fmt(m.rareCorpora));
+  } else {
+    check(mismatches, 'evaluation.md: rare corpora', coverage[1]!, fmt(m.rareCorpora));
+  }
+
+  const templates =
+    /There are ([\d,]+) rare templates \(([\d.]+)% of all ([\d,]+)\) but only ([\d,]+) rare lines \(([\d.]+)% of ([\d,]+)\)/.exec(
+      flat,
+    );
+  if (templates === null) {
+    missing('evaluation.md: rare templates', fmt(m.rareGroups));
+  } else {
+    const totalGroups = m.rareGroups + m.frequentGroups;
+    check(mismatches, 'evaluation.md: rare templates', templates[1]!, fmt(m.rareGroups));
+    check(
+      mismatches,
+      'evaluation.md: rare template share',
+      `${templates[2]}%`,
+      `${((m.rareGroups / totalGroups) * 100).toFixed(1)}%`,
+    );
+    check(mismatches, 'evaluation.md: total templates', templates[3]!, fmt(totalGroups));
+    check(mismatches, 'evaluation.md: rare lines', templates[4]!, fmt(m.rareLines));
+    check(
+      mismatches,
+      'evaluation.md: rare line share',
+      `${templates[5]}%`,
+      `${((m.rareLines / m.totalLines) * 100).toFixed(2)}%`,
+    );
+    check(mismatches, 'evaluation.md: total lines', templates[6]!, fmt(m.totalLines));
+  }
+
+  const wrong =
+    /All ([\d,]+) lines the engine still gets wrong are rare-group lines \(([\d,]+) frequent\)/.exec(
+      flat,
+    );
+  if (wrong === null) {
+    missing('evaluation.md: rare wrong lines', fmt(m.rareWrongLines));
+  } else {
+    check(mismatches, 'evaluation.md: rare wrong lines', wrong[1]!, fmt(m.rareWrongLines));
+    check(mismatches, 'evaluation.md: frequent wrong lines', wrong[2]!, fmt(m.frequentWrongLines));
+  }
+
+  const byDataset = new Map(system.corpora.map((row) => [row.dataset, row]));
+  const extremes = /([A-Za-z][A-Za-z-]*) \(rare ([\d.]+)% vs frequent ([\d.]+)%\)/g;
+  let extremeCount = 0;
+  for (const match of flat.matchAll(extremes)) {
+    const row = byDataset.get(match[1]!);
+    if (row === undefined || row.rareLines === 0) continue;
+    extremeCount += 1;
+    check(mismatches, `evaluation.md: ${row.dataset} rare FTA`, `${match[2]}%`, pct2(row.rare.fta));
+    check(
+      mismatches,
+      `evaluation.md: ${row.dataset} frequent FTA`,
+      `${match[3]}%`,
+      pct2(row.frequent.fta),
+    );
+  }
+  if (extremeCount === 0) {
+    missing('evaluation.md: extreme corpora', 'at least one rare/frequent extreme');
+  }
+
+  return mismatches;
+}
+
+/** The stratum split of the wrong lines has to add up to the reachability total. */
+export function rareGroupConsistencyMismatches(
+  rare: { readonly rareWrongLines: number; readonly frequentWrongLines: number },
+  totalWrong: number,
+): DiagnosticMismatch[] {
+  const sum = rare.rareWrongLines + rare.frequentWrongLines;
+  if (sum === totalWrong) return [];
+  return [
+    {
+      where: 'rare-group: wrong-line sum',
+      claim: String(sum),
+      measured: String(totalWrong),
+    },
+  ];
+}
+
 async function main(): Promise<void> {
-  const [reachabilityText, paText, evaluation, readme] = await Promise.all([
+  const [reachabilityText, paText, rareText, evaluation, readme] = await Promise.all([
     readFile('benchmark/results/reachability.json', 'utf8'),
     readFile('benchmark/results/pa-diagnosis.json', 'utf8'),
+    readFile('benchmark/results/rare-group.json', 'utf8'),
     readFile('docs/evaluation.md', 'utf8'),
     readFile('README.md', 'utf8'),
   ]);
   const summary = JSON.parse(reachabilityText) as ReachabilitySummary;
   const pa = JSON.parse(paText) as { kinds: Record<DiagnosticKind, number> };
+  const rare = JSON.parse(rareText) as RareGroupArtefact;
+  const rareSystem = rare.systems[0];
+  if (rareSystem === undefined) throw new Error('rare-group.json has no system row');
 
   const mismatches = [
     ...reachabilityDocMismatches(evaluation, readme, summary),
     ...reachabilityConsistencyMismatches(summary.kinds, pa.kinds, summary.totalWrong),
+    ...rareGroupDocMismatches(evaluation, rare),
+    ...rareGroupConsistencyMismatches(rareSystem.macro, summary.totalWrong),
   ];
 
   if (mismatches.length > 0) {
@@ -320,7 +474,8 @@ async function main(): Promise<void> {
   }
   console.log(
     `verified reachability counts (${summary.totalWrong} wrong, ${summary.totalReachable} reachable) ` +
-      'against README.md, docs/evaluation.md and pa-diagnosis.json',
+      `and rare-group strata (${rareSystem.macro.rareWrongLines} of ${summary.totalWrong} wrong lines rare) ` +
+      'against README.md, docs/evaluation.md, pa-diagnosis.json and rare-group.json',
   );
 }
 

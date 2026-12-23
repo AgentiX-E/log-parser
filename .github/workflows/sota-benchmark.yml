@@ -211,16 +211,27 @@ jobs:
         run: |
           npx tsx benchmark/parallel-jobs.ts --datasets all --workers 2
 
-      # Zero-token, six seconds, sixteen corpora: every masking rule is justified
-      # by measurement, so the measurement runs before merge rather than after a
-      # regression is reported by a user. It shards its own (corpus, variant) work
-      # across cores and is kept separate so it does not contend with the pool.
+      # Zero-token, sixteen corpora: every masking rule is justified by measurement,
+      # so the measurement runs before merge rather than after a regression is reported
+      # by a user. It shards its own (corpus, variant) work across processes and is kept
+      # separate so it does not contend with the pool. Pinned to two shards for the same
+      # reason the pool is: the hosted runner has two cores, and the step measured
+      # 172-186 s there (`51355365504`, `51357513934`) — the retry after the name-dedupe
+      # (174 variants -> 36) and the shard merge.
       - name: Masking rule ablation
         run: |
           npx tsx benchmark/masking-ablation.ts \
             --datasets all \
+            --workers 2 \
             --out benchmark/results/masking-ablation.json \
             --md benchmark/results/masking-ablation.md
+
+      # The ablation harness and the published harness must be one harness:
+      # docs/evaluation.md claims the ablation scores through the public helper the
+      # published number uses, so its `full` variant has to reproduce the `engine` row
+      # of deterministic.json on every corpus and in the macro average.
+      - name: Masking ablation reproduces the engine
+        run: pnpm verify:masking
 
       # The ceiling of the model-driven path, for zero tokens: the same pipeline
       # answered by the corpus's own annotation. If a perfect answer scores below the

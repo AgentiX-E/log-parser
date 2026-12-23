@@ -948,11 +948,15 @@ npx tsx benchmark/rare-group.ts --systems engine --datasets all \
   --json benchmark/results/rare-group.json --md benchmark/results/rare-group.md
 ```
 
-The engine reads **FTA 73.20% on rare oracle groups versus 85.67% on frequent ones — a
-12.47pp gap** that the published 81.76% macro cannot show. There are 906 rare templates
-(66.5% of all 1,362) but only 1,386 rare lines (4.33% of 32,000); extremes such as Spark
-(rare 57.89% vs frequent 100%) and HPC (66.67% vs 96.30%) sit entirely under the headline
-number. This is a measurement dimension, not a new score: `rare.totalLines +
+The engine reads **FTA 98.38% on rare oracle groups versus 100.00% on frequent ones — a
+1.62pp gap** that the published 99.16% macro hides. The rare macro covers the 15 corpora
+that contain a rare group; Apache has none and is excluded rather than averaged in as
+zero. There are 906 rare templates (66.5% of all 1,362) but only 1,386 rare lines (4.33%
+of 32,000); extremes such as HPC (rare 85.71% vs frequent 100.00%) and Mac (rare 96.84%
+vs frequent 100.00%) sit entirely under the headline number. All 21 lines the engine
+still gets wrong are rare-group lines (0 frequent), and only 2 of those are reachable at
+all, so the long tail owns the residue and the residue sits on the annotation ceiling.
+This is a measurement dimension, not a new score: `rare.totalLines +
 frequent.totalLines === overall.totalLines`, and the `overall` block equals
 `computeTemplateMetrics` on the unstratified input. The report is produced in the
 zero-token `deterministic` stage of the SOTA workflow and shipped in the
@@ -1043,7 +1047,9 @@ test: the pipeline abstracts a template with the vocabulary implied by its confi
 list. A new rule that forgot to register read 67.17 on one path and 64.76 on the other for the same
 corpus. The list is now checked against the chain in both directions (membership and behaviour), and
 `benchmark/masking-ablation.ts`, which scores through the public helper, reproduces the harness that
-publishes the number.
+publishes the number. That agreement is asserted rather than assumed: `pnpm verify:masking` compares
+the ablation's `full` variant against the `engine` row of `deterministic.json` on every corpus and
+all six macro metrics.
 
 Candidates that were measured and rejected, with the numbers kept so they are not retried:
 

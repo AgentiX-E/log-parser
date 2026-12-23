@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  rareGroupConsistencyMismatches,
+  rareGroupDocMismatches,
   reachabilityDocMismatches,
   reachabilityConsistencyMismatches,
   type ReachabilitySummary,
@@ -135,5 +137,86 @@ describe('reachabilityConsistencyMismatches', () => {
       SUMMARY.totalWrong,
     );
     expect(mismatches.map((m) => m.where)).toContain('pa-diagnosis: wrong-line sum');
+  });
+});
+
+describe('rareGroupDocMismatches', () => {
+  const artefact = {
+    systems: [
+      {
+        macro: {
+          rare: { ga: 0.9834, fta: 0.9838 },
+          frequent: { ga: 1, fta: 1 },
+          rareGroups: 906,
+          frequentGroups: 456,
+          rareLines: 1386,
+          totalLines: 32000,
+          rareWrongLines: 21,
+          frequentWrongLines: 0,
+          rareCorpora: 15,
+          frequentCorpora: 16,
+        },
+        corpora: [
+          { dataset: 'HPC', rareLines: 35, rare: { fta: 0.8571 }, frequent: { fta: 1 } },
+          { dataset: 'Mac', rareLines: 410, rare: { fta: 0.9684 }, frequent: { fta: 1 } },
+        ],
+      },
+    ],
+  };
+  const doc = `The engine reads **FTA 98.38% on rare oracle groups versus 100.00% on frequent ones — a
+1.62pp gap** that the published 99.16% macro hides. The rare macro covers the 15 corpora
+that contain a rare group; Apache has none and is excluded rather than averaged in as
+zero. There are 906 rare templates (66.5% of all 1,362) but only 1,386 rare lines (4.33%
+of 32,000); extremes such as HPC (rare 85.71% vs frequent 100.00%) and Mac (rare 96.84%
+vs frequent 100.00%) sit entirely under the headline number. All 21 lines the engine
+still gets wrong are rare-group lines (0 frequent), and only 2 of those are reachable.`;
+
+  it('accepts a rare-group paragraph that matches the artefact', () => {
+    expect(rareGroupDocMismatches(doc, artefact)).toEqual([]);
+  });
+
+  it('catches stale rare macro, template share and wrong-line split', () => {
+    const stale = doc
+      .replace('FTA 98.38%', 'FTA 73.20%')
+      .replace('66.5% of all 1,362', '65.0% of all 1,362')
+      .replace('All 21 lines', 'All 18 lines');
+    const mismatches = rareGroupDocMismatches(stale, artefact);
+    expect(mismatches.map((m) => m.where)).toEqual(
+      expect.arrayContaining([
+        'evaluation.md: rare FTA',
+        'evaluation.md: rare template share',
+        'evaluation.md: rare wrong lines',
+      ]),
+    );
+  });
+
+  it('catches a stale extreme corpus', () => {
+    const stale = doc.replace('HPC (rare 85.71%', 'HPC (rare 66.67%');
+    expect(rareGroupDocMismatches(stale, artefact).map((m) => m.where)).toContain(
+      'evaluation.md: HPC rare FTA',
+    );
+  });
+
+  it('reports a missing rare sentence instead of passing it', () => {
+    const mismatches = rareGroupDocMismatches('nothing here', artefact);
+    expect(mismatches.length).toBeGreaterThan(0);
+    expect(mismatches.every((m) => m.claim === '(missing)')).toBe(true);
+  });
+});
+
+describe('rareGroupConsistencyMismatches', () => {
+  it('agrees when rare plus frequent wrong lines equal the reachability total', () => {
+    expect(
+      rareGroupConsistencyMismatches({ rareWrongLines: 21, frequentWrongLines: 0 }, 21),
+    ).toEqual([]);
+  });
+
+  it('catches a stratum ledger that does not add up to the wrong-line total', () => {
+    const mismatches = rareGroupConsistencyMismatches(
+      { rareWrongLines: 19, frequentWrongLines: 0 },
+      21,
+    );
+    expect(mismatches).toHaveLength(1);
+    expect(mismatches[0]).toMatchObject({ where: 'rare-group: wrong-line sum' });
   });
 });

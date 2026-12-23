@@ -17,10 +17,12 @@
  *     --json benchmark/results/rare-group.json --md benchmark/results/rare-group.md
  */
 import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
   computeStratifiedMetrics,
+  partitionByRarity,
   type StratifiedMetrics,
   type TemplateMetrics,
 } from '@agentix-e/log-parser-core';
@@ -62,6 +64,8 @@ interface CorpusRarity {
   readonly totalLines: number;
   readonly rare: TemplateMetrics;
   readonly frequent: TemplateMetrics;
+  readonly rareWrongLines: number;
+  readonly frequentWrongLines: number;
 }
 
 interface SystemRarity {
@@ -75,6 +79,11 @@ interface SystemRarity {
     readonly frequentGroups: number;
     readonly rareLines: number;
     readonly totalLines: number;
+    readonly rareWrongLines: number;
+    readonly frequentWrongLines: number;
+    /** Corpora that actually contain at least one line of each stratum. */
+    readonly rareCorpora: number;
+    readonly frequentCorpora: number;
   };
 }
 
@@ -83,7 +92,17 @@ function meanMetric(rows: readonly TemplateMetrics[], key: keyof TemplateMetrics
   return rows.reduce((sum, row) => sum + (row[key] as number), 0) / rows.length;
 }
 
-function macroOf(rows: readonly TemplateMetrics[]): TemplateMetrics {
+/**
+ * Macro average over the corpora that have lines in the stratum.
+ *
+ * A corpus with an empty stratum has no accuracy to average: `computeStratifiedMetrics`
+ * returns zeros for it, and averaging those zeros in made Apache (which has no rare
+ * group at all) read as a 0% corpus and dragged the 16-corpus rare mean down by ~6pp.
+ * The empty stratum is reported separately through `rareCorpora`/`frequentCorpora`;
+ * it is absent by construction, not wrong.
+ */
+export function macroOf(rows: readonly TemplateMetrics[]): TemplateMetrics {
+  const populated = rows.filter((row) => row.totalLines > 0);
   const keys: readonly (keyof TemplateMetrics)[] = [
     'ga',
     'fga',
@@ -99,8 +118,30 @@ function macroOf(rows: readonly TemplateMetrics[]): TemplateMetrics {
     'parsedTemplates',
   ];
   const out: Record<string, number> = {};
-  for (const key of keys) out[key] = meanMetric(rows, key);
+  for (const key of keys) out[key] = meanMetric(populated, key);
   return out as unknown as TemplateMetrics;
+}
+
+/**
+ * Wrong lines split by the rarity of their oracle group.
+ *
+ * `computeStratifiedMetrics` scores rare groups at template granularity; this counts
+ * the lines behind them, which is what tells whether the long tail can still move the
+ * published number or is already sitting on the annotation ceiling.
+ */
+export function wrongByStratum(
+  oracle: readonly string[],
+  parsed: readonly string[],
+): { readonly rare: number; readonly frequent: number } {
+  if (oracle.length !== parsed.length) {
+    throw new Error(`misaligned inputs: ${oracle.length} vs ${parsed.length}`);
+  }
+  const { rare, frequent } = partitionByRarity(oracle);
+  let rareWrong = 0;
+  let frequentWrong = 0;
+  for (const index of rare) if (oracle[index] !== parsed[index]) rareWrong += 1;
+  for (const index of frequent) if (oracle[index] !== parsed[index]) frequentWrong += 1;
+  return { rare: rareWrong, frequent: frequentWrong };
 }
 
 function percent(x: number): string {
@@ -113,8 +154,9 @@ function render(systems: readonly SystemRarity[]): string {
     '',
     'The published macro average is line-weighted and dominated by frequent templates.',
     'Here the same TA-Eval-Rep metrics are computed separately on rare and frequent',
-    'oracle groups. Each cell is a macro average over the 16 corpora. Read-only:',
-    'no template is changed, zero tokens spent.',
+    'oracle groups. Each cell is a macro average over the corpora that have lines in',
+    'that stratum (a corpus with no rare group is reported as `—`, never averaged in as',
+    '0%). Read-only: no template is changed, zero tokens spent.',
     '',
   ];
   for (const s of systems) {
@@ -132,11 +174,17 @@ function render(systems: readonly SystemRarity[]): string {
       `| gap (frequent − rare FTA) | | | | | ${((m.frequent.fta - m.rare.fta) * 100).toFixed(2)}pp | | |`,
     );
     lines.push('');
+    lines.push(
+      `Rare macro covers ${m.rareCorpora} corpora with rare lines (${16 - m.rareCorpora} without a rare group are excluded);`,
+      `frequent macro covers ${m.frequentCorpora}. Of the wrong lines, **${m.rareWrongLines} are rare-group lines and ${m.frequentWrongLines} frequent**.`,
+    );
+    lines.push('');
     lines.push('| Corpus | rare groups | rare lines | rare FTA | frequent FTA |');
     lines.push('|---|---:|---:|---:|---:|');
     for (const c of s.corpora) {
+      const rareCell = c.rareLines === 0 ? '—' : percent(c.rare.fta);
       lines.push(
-        `| ${c.dataset} | ${c.rareGroups} | ${c.rareLines} | ${percent(c.rare.fta)} | ${percent(c.frequent.fta)} |`,
+        `| ${c.dataset} | ${c.rareGroups} | ${c.rareLines} | ${rareCell} | ${percent(c.frequent.fta)} |`,
       );
     }
     lines.push('');
@@ -164,6 +212,7 @@ async function main(): Promise<void> {
         throw new Error(`${system.id}/${corpus.name}: misaligned templates`);
       }
       const strat: StratifiedMetrics = computeStratifiedMetrics(corpus.oracle, run.templates);
+      const wrong = wrongByStratum(corpus.oracle, run.templates);
       perCorpus.push({
         dataset: corpus.name,
         rareGroups: strat.rareGroups,
@@ -172,6 +221,8 @@ async function main(): Promise<void> {
         totalLines: strat.overall.totalLines,
         rare: strat.rare,
         frequent: strat.frequent,
+        rareWrongLines: wrong.rare,
+        frequentWrongLines: wrong.frequent,
       });
     }
     all.push({
@@ -185,6 +236,10 @@ async function main(): Promise<void> {
         frequentGroups: perCorpus.reduce((s, c) => s + c.frequentGroups, 0),
         rareLines: perCorpus.reduce((s, c) => s + c.rareLines, 0),
         totalLines: perCorpus.reduce((s, c) => s + c.totalLines, 0),
+        rareWrongLines: perCorpus.reduce((s, c) => s + c.rareWrongLines, 0),
+        frequentWrongLines: perCorpus.reduce((s, c) => s + c.frequentWrongLines, 0),
+        rareCorpora: perCorpus.filter((c) => c.rareLines > 0).length,
+        frequentCorpora: perCorpus.filter((c) => c.totalLines - c.rareLines > 0).length,
       },
     });
   }
@@ -196,7 +251,11 @@ async function main(): Promise<void> {
   console.log(render(all));
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+// Importing this module (tests read its pure helpers) must not start a run.
+const entry = process.argv[1];
+if (entry !== undefined && resolve(entry) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}
