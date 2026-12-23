@@ -634,9 +634,13 @@ model-driven path matches the engine — and on the converged engine (run `51332
 **All sixteen corpora are bit-identical between the engine and the hybrid** — zero corpus lower,
 zero higher — and that is the ceiling rather than a lucky run: the engine already equals the
 oracle ceiling at **99.959375% GA / 99.934375% PA / 99.161654% FTA**, so a model that answers every
-miss correctly cannot add a line. The cost is **9,660.0 tokens per 1,000 lines** (309,121 tokens,
-$0.1476 for the 32,000-line pass), which is why the accuracy-cost selector keeps the zero-token
-engine as the shipped default.
+miss correctly cannot add a line. The single-pass cost is **9,660.0 tokens per 1,000 lines**
+(309,121 tokens, $0.1476 for the 32,000-line pass). A `repeat=3` dispatch on commit `c3521fe`
+(run `51343124803`, three passes × 16 corpora × 2 systems) confirms the parity with **zero
+observed range on every metric and every corpus** — all three passes are bit-identical — at a
+median **9,818.6 tok/1k** [8,918.5–10,095.6] ($0.1500 [0.1363–0.1543] per pass, **$0.4406** for
+the three). The hybrid clears the stronger test, and the accuracy-cost selector keeps the
+zero-token engine as the shipped default.
 
 The first readback on this engine (run `51326585950`, commit `da2cbfa`) read **99.11% FTA / 99.93%
 PA** — one Linux line below the engine (Linux FTA 98.3051% → 97.4576%) — and the inspection run

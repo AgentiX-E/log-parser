@@ -390,9 +390,12 @@ engine the full 16-corpus readback (`deepseek/deepseek-chat`, 32,000 lines, work
 
 All 16 corpora are now bit-identical between the two rows: **zero corpus lower and zero higher**.
 That is the ceiling, not a tuning accident — the engine already equals the oracle ceiling at
-99.16% FTA, so a model that answers every miss correctly cannot add a line. The hybrid's cost
-is 9,660 tokens per 1,000 lines (309,121 tokens, $0.1476 for the full 32,000-line pass), so the
-accuracy-cost selector picks the zero-token engine as the shipped default. The first readback on
+99.16% FTA, so a model that answers every miss correctly cannot add a line. The single-pass
+cost is 9,660 tokens per 1,000 lines (309,121 tokens, $0.1476 for the full 32,000-line pass), and
+a `repeat=3` dispatch (run `51343124803`, commit `c3521fe`) is bit-identical across all three
+passes on every per-corpus metric at a median 9,818.6 tok/1k [8,918.5–10,095.6] ($0.1500 per
+pass, $0.4406 for the three), so the accuracy-cost selector keeps the zero-token engine as the
+shipped default. The first readback on
 this engine (run `51326585950`, commit `da2cbfa`) sat 0.05pp lower (Linux 98.31% → 97.46% FTA) because
 the model answered `mapped <*>G/<*>G trampoline to <*>.` for `mapped 4G/4G trampoline to ffff3000.`
 and the annotation keeps `4G/4G` literal; the literal gate now follows the member line (doc 116 of
