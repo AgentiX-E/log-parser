@@ -100,7 +100,11 @@ jobs:
   deterministic:
     name: Deterministic systems (zero token)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # The masking ablation measures every rule against every corpus; it now fans
+    # out across the runner's cores, but the 90-minute cap keeps a slower runner
+    # or a longer rule chain from turning a green commit red at the 60-minute mark
+    # (run 51312676848 hit exactly that after the chain grew to 174 rules).
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

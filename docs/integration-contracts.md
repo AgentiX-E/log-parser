@@ -217,7 +217,7 @@ Full examples live in [classification-and-aggregation](./classification-and-aggr
 ## 5. Reproducing the zero-token benchmark
 
 The published deterministic figures — 16 Loghub-2k corpora, 32,000 lines, macro
-**GA 98.12% / PA 99.62% / PTA 96.05% / RTA 96.23% / FTA 96.13%** at zero tokens — are
+**GA 99.96% / PA 99.93% / PTA 98.90% / RTA 99.45% / FTA 99.16%** at zero tokens — are
 produced from public data with no API key:
 
 ```bash

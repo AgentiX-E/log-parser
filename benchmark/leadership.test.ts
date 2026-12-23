@@ -97,12 +97,12 @@ describe('replication target boundary (training-free is the target set)', () => 
 
   it('records SemanticLog as a supervised reference now behind the engine', () => {
     // TSE'26, LLaMA2-7B with token-classification fine-tuning: LogHub-2.0
-    // FTA 84.4 vs the engine's current 96.13 (16-corpus) / 96.32 (shared 14).
+    // FTA 84.4 vs the engine's current 99.16 (16-corpus) / 99.08 (shared 14).
     const semantic = SOTA_LEADERS.find((leader) => leader.name === 'SemanticLog');
     expect(semantic).toBeDefined();
     expect(semantic!.trainingRequired).toBe(true);
     expect(semantic!.note).toContain('84.4');
-    expect(semantic!.note).toContain('96.13');
+    expect(semantic!.note).toContain('99.16');
     expect(semantic!.primaryUrl).toMatch(/^https:\/\//);
   });
 
