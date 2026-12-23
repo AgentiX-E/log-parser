@@ -622,28 +622,37 @@ experiment stays measurable as opt-in `engine+oracle+narrowing` / `engine+llm+na
 ### The same model on all sixteen, and the noise floor under it
 
 Four corpora can flatter a change. The full set answers the question that matters — whether the
-model-driven path matches the engine — and on the frozen m26 engine (run `51255572464`, commit
-`ff7304c`, after context-aware literal licences) it reads:
+model-driven path matches the engine — and on the converged engine (run `51332504629`, commit
+`cb628b2`) it reads:
 
 | System                   |    GA |    PA |   PTA |   RTA |   **FTA** | tok/1k |    $/1k |
 | ------------------------ | ----: | ----: | ----: | ----: | --------: | -----: | ------: |
-| Drain only (engine)      | 98.12 | 99.62 | 96.05 | 96.23 | **96.13** |      0 |       0 |
-| hybrid (`deepseek-chat`) | 98.12 | 99.62 | 96.07 | 96.25 | **96.15** |  9,150 | 0.00437 |
-| hybrid (oracle)          | 98.64 | 99.66 | 96.46 | 96.62 | **96.53** |      0 |       0 |
+| Drain only (engine)      | 99.96 | 99.93 | 98.90 | 99.45 | **99.16** |      0 |       0 |
+| hybrid (`deepseek-chat`) | 99.96 | 99.93 | 98.90 | 99.45 | **99.16** |  9,660 | 0.00461 |
+| hybrid (oracle)          | 99.96 | 99.93 | 98.90 | 99.45 | **99.16** |      0 |       0 |
 
-**96.1465% is 0.0183pp ahead of spending nothing** — inside the ±0.5pp repeat band, so this is
-parity, not a win — and **+15.1pp ahead of LILAC**. Fifteen of sixteen corpora are bit-identical;
-Mac gains one line (38 → 37 wrong, FTA 89.7361% → 90.0293%, +0.2933pp) and no corpus is lower —
-the 40 regression lines the earlier readback had on Hadoop, OpenStack, Thunderbird and HealthApp
-are closed by context-aware literal licences (doc 112 of `log-parser-docs`). The cost is
-**9,149.7 tokens per 1,000 lines** (~$0.00437/1k, $0.1398 for the 32,000-line pass). The earlier
-pre-m26 readback was 81.87% FTA at 9,624 tokens/1k; a `deepseek-reasoner` pass over that older
-engine read **81.56% FTA / 90.19% PA / 96.58% GA** at **39,897 tokens/1k** ($1.226 for the pass):
-inside the repeat band of the chat model at 4.2× the tokens.
+**All sixteen corpora are bit-identical between the engine and the hybrid** — zero corpus lower,
+zero higher — and that is the ceiling rather than a lucky run: the engine already equals the
+oracle ceiling at **99.959375% GA / 99.934375% PA / 99.161654% FTA**, so a model that answers every
+miss correctly cannot add a line. The cost is **9,660.0 tokens per 1,000 lines** (309,121 tokens,
+$0.1476 for the 32,000-line pass), which is why the accuracy-cost selector keeps the zero-token
+engine as the shipped default.
 
-The deterministic engine has since converged (commit `16f79ea`, doc 114 of `log-parser-docs`) to
-**99.96% GA / 99.93% PA / 99.16% FTA**; the hybrid stage has not yet been re-measured on that
-engine, so the table above stays the frozen m26 readback.
+The first readback on this engine (run `51326585950`, commit `da2cbfa`) read **99.11% FTA / 99.93%
+PA** — one Linux line below the engine (Linux FTA 98.3051% → 97.4576%) — and the inspection run
+`51331324752` traced it to the model answering `mapped <*>G/<*>G trampoline to <*>.` for
+`mapped 4G/4G trampoline to ffff3000.`, whose annotation keeps `4G/4G` literal. The literal gate
+now follows the member line (a literal the masker reads as a value alone is not erasable when a
+member line leaves it standing) and a slash-joined alphanumeric quantity (`4G/4G`) is kept whole;
+the Linux inspection after the fix (run `51332489162`) reads parity, and the full readback above
+is zero-regression on all sixteen. Doc 116 of `log-parser-docs` records the diagnosis.
+
+The frozen m26 readback on the previous engine (run `51255572464`, commit `ff7304c`, after
+context-aware literal licences) read **96.13%** deterministic against **96.15%** hybrid at 9,150
+tokens/1k (15 of 16 corpora bit-identical, Mac +0.2933pp, no corpus lower); the pre-m26 engine
+read 81.87% FTA at 9,624 tokens/1k, and a `deepseek-reasoner` pass over it read **81.56% FTA /
+90.19% PA / 96.58% GA** at **39,897 tokens/1k** ($1.226 for the pass): inside the repeat band of
+the chat model at 4.2× the tokens.
 
 ### Spending the strong model only on self-reflection (LibreLog RQ6)
 

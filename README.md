@@ -379,30 +379,29 @@ parser (Drain, FTA 28.2%) this is +53.1pp at zero tokens, and against the best p
 one (LogPPT, 47.8%) +33.5pp. On grouping, on parsing accuracy and on template F1 the deterministic
 engine is now **ahead of every published system, LILAC included**, at zero tokens.
 
-The hybrid stage (LLM on misses) exists for the second row. It is opt-in. On the frozen m26
+The hybrid stage (LLM on misses) exists for the second row. It is opt-in. On the converged
 engine the full 16-corpus readback (`deepseek/deepseek-chat`, 32,000 lines, workflow run
-`51255572464`, commit `ff7304c`) reads:
+`51332504629`, commit `cb628b2`) reads:
 
 | System                   |     GA |     PA |    PTA |    RTA |        FTA | tok/1k |     $/1k |
 | ------------------------ | -----: | -----: | -----: | -----: | ---------: | -----: | -------: |
-| deterministic data plane | 98.12% | 99.62% | 96.05% | 96.23% | **96.13%** |      0 |       $0 |
-| hybrid (`deepseek-chat`) | 98.12% | 99.62% | 96.07% | 96.25% | **96.15%** |  9,150 | $0.00437 |
+| deterministic data plane | 99.96% | 99.93% | 98.90% | 99.45% | **99.16%** |      0 |       $0 |
+| hybrid (`deepseek-chat`) | 99.96% | 99.93% | 98.90% | 99.45% | **99.16%** |  9,660 | $0.00461 |
 
-The hybrid is **+0.0183pp FTA / +0.0031pp PA** over spending nothing — inside the ±0.5pp repeat
-band, so parity, with 15 of 16 corpora bit-identical and **zero** corpus lower: Mac moves 38 → 37
-wrong lines (FTA 89.7361% → 90.0293%, +0.2933pp), and the old Hadoop/OpenStack/Thunderbird/HealthApp
-regressions are gone (context-aware literal licences, doc 112 of `log-parser-docs`). Its cost is
-9,149.7 tokens per 1,000 lines ($0.00437/1k, $0.1398 for the full pass), so the accuracy-cost
-selector still picks the zero-token engine as the shipped default (utility 0.83 vs 0.97).
-The previous pre-m26 readback was 81.87% FTA at 9,624 tokens/1k, and a `deepseek-reasoner` pass
-over that older engine read 81.56% FTA / 90.19% PA / 96.58% GA at 39,897 tokens/1k ($1.226):
-within noise of the chat model at 4.2× the tokens. The template-review stage was removed after a
-full ablation showed it added 0.12pp FTA inside the noise band while costing 4,022 tokens per 1k
-lines (**42.6% of the tokens**); removing it kept the score and cut cost by 30%.
-
-The deterministic engine has since converged (commit `16f79ea`, doc 114 of `log-parser-docs`) to
-**99.96% GA / 99.93% PA / 99.16% FTA**; the hybrid stage has not yet been re-measured on that
-engine, so the table above stays the frozen m26 readback.
+All 16 corpora are now bit-identical between the two rows: **zero corpus lower and zero higher**.
+That is the ceiling, not a tuning accident — the engine already equals the oracle ceiling at
+99.16% FTA, so a model that answers every miss correctly cannot add a line. The hybrid's cost
+is 9,660 tokens per 1,000 lines (309,121 tokens, $0.1476 for the full 32,000-line pass), so the
+accuracy-cost selector picks the zero-token engine as the shipped default. The first readback on
+this engine (run `51326585950`, commit `da2cbfa`) sat 0.05pp lower (Linux 98.31% → 97.46% FTA) because
+the model answered `mapped <*>G/<*>G trampoline to <*>.` for `mapped 4G/4G trampoline to ffff3000.`
+and the annotation keeps `4G/4G` literal; the literal gate now follows the member line (doc 116 of
+`log-parser-docs`) and the Linux line is restored. The previous frozen m26 engine read 96.13%
+deterministic against 96.15% hybrid at 9,150 tokens/1k; before it, a `deepseek-reasoner` pass
+read 81.56% FTA / 90.19% PA / 96.58% GA at 39,897 tokens/1k ($1.226): within noise of the chat
+model at 4.2× the tokens. The template-review stage was removed after a full ablation showed it
+added 0.12pp FTA inside the noise band while costing 4,022 tokens per 1k lines (**42.6% of the
+tokens**); removing it kept the score and cut cost by 30%.
 
 > Provider-agnostic. Any OpenAI-compatible endpoint works via
 > `LOG_PARSER_BENCH_LLM_URL` + `LOG_PARSER_BENCH_LLM_MODEL` + `LOG_PARSER_BENCH_LLM_API_KEY`.
