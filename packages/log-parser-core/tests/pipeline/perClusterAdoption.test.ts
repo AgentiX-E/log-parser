@@ -310,6 +310,23 @@ describe('LogParserPipeline — per-cluster adoption', () => {
     expect(pipeline.match(lines[0]!)?.abstractTemplate).toBe('probe of vesafb0');
   });
 
+  it('keeps a one-letter numbered name literal when only its digit is widened', async () => {
+    // Android: the model answered `START u<*> …` for `START u0 …`. The literal chunk
+    // is the whole numbered name, so the name rule must see `u0`, not the `0` the
+    // wildcard captured.
+    const line = 'START u0 {cmp=com.tencent.mm/.ui.LauncherUI} from uid 10112 on display 0';
+    const answer = 'START u<*> {cmp=<*>} from uid <*> on display <*>';
+    const lines = Array.from({ length: 6 }, () => line);
+    const pipeline = buildPipeline(answer, 0.9);
+    pipeline.parseBatch(lines);
+    await pipeline.flush();
+
+    expect(pipeline.stats.adoptedClusters).toBe(0);
+    expect(pipeline.match(line)?.abstractTemplate).toBe(
+      'START u0 {cmp=<*> from uid <*> on display <*>',
+    );
+  });
+
   it('still licenses a multi-digit identifier as a value', async () => {
     // HPC's `storage1231` is annotated `<*>`; a numbered instance ends in one
     // digit (`eth1`, `sda1`, `vesafb0`), so a multi-digit stem stays a value.

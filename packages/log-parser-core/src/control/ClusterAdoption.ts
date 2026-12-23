@@ -298,17 +298,28 @@ function erasedLiterals(token: string, proposed: string, lexicon: PlaceholderLex
     }
   }
 
+  // Return the whole literal chunk a wildcard touches, not only the characters it
+  // captured: `u0` widened to `u<*>` captures `0`, but the thing being licensed is
+  // the numbered name `u0`, and a licence must see the token it is asked about.
   const literals: string[] = [];
-  let run = '';
-  for (let positionIndex = 0; positionIndex < witness.length; positionIndex += 1) {
-    if (erased[positionIndex] === true && isLiteral[positionIndex] === true) {
-      run += witness[positionIndex]!;
-    } else if (run.length > 0) {
-      literals.push(run);
-      run = '';
+  let chunkStart = -1;
+  for (let positionIndex = 0; positionIndex <= witness.length; positionIndex += 1) {
+    const literal = positionIndex < witness.length && isLiteral[positionIndex] === true;
+    if (literal && chunkStart < 0) {
+      chunkStart = positionIndex;
+      continue;
     }
+    if (literal || chunkStart < 0) continue;
+    let touched = false;
+    for (let cursor = chunkStart; cursor < positionIndex; cursor += 1) {
+      if (erased[cursor] === true) {
+        touched = true;
+        break;
+      }
+    }
+    if (touched) literals.push(witness.slice(chunkStart, positionIndex));
+    chunkStart = -1;
   }
-  if (run.length > 0) literals.push(run);
   return literals;
 }
 

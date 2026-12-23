@@ -88,7 +88,7 @@ const DIGIT_NAME = /^[A-Za-z][\w.-]*\d[\w.-]*$/;
  * stem (`storage1231`, which HPC's annotation masks as `<*>`) is a value, not a
  * numbered instance, so the rule stays at one trailing digit.
  */
-const NUMBERED_NAME = /^[a-z]{2,}\d(?:[.:;,)\]}]+)?$/;
+const NUMBERED_NAME = /^(?:[a-z]+\d|[a-z]{2,}\d[.:;,)\]}]+)$/;
 
 /**
  * A dotted name such as `org.apache.hadoop.mapreduce.v2.api.MRClientProtocolPB`.
